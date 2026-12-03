@@ -44,7 +44,7 @@ Both in `[workspace.dependencies]`, used by `soda-core` only.
 | `scope` | Supplier, product-group filter and country filter (all / include / exclude), base kind (purchases, sales, autoship sales). |
 | `base` | `BaseSeries`: dated buckets of net value or tonnes, pre-aggregated by the caller (monthly aggregates, or lines for partial months). |
 | `schedule` | Tier points and rule (retroactive / incremental / interpolated with hurdle or floor, capped above). |
-| `condition` | Period plus kind: **Rated** (driver + payout base; growth driver with form and reference), **PerTonne**, **Fixed** (pro rata). |
+| `condition` | Supplier, period plus kind: **Rated** (driver + payout base; growth driver with form and reference) or **Fixed** (pro rata). |
 | `estimate` | The three methods; the result carries method, projected bases, rate and amount. |
 | `settlement` | Interim claims and the final true-up. |
 
@@ -72,3 +72,19 @@ schedule, ...), each with a Display test.
 ## Out of scope
 
 Storage, imports, FX conversion, accrual bookings, GUI: later milestones.
+
+## Decisions during implementation
+
+Settled while building M1; they amend the plan above.
+
+| Topic | Decision |
+|---|---|
+| Per-tonne payouts | Dropped: the only tonnes condition uses tonnes as its growth **driver** and pays a % of net purchase value. A condition is **Rated** or **Fixed**; tonnes are a driver measure only. |
+| Supplier | A condition carries its supplier; every base must belong to it (fixed amounts have no base but still a supplier). |
+| Country filters | Only on sales bases, since purchase lines carry no customer country. A sales line without a country never passes a restricted country filter; the import (M2) should reject such lines. |
+| Tier thresholds | Inclusive: "from 1M, 2%" applies at exactly 1M. Thresholds strictly ascend. |
+| Interim settlement of growth | None: growth conditions settle only at period end (user decision). Interim claims apply to volume conditions. |
+| Fixed settlement | Claimed by instalment due dates; the instalments must add up to the amount. Earning stays pro rata by days. |
+| Claim rounding | Each claim rounds the cumulative entitlement and deducts earlier claims, so all claims add up to the rounded final entitlement to the cent. A negative true-up is a refund owed to the supplier. |
+| Estimates | Use only figures dated by the estimate date, so an estimate can be reproduced for any past date. The prior-year profile reads last year to the same day; growth compares the projection with the whole reference period. |
+| Currencies | The euro plus the ECB reference-rate currencies; any other code is rejected when an amount is built. |
