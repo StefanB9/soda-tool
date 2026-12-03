@@ -6,6 +6,9 @@ pub enum CoreError {
     /// An input failed validation.
     #[error("invalid input: {0}")]
     InvalidInput(String),
+    /// A currency code is not one the engine supports.
+    #[error("unknown currency: {0}")]
+    UnknownCurrency(String),
 }
 
 #[cfg(test)]
@@ -17,6 +20,14 @@ mod tests {
         assert_eq!(
             CoreError::InvalidInput("empty name".to_owned()).to_string(),
             "invalid input: empty name"
+        );
+    }
+
+    #[test]
+    fn test_core_error_unknown_currency_display() {
+        assert_eq!(
+            CoreError::UnknownCurrency("XYZ".to_owned()).to_string(),
+            "unknown currency: XYZ"
         );
     }
 }
