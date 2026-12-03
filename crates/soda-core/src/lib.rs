@@ -11,6 +11,7 @@ mod period;
 mod quantity;
 mod schedule;
 mod scope;
+mod settlement;
 #[cfg(test)]
 mod test_support;
 
@@ -25,3 +26,4 @@ pub use period::Period;
 pub use quantity::{GrowthPct, Rate, Tonnes};
 pub use schedule::{BelowFirst, Schedule, TierPoint, TierRule};
 pub use scope::{BaseKind, Dimensions, Filter, Flow, Scope};
+pub use settlement::{Claim, SettlementPlan};

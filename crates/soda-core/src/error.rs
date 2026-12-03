@@ -3,7 +3,7 @@
 use jiff::civil::Date;
 use rust_decimal::Decimal;
 
-use crate::{Currency, Period};
+use crate::{Currency, Money, Period};
 
 /// Recoverable, matchable errors of the core.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -122,6 +122,26 @@ pub enum CoreError {
     /// no shape.
     #[error("prior-year profile has no figures up to the estimate date")]
     ProfileUnusable,
+    /// Growth conditions settle only at period end.
+    #[error("growth conditions have no interim settlement")]
+    NoInterimOnGrowth,
+    /// A claim was asked for on a date the settlement plan does not name.
+    #[error("{0} is not a settlement date of the condition")]
+    NotASettlementDate(Date),
+    /// A fixed condition's instalments do not add up to its amount.
+    #[error("instalments add up to {found}, not {expected}")]
+    InstalmentsMissAmount {
+        /// The condition's amount.
+        expected: Money,
+        /// The instalments' sum.
+        found: Money,
+    },
+    /// Interim dates on a fixed condition, or instalments on a rated one.
+    #[error("settlement plan does not fit the condition kind")]
+    PlanDoesNotFit,
+    /// A settlement date is out of order or outside the condition period.
+    #[error("settlement date {0} is out of order or outside the period")]
+    InvalidSettlementDate(Date),
 }
 
 #[cfg(test)]
@@ -337,5 +357,53 @@ mod tests {
             CoreError::ProfileUnusable.to_string(),
             "prior-year profile has no figures up to the estimate date"
         );
+    }
+
+    #[test]
+    fn test_core_error_no_interim_on_growth_display() {
+        assert_eq!(
+            CoreError::NoInterimOnGrowth.to_string(),
+            "growth conditions have no interim settlement"
+        );
+    }
+
+    #[test]
+    fn test_core_error_not_a_settlement_date_display() -> anyhow::Result<()> {
+        assert_eq!(
+            CoreError::NotASettlementDate(Date::new(2026, 5, 31)?).to_string(),
+            "2026-05-31 is not a settlement date of the condition"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_core_error_instalments_miss_amount_display() -> anyhow::Result<()> {
+        let eur = Currency::from_code("EUR")?;
+        let error = CoreError::InstalmentsMissAmount {
+            expected: Money::new(Decimal::from(12000), eur),
+            found: Money::new(Decimal::from(5000), eur),
+        };
+        assert_eq!(
+            error.to_string(),
+            "instalments add up to 5000 EUR, not 12000 EUR"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_core_error_plan_does_not_fit_display() {
+        assert_eq!(
+            CoreError::PlanDoesNotFit.to_string(),
+            "settlement plan does not fit the condition kind"
+        );
+    }
+
+    #[test]
+    fn test_core_error_invalid_settlement_date_display() -> anyhow::Result<()> {
+        assert_eq!(
+            CoreError::InvalidSettlementDate(Date::new(2027, 3, 31)?).to_string(),
+            "settlement date 2027-03-31 is out of order or outside the period"
+        );
+        Ok(())
     }
 }
