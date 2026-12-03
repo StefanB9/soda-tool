@@ -13,7 +13,7 @@ milestone.
 | Interpolation range | Below the first point: declared per condition, either a **hurdle** (0%) or a **floor** (the first rate). Above the last point: always capped at the last rate. |
 | Driver vs payout | A rated condition has a **driver** (selects the rate) and a **payout base** (the rate multiplies it), each with its own scope and measure. Example: sales growth in tonnes excluding some countries drives a % of net purchase value. Most conditions pay on net purchase value. |
 | Net value | The export's net invoice value as-is (after on-invoice discounts, before VAT; returns are negative lines). The core treats it as opaque `Money`. |
-| Growth | Growth % feeds the same tier rules. Two forms, declared per condition: pay on the **whole base** or on the **increase only**. |
+| Growth | Growth % feeds the same tier rules. Two forms, declared per condition: pay on the **whole base**, or on the **increase only**: the payout base minus its own value in the reference period (computed or entered, like the driver reference), even when the driver is a different base. |
 | Growth reference | The same date range one year earlier, same scope: computed from stored data when available, otherwise a value entered on the condition, which may also override the computed one. |
 | Stacking | Conditions are **independent**: each is calculated on the gross base. |
 | Fixed amounts | Earned **pro rata by days** over the condition's range; instalments only drive invoicing and settlement. |
