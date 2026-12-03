@@ -42,6 +42,15 @@ pub enum CoreError {
     /// Date arithmetic left the supported calendar range.
     #[error("date out of range")]
     DateOutOfRange,
+    /// An identifier was blank.
+    #[error("empty {kind} identifier")]
+    EmptyIdentifier {
+        /// What the identifier names, such as `"supplier"`.
+        kind: &'static str,
+    },
+    /// A country code is not an upper-case ISO 3166 alpha-2 code.
+    #[error("invalid country code: {0:?}")]
+    InvalidCountry(String),
 }
 
 #[cfg(test)]
@@ -111,5 +120,21 @@ mod tests {
     #[test]
     fn test_core_error_date_out_of_range_display() {
         assert_eq!(CoreError::DateOutOfRange.to_string(), "date out of range");
+    }
+
+    #[test]
+    fn test_core_error_empty_identifier_display() {
+        assert_eq!(
+            CoreError::EmptyIdentifier { kind: "supplier" }.to_string(),
+            "empty supplier identifier"
+        );
+    }
+
+    #[test]
+    fn test_core_error_invalid_country_display() {
+        assert_eq!(
+            CoreError::InvalidCountry("deu".to_owned()).to_string(),
+            "invalid country code: \"deu\""
+        );
     }
 }

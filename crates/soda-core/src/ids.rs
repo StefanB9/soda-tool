@@ -1,0 +1,168 @@
+//! Identifiers of the dimensions a condition is scoped by.
+
+use std::fmt;
+
+use crate::CoreError;
+
+/// Defines a non-blank, trimmed text identifier as the ERP exports it.
+macro_rules! text_id {
+    ($(#[$doc:meta])* $name:ident, $kind:literal) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub struct $name(String);
+
+        impl $name {
+            /// The identifier, trimmed; blank text is rejected.
+            pub fn new(text: impl AsRef<str>) -> Result<Self, CoreError> {
+                let trimmed = text.as_ref().trim();
+                if trimmed.is_empty() {
+                    return Err(CoreError::EmptyIdentifier { kind: $kind });
+                }
+                Ok(Self(trimmed.to_owned()))
+            }
+
+            /// The identifier as text.
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(&self.0)
+            }
+        }
+    };
+}
+
+text_id!(
+    /// A supplier, by its number in the ERP.
+    SupplierId,
+    "supplier"
+);
+
+text_id!(
+    /// A product group, as the ERP names it.
+    ProductGroup,
+    "product group"
+);
+
+/// A country, by its ISO 3166 alpha-2 code.
+///
+/// Only the code's shape is checked: the ERP's own country list is
+/// authoritative, and a filter naming a country that never occurs simply
+/// matches nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Country([u8; 2]);
+
+impl Country {
+    /// Accepts an upper-case alpha-2 code such as `"DE"`.
+    pub fn from_code(code: &str) -> Result<Self, CoreError> {
+        match code.as_bytes() {
+            &[first, second] if first.is_ascii_uppercase() && second.is_ascii_uppercase() => {
+                Ok(Self([first, second]))
+            }
+            _ => Err(CoreError::InvalidCountry(code.to_owned())),
+        }
+    }
+
+    /// The two-letter code.
+    pub fn code(&self) -> &str {
+        // SAFETY: construction admits only ASCII capitals, which are valid
+        // UTF-8.
+        std::str::from_utf8(&self.0).unwrap_or_default()
+    }
+}
+
+impl fmt::Display for Country {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.code())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use anyhow::{Result, bail};
+    use proptest::prelude::*;
+
+    use super::*;
+    use crate::CoreError;
+
+    #[test]
+    fn test_supplier_id_new_trims_surrounding_space() -> Result<()> {
+        assert_eq!(SupplierId::new(" 4711 ")?.as_str(), "4711");
+        Ok(())
+    }
+
+    #[test]
+    fn test_supplier_id_new_rejects_blank() -> Result<()> {
+        match SupplierId::new("  ") {
+            Err(CoreError::EmptyIdentifier { kind }) => assert_eq!(kind, "supplier"),
+            other => bail!("expected EmptyIdentifier, got {other:?}"),
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_supplier_id_display_is_the_id() -> Result<()> {
+        assert_eq!(SupplierId::new("4711")?.to_string(), "4711");
+        Ok(())
+    }
+
+    #[test]
+    fn test_product_group_new_rejects_blank() -> Result<()> {
+        match ProductGroup::new("") {
+            Err(CoreError::EmptyIdentifier { kind }) => assert_eq!(kind, "product group"),
+            other => bail!("expected EmptyIdentifier, got {other:?}"),
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_product_group_display_is_the_name() -> Result<()> {
+        assert_eq!(ProductGroup::new("Dry food")?.to_string(), "Dry food");
+        Ok(())
+    }
+
+    #[test]
+    fn test_country_from_code_accepts_alpha_2() -> Result<()> {
+        assert_eq!(Country::from_code("DE")?.code(), "DE");
+        Ok(())
+    }
+
+    #[test]
+    fn test_country_from_code_rejects_other_shapes() -> Result<()> {
+        for code in ["de", "DEU", "D", "", "D1"] {
+            match Country::from_code(code) {
+                Err(CoreError::InvalidCountry(rejected)) => assert_eq!(rejected, code),
+                other => bail!("expected InvalidCountry for {code:?}, got {other:?}"),
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_country_display_is_the_code() -> Result<()> {
+        assert_eq!(Country::from_code("AT")?.to_string(), "AT");
+        Ok(())
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(1000))]
+
+        #[test]
+        fn test_supplier_id_new_accepts_exactly_non_blank(text in "\\PC{0,12}") {
+            let result = SupplierId::new(text.as_str());
+            prop_assert_eq!(result.is_ok(), !text.trim().is_empty());
+            if let Ok(id) = result {
+                prop_assert_eq!(id.as_str(), text.trim());
+            }
+        }
+
+        #[test]
+        fn test_country_from_code_accepts_exactly_two_capitals(code in "\\PC{0,3}") {
+            let shaped = code.len() == 2 && code.bytes().all(|byte| byte.is_ascii_uppercase());
+            prop_assert_eq!(Country::from_code(&code).is_ok(), shaped);
+        }
+    }
+}
