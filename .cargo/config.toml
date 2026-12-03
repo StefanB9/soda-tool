@@ -1,0 +1,24 @@
+[unstable]
+build-std = ["std", "panic_abort", "panic_unwind", "core", "alloc"]
+
+[build]
+rustflags = ["-C", "target-cpu=native", "-Z", "location-detail=none"]
+
+# A target's own rustflags replace `[build]`'s instead of adding to them, so each target
+# repeats the shared flags.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"
+rustflags = [
+    "-C", "target-cpu=native", "-Z", "location-detail=none",
+    "-C", "link-arg=/OPT:REF", "-C", "link-arg=/OPT:ICF",
+]
+
+[target.x86_64-unknown-linux-gnu]
+rustflags = [
+    "-C", "target-cpu=native", "-Z", "location-detail=none",
+    "-C", "link-arg=-Wl,--icf=all",
+]
+
+# Project tooling is Rust: `cargo xtask <task>` (see crates/xtask).
+[alias]
+xtask = "run --quiet --package xtask --"
