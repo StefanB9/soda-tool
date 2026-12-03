@@ -1,5 +1,7 @@
 //! Domain errors of the core.
 
+use rust_decimal::Decimal;
+
 use crate::Currency;
 
 /// Recoverable, matchable errors of the core.
@@ -22,6 +24,12 @@ pub enum CoreError {
     /// A calculation exceeded the range of a decimal.
     #[error("arithmetic overflow")]
     Overflow,
+    /// A rate below zero, given in percent.
+    #[error("negative rate: {0}%")]
+    NegativeRate(Decimal),
+    /// Growth was measured against a reference of zero.
+    #[error("growth reference is zero")]
+    ZeroGrowthReference,
 }
 
 #[cfg(test)]
@@ -57,5 +65,21 @@ mod tests {
     #[test]
     fn test_core_error_overflow_display() {
         assert_eq!(CoreError::Overflow.to_string(), "arithmetic overflow");
+    }
+
+    #[test]
+    fn test_core_error_negative_rate_display() {
+        assert_eq!(
+            CoreError::NegativeRate(Decimal::new(-15, 1)).to_string(),
+            "negative rate: -1.5%"
+        );
+    }
+
+    #[test]
+    fn test_core_error_zero_growth_reference_display() {
+        assert_eq!(
+            CoreError::ZeroGrowthReference.to_string(),
+            "growth reference is zero"
+        );
     }
 }

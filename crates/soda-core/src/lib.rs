@@ -3,7 +3,9 @@
 mod currency;
 mod error;
 mod money;
+mod quantity;
 
 pub use currency::Currency;
 pub use error::CoreError;
 pub use money::Money;
+pub use quantity::{GrowthPct, Rate, Tonnes};
