@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+jiff = { workspace = true }
 rust_decimal = { workspace = true }
 thiserror = { workspace = true }
 

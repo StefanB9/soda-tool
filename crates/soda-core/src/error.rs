@@ -1,5 +1,6 @@
 //! Domain errors of the core.
 
+use jiff::civil::Date;
 use rust_decimal::Decimal;
 
 use crate::Currency;
@@ -30,6 +31,17 @@ pub enum CoreError {
     /// Growth was measured against a reference of zero.
     #[error("growth reference is zero")]
     ZeroGrowthReference,
+    /// A period's end lies before its start.
+    #[error("period ends before it starts: {start} to {end}")]
+    InvalidPeriod {
+        /// The first day.
+        start: Date,
+        /// The last day.
+        end: Date,
+    },
+    /// Date arithmetic left the supported calendar range.
+    #[error("date out of range")]
+    DateOutOfRange,
 }
 
 #[cfg(test)]
@@ -81,5 +93,23 @@ mod tests {
             CoreError::ZeroGrowthReference.to_string(),
             "growth reference is zero"
         );
+    }
+
+    #[test]
+    fn test_core_error_invalid_period_display() -> anyhow::Result<()> {
+        let error = CoreError::InvalidPeriod {
+            start: Date::new(2026, 12, 31)?,
+            end: Date::new(2026, 1, 1)?,
+        };
+        assert_eq!(
+            error.to_string(),
+            "period ends before it starts: 2026-12-31 to 2026-01-01"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_core_error_date_out_of_range_display() {
+        assert_eq!(CoreError::DateOutOfRange.to_string(), "date out of range");
     }
 }
