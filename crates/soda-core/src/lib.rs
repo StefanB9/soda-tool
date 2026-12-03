@@ -2,6 +2,8 @@
 
 mod currency;
 mod error;
+mod money;
 
 pub use currency::Currency;
 pub use error::CoreError;
+pub use money::Money;
