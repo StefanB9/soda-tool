@@ -56,6 +56,14 @@ impl Rate {
         Ok(Self(percent / Decimal::ONE_HUNDRED))
     }
 
+    /// A rate given as a fraction, as calculations derive it.
+    pub(crate) fn from_fraction(fraction: Decimal) -> Result<Self, CoreError> {
+        if fraction.is_sign_negative() && !fraction.is_zero() {
+            return Err(CoreError::NegativeRate(fraction * Decimal::ONE_HUNDRED));
+        }
+        Ok(Self(fraction))
+    }
+
     /// The rate as a fraction, ready to multiply an amount.
     pub fn fraction(self) -> Decimal {
         self.0

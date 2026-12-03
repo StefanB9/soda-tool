@@ -78,6 +78,25 @@ pub enum CoreError {
         /// The condition period.
         period: Period,
     },
+    /// A tier schedule has no points.
+    #[error("tier schedule has no points")]
+    EmptySchedule,
+    /// Tier thresholds do not strictly ascend.
+    #[error("tier thresholds must ascend: {previous} then {next}")]
+    UnorderedThresholds {
+        /// The earlier threshold.
+        previous: Decimal,
+        /// The threshold that does not exceed it.
+        next: Decimal,
+    },
+    /// An interpolated schedule has fewer than two points to draw a line
+    /// between.
+    #[error("interpolation needs at least two tier points")]
+    InterpolationNeedsTwoPoints,
+    /// Incremental tiers slice the payout base itself, so the driver must equal
+    /// it.
+    #[error("incremental tiers need the driver to be the payout base")]
+    IncrementalNeedsSameBase,
 }
 
 #[cfg(test)]
@@ -215,5 +234,38 @@ mod tests {
             "bucket 2026-01-01..=2026-01-31 lies outside 2026-02-01..=2026-12-31"
         );
         Ok(())
+    }
+
+    #[test]
+    fn test_core_error_empty_schedule_display() {
+        assert_eq!(
+            CoreError::EmptySchedule.to_string(),
+            "tier schedule has no points"
+        );
+    }
+
+    #[test]
+    fn test_core_error_unordered_thresholds_display() {
+        let error = CoreError::UnorderedThresholds {
+            previous: Decimal::from(2),
+            next: Decimal::ONE,
+        };
+        assert_eq!(error.to_string(), "tier thresholds must ascend: 2 then 1");
+    }
+
+    #[test]
+    fn test_core_error_interpolation_needs_two_points_display() {
+        assert_eq!(
+            CoreError::InterpolationNeedsTwoPoints.to_string(),
+            "interpolation needs at least two tier points"
+        );
+    }
+
+    #[test]
+    fn test_core_error_incremental_needs_same_base_display() {
+        assert_eq!(
+            CoreError::IncrementalNeedsSameBase.to_string(),
+            "incremental tiers need the driver to be the payout base"
+        );
     }
 }

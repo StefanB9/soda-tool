@@ -7,6 +7,7 @@ mod ids;
 mod money;
 mod period;
 mod quantity;
+mod schedule;
 mod scope;
 #[cfg(test)]
 mod test_support;
@@ -18,4 +19,5 @@ pub use ids::{Country, ProductGroup, SupplierId};
 pub use money::Money;
 pub use period::Period;
 pub use quantity::{GrowthPct, Rate, Tonnes};
+pub use schedule::{BelowFirst, Schedule, TierPoint, TierRule};
 pub use scope::{BaseKind, Dimensions, Filter, Flow, Scope};
