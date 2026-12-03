@@ -1,5 +1,6 @@
 //! Calculating a condition from the base figures of its period.
 
+use jiff::civil::Date;
 use rust_decimal::Decimal;
 
 use super::{Condition, ConditionKind, Driver, GrowthForm};
@@ -40,6 +41,27 @@ impl Figures {
     pub fn with_payout_reference(mut self, series: BaseSeries) -> Self {
         self.payout_reference = Some(series);
         self
+    }
+
+    /// The figures as known on `date`: the period's buckets that end by then,
+    /// with the references whole, since last year is complete.
+    pub(crate) fn through(&self, date: Date) -> Self {
+        Self {
+            driver: self.driver.through(date),
+            payout: self.payout.through(date),
+            driver_reference: self.driver_reference.clone(),
+            payout_reference: self.payout_reference.clone(),
+        }
+    }
+
+    /// The driver's reference figures, if given.
+    pub(crate) fn driver_reference(&self) -> Option<&BaseSeries> {
+        self.driver_reference.as_ref()
+    }
+
+    /// The payout base's reference figures, if given.
+    pub(crate) fn payout_reference(&self) -> Option<&BaseSeries> {
+        self.payout_reference.as_ref()
     }
 
     fn all(&self) -> impl Iterator<Item = &BaseSeries> {
@@ -98,8 +120,14 @@ pub(crate) struct Totals {
 impl Condition {
     /// The amount the figures earn. Fixed amounts ignore the figures.
     pub fn calculate(&self, figures: &Figures) -> Result<Outcome, CoreError> {
+        self.evaluate(&self.totals(figures)?)
+    }
+
+    /// The figures' totals, after checking their currency and that each lies in
+    /// its period. Fixed amounts have none.
+    pub(crate) fn totals(&self, figures: &Figures) -> Result<Totals, CoreError> {
         let ConditionKind::Rated { driver, .. } = &self.kind else {
-            return self.evaluate(&Totals::default());
+            return Ok(Totals::default());
         };
         if let Some(foreign) = figures.all().find(|s| s.currency() != self.currency) {
             return Err(CoreError::CurrencyMismatch {
@@ -120,12 +148,20 @@ impl Condition {
         let total = |series: &Option<BaseSeries>, measure| {
             series.as_ref().map(|s| s.total(measure)).transpose()
         };
-        self.evaluate(&Totals {
+        Ok(Totals {
             driver: figures.driver.total(measure)?,
             payout: figures.payout.total(Measure::Value)?,
             driver_reference: total(&figures.driver_reference, measure)?,
             payout_reference: total(&figures.payout_reference, Measure::Value)?,
         })
+    }
+
+    /// What the driver measures; fixed amounts have no driver.
+    pub(crate) fn driver_measure(&self) -> Option<Measure> {
+        match &self.kind {
+            ConditionKind::Rated { driver, .. } => Some(driver.base().measure()),
+            ConditionKind::Fixed { .. } => None,
+        }
     }
 
     /// The amount the totals earn. Entered references take precedence over the

@@ -110,6 +110,18 @@ pub enum CoreError {
         /// Which base lacks one: `"driver"` or `"payout"`.
         base: &'static str,
     },
+    /// An estimate was asked for before the condition period starts.
+    #[error("estimate date {as_of} lies before the period starts on {start}")]
+    EstimateBeforePeriod {
+        /// The estimate date.
+        as_of: Date,
+        /// The first day of the period.
+        start: Date,
+    },
+    /// Last year's figures up to the estimate date add up to zero, so they give
+    /// no shape.
+    #[error("prior-year profile has no figures up to the estimate date")]
+    ProfileUnusable,
 }
 
 #[cfg(test)]
@@ -303,6 +315,27 @@ mod tests {
         assert_eq!(
             CoreError::MissingReference { base: "driver" }.to_string(),
             "no reference for the driver base"
+        );
+    }
+
+    #[test]
+    fn test_core_error_estimate_before_period_display() -> anyhow::Result<()> {
+        let error = CoreError::EstimateBeforePeriod {
+            as_of: Date::new(2025, 12, 31)?,
+            start: Date::new(2026, 1, 1)?,
+        };
+        assert_eq!(
+            error.to_string(),
+            "estimate date 2025-12-31 lies before the period starts on 2026-01-01"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_core_error_profile_unusable_display() {
+        assert_eq!(
+            CoreError::ProfileUnusable.to_string(),
+            "prior-year profile has no figures up to the estimate date"
         );
     }
 }

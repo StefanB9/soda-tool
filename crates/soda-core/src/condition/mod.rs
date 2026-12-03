@@ -2,6 +2,7 @@
 
 mod calculate;
 
+pub(crate) use calculate::Totals;
 pub use calculate::{Figures, Outcome};
 use rust_decimal::Decimal;
 
