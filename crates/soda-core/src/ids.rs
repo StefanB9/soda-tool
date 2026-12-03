@@ -42,6 +42,12 @@ text_id!(
 );
 
 text_id!(
+    /// A condition of a supplier agreement.
+    ConditionId,
+    "condition"
+);
+
+text_id!(
     /// A product group, as the ERP names it.
     ProductGroup,
     "product group"
@@ -121,6 +127,19 @@ mod tests {
     #[test]
     fn test_product_group_display_is_the_name() -> Result<()> {
         assert_eq!(ProductGroup::new("Dry food")?.to_string(), "Dry food");
+        Ok(())
+    }
+
+    #[test]
+    fn test_condition_id_new_rejects_blank() -> Result<()> {
+        match ConditionId::new(" ") {
+            Err(CoreError::EmptyIdentifier { kind }) => assert_eq!(kind, "condition"),
+            other => bail!("expected EmptyIdentifier, got {other:?}"),
+        }
+        assert_eq!(
+            ConditionId::new("4711-2026-BONUS")?.as_str(),
+            "4711-2026-BONUS"
+        );
         Ok(())
     }
 

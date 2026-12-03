@@ -97,6 +97,19 @@ pub enum CoreError {
     /// it.
     #[error("incremental tiers need the driver to be the payout base")]
     IncrementalNeedsSameBase,
+    /// A rate can only multiply a value, not a weight.
+    #[error("a payout base must be measured in value")]
+    PayoutMustBeValue,
+    /// A base belongs to a supplier other than the condition's.
+    #[error("a base belongs to another supplier than the condition")]
+    ForeignSupplier,
+    /// A growth calculation found neither reference figures nor an entered
+    /// reference.
+    #[error("no reference for the {base} base")]
+    MissingReference {
+        /// Which base lacks one: `"driver"` or `"payout"`.
+        base: &'static str,
+    },
 }
 
 #[cfg(test)]
@@ -266,6 +279,30 @@ mod tests {
         assert_eq!(
             CoreError::IncrementalNeedsSameBase.to_string(),
             "incremental tiers need the driver to be the payout base"
+        );
+    }
+
+    #[test]
+    fn test_core_error_payout_must_be_value_display() {
+        assert_eq!(
+            CoreError::PayoutMustBeValue.to_string(),
+            "a payout base must be measured in value"
+        );
+    }
+
+    #[test]
+    fn test_core_error_foreign_supplier_display() {
+        assert_eq!(
+            CoreError::ForeignSupplier.to_string(),
+            "a base belongs to another supplier than the condition"
+        );
+    }
+
+    #[test]
+    fn test_core_error_missing_reference_display() {
+        assert_eq!(
+            CoreError::MissingReference { base: "driver" }.to_string(),
+            "no reference for the driver base"
         );
     }
 }

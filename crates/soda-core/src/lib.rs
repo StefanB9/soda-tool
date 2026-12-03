@@ -1,6 +1,7 @@
 //! soda-core: the domain logic, with no I/O and no UI.
 
 mod base;
+mod condition;
 mod currency;
 mod error;
 mod ids;
@@ -13,9 +14,10 @@ mod scope;
 mod test_support;
 
 pub use base::{BaseSeries, Bucket, Measure};
+pub use condition::{BaseSpec, Condition, ConditionKind, Driver, Figures, GrowthForm, Outcome};
 pub use currency::Currency;
 pub use error::CoreError;
-pub use ids::{Country, ProductGroup, SupplierId};
+pub use ids::{ConditionId, Country, ProductGroup, SupplierId};
 pub use money::Money;
 pub use period::Period;
 pub use quantity::{GrowthPct, Rate, Tonnes};
