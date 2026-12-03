@@ -51,6 +51,16 @@ pub enum CoreError {
     /// A country code is not an upper-case ISO 3166 alpha-2 code.
     #[error("invalid country code: {0:?}")]
     InvalidCountry(String),
+    /// An include or exclude filter listed no members.
+    #[error("empty {dimension} filter")]
+    EmptyFilter {
+        /// The dimension filtered, such as `"country"`.
+        dimension: &'static str,
+    },
+    /// A country filter was set on a purchase base, whose lines carry no
+    /// country.
+    #[error("a country filter needs a sales base")]
+    CountryFilterNeedsSales,
 }
 
 #[cfg(test)]
@@ -135,6 +145,25 @@ mod tests {
         assert_eq!(
             CoreError::InvalidCountry("deu".to_owned()).to_string(),
             "invalid country code: \"deu\""
+        );
+    }
+
+    #[test]
+    fn test_core_error_empty_filter_display() {
+        assert_eq!(
+            CoreError::EmptyFilter {
+                dimension: "country"
+            }
+            .to_string(),
+            "empty country filter"
+        );
+    }
+
+    #[test]
+    fn test_core_error_country_filter_needs_sales_display() {
+        assert_eq!(
+            CoreError::CountryFilterNeedsSales.to_string(),
+            "a country filter needs a sales base"
         );
     }
 }
