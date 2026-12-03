@@ -3,7 +3,7 @@
 use jiff::civil::Date;
 use rust_decimal::Decimal;
 
-use crate::Currency;
+use crate::{Currency, Period};
 
 /// Recoverable, matchable errors of the core.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -61,6 +61,23 @@ pub enum CoreError {
     /// country.
     #[error("a country filter needs a sales base")]
     CountryFilterNeedsSales,
+    /// Two buckets of one base series share days, so they would be counted
+    /// twice.
+    #[error("buckets overlap: {first} and {second}")]
+    OverlappingBuckets {
+        /// The earlier bucket.
+        first: Period,
+        /// The bucket that starts inside it.
+        second: Period,
+    },
+    /// A bucket reaches outside the condition period it was given for.
+    #[error("bucket {bucket} lies outside {period}")]
+    BucketOutsidePeriod {
+        /// The bucket's days.
+        bucket: Period,
+        /// The condition period.
+        period: Period,
+    },
 }
 
 #[cfg(test)]
@@ -165,5 +182,38 @@ mod tests {
             CoreError::CountryFilterNeedsSales.to_string(),
             "a country filter needs a sales base"
         );
+    }
+
+    fn january() -> anyhow::Result<Period> {
+        Ok(Period::new(
+            Date::new(2026, 1, 1)?,
+            Date::new(2026, 1, 31)?,
+        )?)
+    }
+
+    #[test]
+    fn test_core_error_overlapping_buckets_display() -> anyhow::Result<()> {
+        let error = CoreError::OverlappingBuckets {
+            first: january()?,
+            second: Period::new(Date::new(2026, 1, 15)?, Date::new(2026, 2, 14)?)?,
+        };
+        assert_eq!(
+            error.to_string(),
+            "buckets overlap: 2026-01-01..=2026-01-31 and 2026-01-15..=2026-02-14"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_core_error_bucket_outside_period_display() -> anyhow::Result<()> {
+        let error = CoreError::BucketOutsidePeriod {
+            bucket: january()?,
+            period: Period::new(Date::new(2026, 2, 1)?, Date::new(2026, 12, 31)?)?,
+        };
+        assert_eq!(
+            error.to_string(),
+            "bucket 2026-01-01..=2026-01-31 lies outside 2026-02-01..=2026-12-31"
+        );
+        Ok(())
     }
 }
