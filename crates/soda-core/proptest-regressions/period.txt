@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 908a200cf9ebdc714bce10e826c87083eb855da906db9208dfdd5ff66657f972 # shrinks to range = Period { start: 2000-01-01, end: 2000-02-01 }

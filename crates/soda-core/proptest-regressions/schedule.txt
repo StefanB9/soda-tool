@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 65de94837491f3a36b51d50665025cd92fe9aa5e5a4f3be2077c5adb80f47335 # shrinks to points = [TierPoint { threshold: 1, rate: Rate(0.0001) }, TierPoint { threshold: 2, rate: Rate(0.0001) }], a = 0.00, b = 3.01
