@@ -42,6 +42,14 @@ pub enum CoreError {
     /// Date arithmetic left the supported calendar range.
     #[error("date out of range")]
     DateOutOfRange,
+    /// A year and month that name no supported calendar month.
+    #[error("invalid month: {year}-{month}")]
+    InvalidMonth {
+        /// The year given.
+        year: i16,
+        /// The month given.
+        month: i8,
+    },
     /// An identifier was blank.
     #[error("empty {kind} identifier")]
     EmptyIdentifier {
@@ -61,6 +69,10 @@ pub enum CoreError {
     /// country.
     #[error("a country filter needs a sales base")]
     CountryFilterNeedsSales,
+    /// A restricted vendor filter was set on a sales base, whose lines carry no
+    /// vendor.
+    #[error("a vendor filter needs a purchase base")]
+    VendorFilterNeedsPurchases,
     /// Two buckets of one base series share days, so they would be counted
     /// twice.
     #[error("buckets overlap: {first} and {second}")]
@@ -214,6 +226,18 @@ mod tests {
     }
 
     #[test]
+    fn test_core_error_invalid_month_display() {
+        assert_eq!(
+            CoreError::InvalidMonth {
+                year: 2026,
+                month: 13
+            }
+            .to_string(),
+            "invalid month: 2026-13"
+        );
+    }
+
+    #[test]
     fn test_core_error_empty_identifier_display() {
         assert_eq!(
             CoreError::EmptyIdentifier { kind: "supplier" }.to_string(),
@@ -253,6 +277,14 @@ mod tests {
             Date::new(2026, 1, 1)?,
             Date::new(2026, 1, 31)?,
         )?)
+    }
+
+    #[test]
+    fn test_core_error_vendor_filter_needs_purchases_display() {
+        assert_eq!(
+            CoreError::VendorFilterNeedsPurchases.to_string(),
+            "a vendor filter needs a purchase base"
+        );
     }
 
     #[test]

@@ -7,6 +7,7 @@ mod error;
 mod estimate;
 mod ids;
 mod money;
+mod month;
 mod period;
 mod quantity;
 mod schedule;
@@ -25,6 +26,7 @@ pub use ids::{
     SupplierName, VendorNo,
 };
 pub use money::Money;
+pub use month::Month;
 pub use period::Period;
 pub use quantity::{GrowthPct, Rate, Tonnes};
 pub use schedule::{BelowFirst, Schedule, TierPoint, TierRule};
