@@ -103,7 +103,7 @@ fn excel_decimal(number: f64) -> Option<Decimal> {
 /// Reads `1.234,56`, `1,234.56`, `12,5` or `2.5`. With both separators the
 /// last is the decimal mark; a lone separator is a decimal mark unless it could
 /// as well group thousands.
-fn parse_number(text: &str) -> Result<Decimal, CellProblem> {
+pub(crate) fn parse_number(text: &str) -> Result<Decimal, CellProblem> {
     let not_a_number = || CellProblem::NotANumber(text.to_owned());
     let (sign, digits) = text
         .strip_prefix('-')

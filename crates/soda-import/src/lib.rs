@@ -13,5 +13,7 @@ mod test_support;
 
 pub use cell::{Cell, CellProblem};
 pub use error::{ImportError, RowProblem};
-pub use profile::{CorrectionRow, PurchaseRow, SalesRow, corrections, purchases, sales};
+pub use profile::{
+    ArticleRow, CorrectionRow, PurchaseRow, SalesRow, articles, corrections, purchases, sales,
+};
 pub use workbook::{Sheet, read_sheet, sheet_names};

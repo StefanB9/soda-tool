@@ -41,6 +41,12 @@ pub enum ImportError {
         /// The measure label, such as a quantity where net sales are needed.
         measure: String,
     },
+    /// A per-year sheet has no year labels right of its key columns.
+    #[error("sheet {sheet:?}: no year columns right of the key columns")]
+    NoYearColumns {
+        /// The sheet searched.
+        sheet: String,
+    },
     /// Cells below the header do not hold what their columns need.
     #[error("sheet {sheet:?}: {} invalid cells{}", problems.len(), first(problems))]
     Rows {
@@ -142,6 +148,17 @@ mod tests {
             }
             .to_string(),
             "sheet \"Sales Cube\": cannot import the measure \"PrcPosQty\""
+        );
+    }
+
+    #[test]
+    fn test_import_error_no_year_columns_display() {
+        assert_eq!(
+            ImportError::NoYearColumns {
+                sheet: "DnA".to_owned()
+            }
+            .to_string(),
+            "sheet \"DnA\": no year columns right of the key columns"
         );
     }
     #[test]
