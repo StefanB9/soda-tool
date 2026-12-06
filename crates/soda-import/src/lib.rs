@@ -13,5 +13,5 @@ mod test_support;
 
 pub use cell::{Cell, CellProblem};
 pub use error::{ImportError, RowProblem};
-pub use profile::{PurchaseRow, purchases};
+pub use profile::{CorrectionRow, PurchaseRow, corrections, purchases};
 pub use workbook::{Sheet, read_sheet, sheet_names};
