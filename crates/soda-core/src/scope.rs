@@ -187,7 +187,7 @@ mod tests {
     }
 
     fn supplier() -> Result<SupplierId> {
-        Ok(SupplierId::new("4711")?)
+        crate::test_support::supplier()
     }
 
     #[test]
@@ -257,7 +257,7 @@ mod tests {
             Filter::include("product group", [group("Dry food")?])?,
             Filter::exclude("country", [country("CH")?])?,
         )?;
-        let other_supplier = SupplierId::new("0815")?;
+        let other_supplier = crate::test_support::supplier_named("0815")?;
         let (dry, snacks) = (group("Dry food")?, group("Snacks")?);
         let line = |supplier, flow, product_group, country| Dimensions {
             supplier,

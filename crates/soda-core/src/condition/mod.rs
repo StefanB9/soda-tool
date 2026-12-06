@@ -202,8 +202,8 @@ mod tests {
     use super::*;
     use crate::{
         BaseKind, ConditionId, CoreError, Country, Currency, Filter, Measure, Money, Rate,
-        Schedule, Scope, SupplierId, TierPoint, TierRule,
-        test_support::{eur, euros, scope, supplier, year},
+        Schedule, Scope, TierPoint, TierRule,
+        test_support::{eur, euros, scope, supplier, supplier_named, year},
     };
 
     fn flat(percent: i64) -> Result<Schedule> {
@@ -290,7 +290,7 @@ mod tests {
     #[test]
     fn test_condition_new_rejects_a_base_of_another_supplier() -> Result<()> {
         let other = Scope::new(
-            SupplierId::new("0815")?,
+            supplier_named("0815")?,
             BaseKind::Sales,
             Filter::all(),
             Filter::exclude("country", [Country::from_code("CH")?])?,

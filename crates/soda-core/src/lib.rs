@@ -20,7 +20,10 @@ pub use condition::{BaseSpec, Condition, ConditionKind, Driver, Figures, GrowthF
 pub use currency::Currency;
 pub use error::CoreError;
 pub use estimate::{Estimate, EstimateMethod, pro_rata};
-pub use ids::{ConditionId, Country, ProductGroup, SupplierId};
+pub use ids::{
+    CompanyCode, ConditionId, Contractor, Country, MainSupplierId, ProductGroup, SupplierId,
+    SupplierName, VendorNo,
+};
 pub use money::Money;
 pub use period::Period;
 pub use quantity::{GrowthPct, Rate, Tonnes};
