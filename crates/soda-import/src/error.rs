@@ -21,6 +21,18 @@ pub enum ImportError {
         /// The columns the source needs, by their main name.
         expected: Vec<&'static str>,
     },
+    /// A crosstab has no month labels right of its key columns.
+    #[error("sheet {sheet:?}: no month columns right of the key columns")]
+    NoMonthColumns {
+        /// The sheet searched.
+        sheet: String,
+    },
+    /// A crosstab labels months 1 to 12 but no year filter says which year.
+    #[error("sheet {sheet:?}: months 1 to 12 need a \"Calendar Year\" filter")]
+    NoYear {
+        /// The sheet read.
+        sheet: String,
+    },
     /// Cells below the header do not hold what their columns need.
     #[error("sheet {sheet:?}: {} invalid cells{}", problems.len(), first(problems))]
     Rows {
@@ -91,6 +103,27 @@ mod tests {
         );
     }
 
+    #[test]
+    fn test_import_error_no_month_columns_display() {
+        assert_eq!(
+            ImportError::NoMonthColumns {
+                sheet: "Cube".to_owned()
+            }
+            .to_string(),
+            "sheet \"Cube\": no month columns right of the key columns"
+        );
+    }
+
+    #[test]
+    fn test_import_error_no_year_display() {
+        assert_eq!(
+            ImportError::NoYear {
+                sheet: "Cube".to_owned()
+            }
+            .to_string(),
+            "sheet \"Cube\": months 1 to 12 need a \"Calendar Year\" filter"
+        );
+    }
     #[test]
     fn test_import_error_rows_display_counts_and_shows_the_first() {
         let error = ImportError::Rows {

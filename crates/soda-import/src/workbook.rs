@@ -45,6 +45,32 @@ impl Sheet {
         self.row(row).get(column).unwrap_or(&EMPTY)
     }
 
+    /// A copy in which blank cells of `columns` in `rows` repeat the value of
+    /// the previous listed row, as BI suppresses repeated keys.
+    pub(crate) fn filled_down(&self, rows: &[usize], columns: &[usize]) -> Self {
+        let mut filled = self.clone();
+        let mut previous: Option<usize> = None;
+        for &row in rows {
+            if let Some(above) = previous {
+                for &column in columns {
+                    if filled.cell(row, column).text().is_none() {
+                        let value = filled.cell(above, column).clone();
+                        if let Some(cells) = filled.rows.get_mut(row) {
+                            if cells.len() <= column {
+                                cells.resize(column + 1, Cell::Empty);
+                            }
+                            if let Some(cell) = cells.get_mut(column) {
+                                *cell = value;
+                            }
+                        }
+                    }
+                }
+            }
+            previous = Some(row);
+        }
+        filled
+    }
+
     /// The row number Excel shows for row index `row`.
     pub fn excel_row(row: usize) -> usize {
         row + 1

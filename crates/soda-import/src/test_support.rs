@@ -43,3 +43,8 @@ pub(crate) fn xlsx(sheets: &[(&str, u32, &[Vec<Cell>])]) -> Result<Vec<u8>> {
     }
     Ok(workbook.save_to_buffer()?)
 }
+
+/// Runs an `anyhow` property body, reporting its failure as a proptest failure.
+pub(crate) fn property(body: Result<()>) -> Result<(), proptest::test_runner::TestCaseError> {
+    body.map_err(|error| proptest::test_runner::TestCaseError::fail(format!("{error:#}")))
+}

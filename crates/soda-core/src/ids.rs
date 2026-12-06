@@ -65,6 +65,12 @@ text_id!(
     "main supplier"
 );
 
+text_id!(
+    /// A purchasing organisation, as BI tags purchases.
+    PurchasingOrg,
+    "purchasing org"
+);
+
 /// A supplier: its name plus the contractor holding the agreement. The same
 /// name with two contractors is two suppliers.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -189,8 +195,15 @@ mod tests {
             CompanyCode::new(" ").err(),
             VendorNo::new(" ").err(),
             MainSupplierId::new(" ").err(),
+            PurchasingOrg::new(" ").err(),
         ];
-        let expected = ["contractor", "company code", "vendor", "main supplier"];
+        let expected = [
+            "contractor",
+            "company code",
+            "vendor",
+            "main supplier",
+            "purchasing org",
+        ];
         for (error, kind) in kinds.into_iter().zip(expected) {
             match error {
                 Some(CoreError::EmptyIdentifier { kind: found }) => assert_eq!(found, kind),

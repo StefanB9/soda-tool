@@ -884,6 +884,7 @@ dependencies = [
  "proptest",
  "rust_decimal",
  "rust_xlsxwriter",
+ "soda-core",
  "thiserror",
 ]
 
