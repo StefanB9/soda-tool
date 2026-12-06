@@ -58,6 +58,49 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// A required number.
+    pub(crate) fn decimal(&mut self, row: usize, column: &Column) -> Option<Decimal> {
+        self.required(row, column, Cell::decimal)
+    }
+
+    /// An optional number; an unreadable cell records a problem.
+    pub(crate) fn optional_decimal(&mut self, row: usize, column: &Column) -> Option<Decimal> {
+        match self.cell(row, column).decimal() {
+            Ok(value) => value,
+            Err(problem) => self.problem(row, column, problem),
+        }
+    }
+
+    /// A required month from one cell: `MM.YYYY`, `YYYY-MM` or a date.
+    pub(crate) fn month_cell(&mut self, row: usize, column: &Column) -> Option<Month> {
+        self.required(row, column, |cell| {
+            let not_a_month = || {
+                CellProblem::Invalid(format!(
+                    "not a month: {:?}",
+                    cell.text().unwrap_or_default()
+                ))
+            };
+            if let Cell::Number(_) = cell {
+                return cell
+                    .date()
+                    .map(|date| date.map(Month::containing))
+                    .map_err(|_| not_a_month());
+            }
+            let Some(text) = cell.text() else {
+                return Ok(None);
+            };
+            let month = match text.split_once('.') {
+                Some((month, year)) if month.len() == 2 && year.len() == 4 => month
+                    .parse()
+                    .ok()
+                    .zip(year.parse().ok())
+                    .and_then(|(month, year)| Month::new(year, month).ok()),
+                _ => text.parse().ok(),
+            };
+            month.map(Some).ok_or_else(not_a_month)
+        })
+    }
+
     /// A number that reads as zero when blank.
     pub(crate) fn decimal_or_zero(&mut self, row: usize, column: &Column) -> Option<Decimal> {
         self.required(row, column, |cell| {

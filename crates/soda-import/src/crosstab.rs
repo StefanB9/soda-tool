@@ -44,7 +44,9 @@ pub(crate) fn month_columns(
             .skip(first)
             .filter_map(|(column, cell)| month_label(cell, year).map(|month| (column, month)))
             .collect();
-        if labelled.is_empty() {
+        // A row of bare periods without a known year may be decoration above
+        // the real month labels: keep looking, and fail only if none follow.
+        if labelled.is_empty() || labelled.iter().all(|(_, month)| month.is_err()) {
             continue;
         }
         return labelled
@@ -61,8 +63,21 @@ pub(crate) fn month_columns(
             })
             .collect();
     }
-    Err(ImportError::NoMonthColumns {
-        sheet: sheet.name().to_owned(),
+    let bare_periods = (0..=header.row()).any(|row| {
+        sheet
+            .row(row)
+            .iter()
+            .skip(first)
+            .any(|cell| month_label(cell, year).is_some())
+    });
+    Err(if bare_periods {
+        ImportError::NoYear {
+            sheet: sheet.name().to_owned(),
+        }
+    } else {
+        ImportError::NoMonthColumns {
+            sheet: sheet.name().to_owned(),
+        }
     })
 }
 
@@ -184,6 +199,18 @@ mod tests {
         let months: Vec<(usize, Month)> = found.iter().map(|c| (c.column, c.month)).collect();
         assert_eq!(months, vec![(2, month(2026, 1)?), (3, month(2025, 12)?)]);
         assert!(found.iter().all(|c| c.measure.is_none()));
+        Ok(())
+    }
+
+    #[test]
+    fn test_month_columns_prefer_labelled_months_below_bare_periods() -> Result<()> {
+        let found = columns(vec![
+            vec![t(""), t(""), n(1.0), n(2.0)],
+            vec![t(""), t(""), t("01.2026"), t("02.2026")],
+            vec![t("Vendor"), t("Purch. Org."), t("PC"), t("PC")],
+        ])?;
+        let months: Vec<(usize, Month)> = found.iter().map(|c| (c.column, c.month)).collect();
+        assert_eq!(months, vec![(2, month(2026, 1)?), (3, month(2026, 2)?)]);
         Ok(())
     }
 

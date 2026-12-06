@@ -33,6 +33,14 @@ pub enum ImportError {
         /// The sheet read.
         sheet: String,
     },
+    /// A crosstab's measure is not one the source can import.
+    #[error("sheet {sheet:?}: cannot import the measure {measure:?}")]
+    UnknownMeasure {
+        /// The sheet read.
+        sheet: String,
+        /// The measure label, such as a quantity where net sales are needed.
+        measure: String,
+    },
     /// Cells below the header do not hold what their columns need.
     #[error("sheet {sheet:?}: {} invalid cells{}", problems.len(), first(problems))]
     Rows {
@@ -122,6 +130,18 @@ mod tests {
             }
             .to_string(),
             "sheet \"Cube\": months 1 to 12 need a \"Calendar Year\" filter"
+        );
+    }
+
+    #[test]
+    fn test_import_error_unknown_measure_display() {
+        assert_eq!(
+            ImportError::UnknownMeasure {
+                sheet: "Sales Cube".to_owned(),
+                measure: "PrcPosQty".to_owned(),
+            }
+            .to_string(),
+            "sheet \"Sales Cube\": cannot import the measure \"PrcPosQty\""
         );
     }
     #[test]

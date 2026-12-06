@@ -78,7 +78,9 @@ impl Header {
     }
 
     /// The rows below the header that hold data: blank rows, repeated header
-    /// rows, unit rows (`EUR`, `PC`) and total rows are skipped.
+    /// rows, total rows and, before the first data row, unit rows (`EUR`, `PC`)
+    /// are skipped. Below the first data row a short capital code is data, such
+    /// as a country.
     pub(crate) fn data_rows(&self, sheet: &Sheet, columns: &[Column]) -> Vec<usize> {
         let mut rows = Vec::with_capacity(sheet.height().saturating_sub(self.row + 1));
         for row in self.row + 1..sheet.height() {
@@ -92,9 +94,10 @@ impl Header {
                 cell.text()
                     .is_some_and(|text| columns.iter().any(|column| column.is_named(&text)))
             });
-            let units = cells
-                .iter()
-                .all(|cell| cell.text().is_none_or(|text| is_unit(&text)));
+            let units = rows.is_empty()
+                && cells
+                    .iter()
+                    .all(|cell| cell.text().is_none_or(|text| is_unit(&text)));
             let total = sheet.row(row).iter().any(|cell| {
                 cell.text()
                     .is_some_and(|text| TOTAL_LABELS.iter().any(|label| same_label(&text, label)))
@@ -331,6 +334,19 @@ mod tests {
             None
         );
     }
+    #[test]
+    fn test_data_rows_treat_short_codes_after_the_first_data_row_as_data() -> Result<()> {
+        let sheet = grid(vec![
+            vec![t("Vendor"), t("Purch. Org.")],
+            vec![t("PC"), t("")],
+            vec![n(200_004.0), t("DE")],
+            vec![t(""), t("AT")],
+        ]);
+        let header = find_header(&sheet, &COLUMNS)?;
+        assert_eq!(header.data_rows(&sheet, &COLUMNS), vec![2, 3]);
+        Ok(())
+    }
+
     #[test]
     fn test_label_names_are_compared_normalised() {
         assert!(same_label("  Purch.   ORG. ", "purch. org."));
