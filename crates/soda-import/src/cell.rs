@@ -60,9 +60,9 @@ impl Cell {
     /// use German or English separators.
     pub fn decimal(&self) -> Result<Option<Decimal>, CellProblem> {
         match self {
-            Self::Number(number) => Decimal::from_str(&number.to_string())
+            Self::Number(number) => excel_decimal(*number)
                 .map(Some)
-                .map_err(|_| CellProblem::NotANumber(number.to_string())),
+                .ok_or_else(|| CellProblem::NotANumber(number.to_string())),
             Self::Text(text) if text.trim().is_empty() => Ok(None),
             Self::Text(text) => parse_number(text.trim()).map(Some),
             Self::Empty => Ok(None),
@@ -84,6 +84,20 @@ impl Cell {
             Self::Bool(_) | Self::Error(_) => Err(not_a_date()),
         }
     }
+}
+
+/// A double as Excel shows it: rounded to fifteen significant digits, so a
+/// formula result stored as `-4120.0099999999993` reads as `-4120.01`.
+fn excel_decimal(number: f64) -> Option<Decimal> {
+    if !number.is_finite() {
+        return None;
+    }
+    let scientific = format!("{number:.14e}");
+    let (mantissa, exponent) = scientific.split_once('e')?;
+    let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
+    Decimal::from_scientific(&format!("{mantissa}e{exponent}"))
+        .ok()
+        .map(|value| value.normalize())
 }
 
 /// Reads `1.234,56`, `1,234.56`, `12,5` or `2.5`. With both separators the
@@ -227,6 +241,25 @@ mod tests {
     }
 
     #[test]
+    fn test_cell_decimal_keeps_excel_precision_of_fifteen_digits() -> Result<()> {
+        // A formula result Excel shows as -4120.01.
+        assert_eq!(
+            Cell::Number(-(4_120.0 + 0.009_999_999_999)).decimal()?,
+            Some(dec("-4120.01")?)
+        );
+        assert_eq!(Cell::Number(0.1 + 0.2).decimal()?, Some(dec("0.3")?));
+        assert_eq!(
+            Cell::Number(123_456_789_012_345.0).decimal()?,
+            Some(dec("123456789012345")?)
+        );
+        assert_eq!(
+            Cell::Number(1e-20).decimal()?,
+            Some(dec("0.00000000000000000001")?)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn test_cell_decimal_reads_german_and_english_text() -> Result<()> {
         for (shown, value) in [
             ("1.234,56", "1234.56"),
@@ -346,7 +379,7 @@ mod tests {
         }
 
         #[test]
-        fn test_cell_decimal_round_trips_numeric_cells(mantissa in -1_000_000_000_000_i64..1_000_000_000_000, scale in 0_u32..=4) {
+        fn test_cell_decimal_round_trips_numeric_cells(mantissa in -99_999_999_999_999_i64..99_999_999_999_999, scale in 0_u32..=4) {
             let value = Decimal::new(mantissa, scale);
             let float: f64 = value.to_string().parse().map_err(|_| TestCaseError::fail("float"))?;
             prop_assert_eq!(Cell::Number(float).decimal(), Ok(Some(value.normalize())));
