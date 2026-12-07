@@ -45,7 +45,8 @@ Do not silently make architectural decisions. If the implementation plan documen
 ## Quick Reference
 
 ```bash
-cargo xtask check                             # Pre-merge checks: fmt, clippy, check, nextest
+cargo xtask check                             # Pre-merge checks: fmt, clippy, check, nextest, .sqlx
+cargo xtask db-prepare                        # Refresh crates/soda-store/.sqlx after changing SQL
 cargo nextest run --workspace                 # All workspace tests (use nextest, not cargo test)
 cargo nextest run -p soda-core                # Core-only tests
 cargo clippy --workspace --all-targets        # Zero warnings required (includes tests)
@@ -59,6 +60,11 @@ cargo run --release -p soda -- info           # Run the CLI
 **Benchmarks need `--profile bench-unwind`.** The release profile uses `panic = "immediate-abort"`
 with `build-std`; bench targets must unwind, and the plain bench profile then builds `core` twice
 (E0152).
+
+**Store queries are checked offline** against the committed `crates/soda-store/.sqlx`
+(`SQLX_OFFLINE` in `.cargo/config.toml`). After changing a query or a migration, run
+`cargo xtask db-prepare` and commit `.sqlx`. Both xtask tasks need `sqlx-cli`:
+`cargo install sqlx-cli --no-default-features --features sqlite`.
 
 **Fresh cloud containers** lack the tools: install nextest with
 `curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C ~/.cargo/bin`.

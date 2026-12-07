@@ -5,6 +5,7 @@
 
 mod check;
 mod cli;
+mod db;
 mod host;
 
 use std::{env, path::Path};
@@ -31,7 +32,8 @@ fn main() -> Result<()> {
     // Cargo sets CARGO for the programs it runs: use the same toolchain.
     let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     match cli.command {
-        Command::Check => check::run(&mut SystemHost, &cargo),
+        Command::Check => check::run(&mut SystemHost, &cargo, &db::scratch_url(root)),
+        Command::DbPrepare => db::prepare(&mut SystemHost, &cargo, &db::scratch_url(root)),
     }
 }
 

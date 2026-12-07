@@ -17,6 +17,9 @@ pub(crate) enum Command {
     /// The pre-merge checks: fmt, clippy, check and nextest, stopping at the
     /// first failure.
     Check,
+    /// Refreshes the store's query metadata (crates/soda-store/.sqlx) against a
+    /// scratch database built from the migrations. Needs sqlx-cli.
+    DbPrepare,
 }
 
 #[cfg(test)]
@@ -29,6 +32,15 @@ mod tests {
     #[test]
     fn test_cli_definition_is_valid() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn test_cli_parses_db_prepare() -> Result<()> {
+        assert_eq!(
+            Cli::try_parse_from(["xtask", "db-prepare"])?.command,
+            Command::DbPrepare
+        );
+        Ok(())
     }
 
     #[test]
