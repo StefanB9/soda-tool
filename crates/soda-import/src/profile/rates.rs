@@ -1,7 +1,7 @@
 //! Monthly exchange rates (BMF): one row per month, one column per currency.
 
 use rust_decimal::Decimal;
-use soda_core::{Currency, Month};
+use soda_core::{Currency, Month, RateStatus};
 
 use crate::{CellProblem, ImportError, Sheet, header::Column, reader::Reader};
 
@@ -10,27 +10,6 @@ const STATUS: Column = Column::required("p/f", &["Status"]);
 const COLUMNS: [Column; 2] = [MONTH, STATUS];
 const RATE: Column = Column::required("Rate", &[]);
 const CURRENCY_COLUMNS: &str = "a currency code";
-
-/// Whether a published rate may still change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum RateStatus {
-    /// Published ahead of the final figure.
-    Provisional,
-    /// Final; a later import does not change it.
-    Final,
-}
-
-impl RateStatus {
-    /// Reads `final` / `f` or `provisional` / `p` / `preliminary` /
-    /// `vorläufig`, in any case.
-    pub fn from_word(word: &str) -> Option<Self> {
-        match word.trim().to_lowercase().as_str() {
-            "final" | "f" => Some(Self::Final),
-            "provisional" | "p" | "preliminary" | "vorläufig" => Some(Self::Provisional),
-            _ => None,
-        }
-    }
-}
 
 /// One month's rate of one currency: units of it per euro.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,21 +176,6 @@ mod tests {
         let rows = rates(&sheet(vec![vec![n(12.0), n(46_357.0)]]))?;
         assert_eq!(rows, Vec::new());
         Ok(())
-    }
-
-    #[test]
-    fn test_rate_status_words() {
-        for (word, status) in [
-            ("final", Some(RateStatus::Final)),
-            ("F", Some(RateStatus::Final)),
-            ("provisional", Some(RateStatus::Provisional)),
-            ("p", Some(RateStatus::Provisional)),
-            ("preliminary", Some(RateStatus::Provisional)),
-            ("vorläufig", Some(RateStatus::Provisional)),
-            ("maybe", None),
-        ] {
-            assert_eq!(RateStatus::from_word(word), status, "{word}");
-        }
     }
 
     #[test]

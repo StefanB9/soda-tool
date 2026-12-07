@@ -1,8 +1,8 @@
 //! The main-supplier mapping: which supplier a sales main supplier belongs to.
 
-use std::{collections::BTreeMap, fmt};
+use std::collections::BTreeMap;
 
-use soda_core::{Contractor, MainSupplierId, PurchasingOrg, SupplierName};
+use soda_core::{Contractor, MainSupplierId, Owner, PurchasingOrg, SupplierName};
 
 use crate::{CellProblem, ImportError, Sheet, header::Column, reader::Reader};
 
@@ -13,25 +13,6 @@ const ORG: Column = Column::optional("Pur. Org.", &["Purch. Org.", "Purchase Org
 const CONTRACTOR: Column = Column::optional("Contractor", &[]);
 const COLUMNS: [Column; 4] = [MAIN_SUPPLIER, SUPPLIER, ORG, CONTRACTOR];
 const OWNER_COLUMNS: &str = "Pur. Org. or Contractor";
-
-/// Who holds the agreement: named directly, or by the purchasing org the
-/// store maps to a contractor.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Owner {
-    /// The purchasing organisation.
-    PurchasingOrg(PurchasingOrg),
-    /// The contractor itself.
-    Contractor(Contractor),
-}
-
-impl fmt::Display for Owner {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::PurchasingOrg(org) => write!(f, "{org}"),
-            Self::Contractor(contractor) => write!(f, "{contractor}"),
-        }
-    }
-}
 
 /// One main supplier and the supplier it belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -232,19 +213,6 @@ mod tests {
             bail!("expected Rows, got {result:?}");
         };
         assert_eq!(problems.first().map(|p| p.column), Some("Pur. Org."));
-        Ok(())
-    }
-
-    #[test]
-    fn test_owner_display() -> Result<()> {
-        assert_eq!(
-            Owner::PurchasingOrg(PurchasingOrg::new("ORG1")?).to_string(),
-            "ORG1"
-        );
-        assert_eq!(
-            Owner::Contractor(Contractor::new("Retail AG")?).to_string(),
-            "Retail AG"
-        );
         Ok(())
     }
 }

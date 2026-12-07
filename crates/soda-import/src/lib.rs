@@ -14,7 +14,7 @@ mod test_support;
 pub use cell::{Cell, CellProblem};
 pub use error::{ImportError, RowProblem};
 pub use profile::{
-    ArticleRow, CorrectionRow, MappingRow, Owner, PurchaseRow, RateRow, RateStatus, SalesRow,
-    articles, corrections, mapping, purchases, rates, sales,
+    ArticleRow, CorrectionRow, MappingRow, PurchaseRow, RateRow, SalesRow, articles, corrections,
+    mapping, purchases, rates, sales,
 };
 pub use workbook::{Sheet, read_sheet, sheet_names};
