@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.batch_id, r.sheet_row, r.month, r.main_supplier, r.country, r.net_sales\n             FROM sales_row r JOIN import_batch b ON b.id = r.batch_id\n             WHERE b.source = ? AND r.month BETWEEN ? AND ?\n               AND NOT EXISTS (SELECT 1 FROM batch_month m JOIN import_batch later ON later.id = m.batch_id\n                   WHERE later.source = b.source AND later.scope = b.scope\n                     AND later.id > b.id AND m.month = r.month)\n             ORDER BY r.month, r.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "batch_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sales_row",
+            "name": "batch_id"
+          }
+        }
+      },
+      {
+        "name": "sheet_row",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sales_row",
+            "name": "sheet_row"
+          }
+        }
+      },
+      {
+        "name": "month",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sales_row",
+            "name": "month"
+          }
+        }
+      },
+      {
+        "name": "main_supplier",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sales_row",
+            "name": "main_supplier"
+          }
+        }
+      },
+      {
+        "name": "country",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sales_row",
+            "name": "country"
+          }
+        }
+      },
+      {
+        "name": "net_sales",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sales_row",
+            "name": "net_sales"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "54fb01c7aebd2f163947d2df32ce417ae6d86a21174fb1f39adb2e107d781e3f"
+}

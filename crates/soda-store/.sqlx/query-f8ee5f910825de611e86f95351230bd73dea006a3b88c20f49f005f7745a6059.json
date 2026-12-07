@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO batch_month (batch_id, month) VALUES (?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "f8ee5f910825de611e86f95351230bd73dea006a3b88c20f49f005f7745a6059"
+}

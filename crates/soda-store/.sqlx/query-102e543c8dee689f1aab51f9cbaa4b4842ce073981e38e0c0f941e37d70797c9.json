@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.batch_id, r.sheet_row, r.month, r.company_code, r.vendor,\n                 r.document_currency, r.document_amount, r.local_amount\n             FROM correction_row r JOIN import_batch b ON b.id = r.batch_id\n             WHERE r.month BETWEEN ? AND ?\n               AND NOT EXISTS (SELECT 1 FROM batch_month m JOIN import_batch later ON later.id = m.batch_id\n                   WHERE later.source = b.source AND later.scope = b.scope\n                     AND later.id > b.id AND m.month = r.month)\n             ORDER BY r.month, r.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "batch_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "correction_row",
+            "name": "batch_id"
+          }
+        }
+      },
+      {
+        "name": "sheet_row",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "correction_row",
+            "name": "sheet_row"
+          }
+        }
+      },
+      {
+        "name": "month",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "correction_row",
+            "name": "month"
+          }
+        }
+      },
+      {
+        "name": "company_code",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "correction_row",
+            "name": "company_code"
+          }
+        }
+      },
+      {
+        "name": "vendor",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "correction_row",
+            "name": "vendor"
+          }
+        }
+      },
+      {
+        "name": "document_currency",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "correction_row",
+            "name": "document_currency"
+          }
+        }
+      },
+      {
+        "name": "document_amount",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "correction_row",
+            "name": "document_amount"
+          }
+        }
+      },
+      {
+        "name": "local_amount",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "correction_row",
+            "name": "local_amount"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "102e543c8dee689f1aab51f9cbaa4b4842ce073981e38e0c0f941e37d70797c9"
+}

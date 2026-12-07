@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.batch_id, r.sheet_row, r.period_start, r.period_end, r.tonnes\n             FROM article_tonnes_row r JOIN import_batch b ON b.id = r.batch_id\n             WHERE b.scope = ? AND r.period_start <= ? AND r.period_end >= ?\n               AND NOT EXISTS (SELECT 1 FROM batch_month m JOIN import_batch later ON later.id = m.batch_id\n                   WHERE later.source = b.source AND later.scope = b.scope\n                     AND later.id > b.id AND m.month = r.month)\n             ORDER BY r.period_start, r.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "batch_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "article_tonnes_row",
+            "name": "batch_id"
+          }
+        }
+      },
+      {
+        "name": "sheet_row",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "article_tonnes_row",
+            "name": "sheet_row"
+          }
+        }
+      },
+      {
+        "name": "period_start",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "article_tonnes_row",
+            "name": "period_start"
+          }
+        }
+      },
+      {
+        "name": "period_end",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "article_tonnes_row",
+            "name": "period_end"
+          }
+        }
+      },
+      {
+        "name": "tonnes",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "article_tonnes_row",
+            "name": "tonnes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "293ba47942a926997761caa440fb7128e05223b6725c9068e2fd3d136e33c54c"
+}

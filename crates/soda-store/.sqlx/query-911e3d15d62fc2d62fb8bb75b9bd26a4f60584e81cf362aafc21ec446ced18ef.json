@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO fx_rate (batch_id, sheet_row, month, currency, rate, status)\n             VALUES (?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "911e3d15d62fc2d62fb8bb75b9bd26a4f60584e81cf362aafc21ec446ced18ef"
+}

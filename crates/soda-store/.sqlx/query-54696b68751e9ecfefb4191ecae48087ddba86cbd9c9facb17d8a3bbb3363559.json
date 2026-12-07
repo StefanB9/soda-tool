@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO purchase_row (batch_id, sheet_row, month, company_code, vendor,\n                 vendor_name, supplier, manufacturer, purchasing_org, document_currency,\n                 document_amount, local_amount)\n             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": []
+  },
+  "hash": "54696b68751e9ecfefb4191ecae48087ddba86cbd9c9facb17d8a3bbb3363559"
+}

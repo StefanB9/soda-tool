@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT batch_id, month, currency, rate, status FROM fx_rate\n             WHERE month BETWEEN ? AND ? ORDER BY batch_id, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "batch_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "fx_rate",
+            "name": "batch_id"
+          }
+        }
+      },
+      {
+        "name": "month",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fx_rate",
+            "name": "month"
+          }
+        }
+      },
+      {
+        "name": "currency",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fx_rate",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "name": "rate",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fx_rate",
+            "name": "rate"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fx_rate",
+            "name": "status"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "33c8fe4628cfd82b18e340b38857afd912d6b433dc3019eec040ffae73bf99fb"
+}

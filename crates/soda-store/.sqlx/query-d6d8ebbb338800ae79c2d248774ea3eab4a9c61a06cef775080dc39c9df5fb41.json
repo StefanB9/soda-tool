@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO sales_row (batch_id, sheet_row, month, main_supplier,\n                 main_supplier_name, country, net_sales, weight_kg)\n             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "d6d8ebbb338800ae79c2d248774ea3eab4a9c61a06cef775080dc39c9df5fb41"
+}

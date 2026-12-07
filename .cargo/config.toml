@@ -22,3 +22,9 @@ rustflags = [
 # Project tooling is Rust: `cargo xtask <task>` (see crates/xtask).
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# sqlx checks queries against the committed metadata in crates/soda-store/.sqlx,
+# so builds need no database. `cargo xtask db-prepare` refreshes it; an
+# environment variable SQLX_OFFLINE=false overrides this.
+[env]
+SQLX_OFFLINE = "true"

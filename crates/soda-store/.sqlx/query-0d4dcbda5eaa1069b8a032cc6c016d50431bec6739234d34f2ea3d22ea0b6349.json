@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO correction_row (batch_id, sheet_row, month, company_code, vendor,\n                 document_currency, document_amount, local_amount, category, account,\n                 document_number, text)\n             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": []
+  },
+  "hash": "0d4dcbda5eaa1069b8a032cc6c016d50431bec6739234d34f2ea3d22ea0b6349"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE adjustment SET superseded_by = ? WHERE id = ? AND superseded_by IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "ebb15079d69c3a6c38e31bdb13c233bf1e2293f48df3d98af91b84c7b3db5a77"
+}

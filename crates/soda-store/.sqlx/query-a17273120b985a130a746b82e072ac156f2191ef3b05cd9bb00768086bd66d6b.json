@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO article_tonnes_row (batch_id, sheet_row, month, period_start,\n                 period_end, article, name, nominal_grams, quantity, tonnes)\n             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": []
+  },
+  "hash": "a17273120b985a130a746b82e072ac156f2191ef3b05cd9bb00768086bd66d6b"
+}

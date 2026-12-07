@@ -1,0 +1,146 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, supplier, contractor, base, vendor, month, amount, currency, note,\n                 created_by, created_at\n             FROM adjustment\n             WHERE supplier = ? AND contractor = ? AND superseded_by IS NULL\n             ORDER BY month, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "adjustment",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "supplier",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "adjustment",
+            "name": "supplier"
+          }
+        }
+      },
+      {
+        "name": "contractor",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "adjustment",
+            "name": "contractor"
+          }
+        }
+      },
+      {
+        "name": "base",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "adjustment",
+            "name": "base"
+          }
+        }
+      },
+      {
+        "name": "vendor",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "adjustment",
+            "name": "vendor"
+          }
+        }
+      },
+      {
+        "name": "month",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "adjustment",
+            "name": "month"
+          }
+        }
+      },
+      {
+        "name": "amount",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "adjustment",
+            "name": "amount"
+          }
+        }
+      },
+      {
+        "name": "currency",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "adjustment",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "name": "note",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "adjustment",
+            "name": "note"
+          }
+        }
+      },
+      {
+        "name": "created_by",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "adjustment",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "adjustment",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b6e0242f6013c3083ea92d0d13f603a1b4c77e8c671232143349ad9c47f96315"
+}
