@@ -1,0 +1,146 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, base, product_group, period_start, period_end, amount, currency, tonnes,\n                 note, created_by, created_at\n             FROM supplier_figure\n             WHERE supplier = ? AND contractor = ? AND superseded_by IS NULL\n             ORDER BY period_start, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "supplier_figure",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "base",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "supplier_figure",
+            "name": "base"
+          }
+        }
+      },
+      {
+        "name": "product_group",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "supplier_figure",
+            "name": "product_group"
+          }
+        }
+      },
+      {
+        "name": "period_start",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "supplier_figure",
+            "name": "period_start"
+          }
+        }
+      },
+      {
+        "name": "period_end",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "supplier_figure",
+            "name": "period_end"
+          }
+        }
+      },
+      {
+        "name": "amount",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "supplier_figure",
+            "name": "amount"
+          }
+        }
+      },
+      {
+        "name": "currency",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "supplier_figure",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "name": "tonnes",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "supplier_figure",
+            "name": "tonnes"
+          }
+        }
+      },
+      {
+        "name": "note",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "supplier_figure",
+            "name": "note"
+          }
+        }
+      },
+      {
+        "name": "created_by",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "supplier_figure",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "supplier_figure",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "32d582710008a5114d04b05d20596bb9a6cdc5b47ca20f2bb00644f1eecc8755"
+}

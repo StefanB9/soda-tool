@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT earlier.id AS \"id!\"\n               FROM import_batch earlier\n               JOIN batch_month covered ON covered.batch_id = earlier.id\n               WHERE earlier.source = ? AND earlier.scope = ? AND earlier.id < ?\n                 AND covered.month IN (SELECT month FROM batch_month WHERE batch_id = ?)\n               ORDER BY earlier.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "import_batch",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f3b864b2029c03e0e5db30f6a370f9e997fe5fb891c8bc0f7ec9b1ad25591cef"
+}

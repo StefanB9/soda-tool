@@ -13,16 +13,19 @@ soda-tool/                             (workspace root)
     │   └── src/
     │       ├── lib.rs                 Module declarations + re-exports
     │       └── error.rs               CoreError (thiserror)
+    ├── soda-import/                   (library — BI workbook profiles, parses bytes, no file access)
+    ├── soda-store/                    (library — SQLite store via sqlx; migrations/, .sqlx/)
     ├── soda/                          (binary — CLI runner, tracing setup)
     │   └── src/
     │       ├── main.rs                Entry point
-    │       └── cli.rs                 clap argument definitions
+    │       ├── cli/                   clap argument definitions
+    │       └── commands/              store commands (import, base, figure, …)
     └── xtask/                         (binary — project tooling: `cargo xtask check`;
                                        host.rs: processes behind a trait)
 ```
 
-**Dependency boundary:** core ← binaries. Core has no UI or binary-specific dependencies. Never
-reverse.
+**Dependency boundary:** core ← import, store ← binaries; import and store do not depend on
+each other. Core has no UI or binary-specific dependencies. Never reverse.
 
 **Determinism:** the core never reads real time, global randomness or the file system. Time,
 randomness and I/O come in through traits, so tests use mocks.
@@ -45,7 +48,8 @@ Do not silently make architectural decisions. If the implementation plan documen
 ## Quick Reference
 
 ```bash
-cargo xtask check                             # Pre-merge checks: fmt, clippy, check, nextest
+cargo xtask check                             # Pre-merge checks: fmt, clippy, check, nextest, .sqlx
+cargo xtask db-prepare                        # Refresh crates/soda-store/.sqlx after changing SQL
 cargo nextest run --workspace                 # All workspace tests (use nextest, not cargo test)
 cargo nextest run -p soda-core                # Core-only tests
 cargo clippy --workspace --all-targets        # Zero warnings required (includes tests)
@@ -59,6 +63,11 @@ cargo run --release -p soda -- info           # Run the CLI
 **Benchmarks need `--profile bench-unwind`.** The release profile uses `panic = "immediate-abort"`
 with `build-std`; bench targets must unwind, and the plain bench profile then builds `core` twice
 (E0152).
+
+**Store queries are checked offline** against the committed `crates/soda-store/.sqlx`
+(`SQLX_OFFLINE` in `.cargo/config.toml`). After changing a query or a migration, run
+`cargo xtask db-prepare` and commit `.sqlx`. Both xtask tasks need `sqlx-cli`:
+`cargo install sqlx-cli --no-default-features --features sqlite`.
 
 **Fresh cloud containers** lack the tools: install nextest with
 `curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C ~/.cargo/bin`.

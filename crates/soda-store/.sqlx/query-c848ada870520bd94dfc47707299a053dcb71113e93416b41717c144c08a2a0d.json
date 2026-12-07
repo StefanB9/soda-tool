@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT company_code, name, purchasing_org FROM contractor ORDER BY company_code",
+  "describe": {
+    "columns": [
+      {
+        "name": "company_code",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "contractor",
+            "name": "company_code"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "contractor",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "purchasing_org",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "contractor",
+            "name": "purchasing_org"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c848ada870520bd94dfc47707299a053dcb71113e93416b41717c144c08a2a0d"
+}

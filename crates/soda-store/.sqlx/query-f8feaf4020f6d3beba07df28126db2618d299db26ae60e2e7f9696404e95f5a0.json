@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT main_supplier, supplier, purchasing_org, contractor\n             FROM main_supplier_map ORDER BY main_supplier",
+  "describe": {
+    "columns": [
+      {
+        "name": "main_supplier",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "main_supplier_map",
+            "name": "main_supplier"
+          }
+        }
+      },
+      {
+        "name": "supplier",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "main_supplier_map",
+            "name": "supplier"
+          }
+        }
+      },
+      {
+        "name": "purchasing_org",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "main_supplier_map",
+            "name": "purchasing_org"
+          }
+        }
+      },
+      {
+        "name": "contractor",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "main_supplier_map",
+            "name": "contractor"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "f8feaf4020f6d3beba07df28126db2618d299db26ae60e2e7f9696404e95f5a0"
+}

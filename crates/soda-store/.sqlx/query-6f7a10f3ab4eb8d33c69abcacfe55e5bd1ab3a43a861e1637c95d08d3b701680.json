@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO contractor (company_code, name, purchasing_org, created_by, created_at)\n             VALUES (?, ?, ?, ?, ?)\n             ON CONFLICT (company_code) DO UPDATE SET\n                 name = excluded.name, purchasing_org = excluded.purchasing_org,\n                 created_by = excluded.created_by, created_at = excluded.created_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "6f7a10f3ab4eb8d33c69abcacfe55e5bd1ab3a43a861e1637c95d08d3b701680"
+}

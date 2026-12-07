@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT batch_id, month FROM batch_month ORDER BY batch_id, month",
+  "describe": {
+    "columns": [
+      {
+        "name": "batch_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "batch_month",
+            "name": "batch_id"
+          }
+        }
+      },
+      {
+        "name": "month",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "batch_month",
+            "name": "month"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "44a16a26613e10d3f470aeea8cfdeec2f52edcc091a7529bc0305d4f06d8efec"
+}

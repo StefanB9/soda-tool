@@ -6,8 +6,19 @@ edition.workspace = true
 [dependencies]
 anyhow = { workspace = true }
 clap = { workspace = true }
+jiff = { workspace = true }
+rust_decimal = { workspace = true }
+soda-core = { path = "../soda-core" }
+soda-import = { path = "../soda-import" }
+soda-store = { path = "../soda-store" }
+tokio = { workspace = true, features = ["time"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+rust_xlsxwriter = { workspace = true }
+tokio = { workspace = true, features = ["time"] }
 
 [lints]
 workspace = true

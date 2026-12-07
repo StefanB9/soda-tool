@@ -36,10 +36,71 @@ macro_rules! text_id {
 }
 
 text_id!(
-    /// A supplier, by its number in the ERP.
-    SupplierId,
+    /// A supplier's name as the BI tags it ("Supplier (manual)").
+    SupplierName,
     "supplier"
 );
+
+text_id!(
+    /// The company that holds an agreement with a supplier.
+    Contractor,
+    "contractor"
+);
+
+text_id!(
+    /// A company code in the ERP; each belongs to one contractor.
+    CompanyCode,
+    "company code"
+);
+
+text_id!(
+    /// A vendor (creditor) number in the ERP; a supplier may have several.
+    VendorNo,
+    "vendor"
+);
+
+text_id!(
+    /// The main supplier of an article in sales data, mapped to a supplier.
+    MainSupplierId,
+    "main supplier"
+);
+
+text_id!(
+    /// A purchasing organisation, as BI tags purchases.
+    PurchasingOrg,
+    "purchasing org"
+);
+
+/// A supplier: its name plus the contractor holding the agreement. The same
+/// name with two contractors is two suppliers.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SupplierId {
+    name: SupplierName,
+    contractor: Contractor,
+}
+
+impl SupplierId {
+    /// The supplier `name` under `contractor`.
+    pub fn new(name: SupplierName, contractor: Contractor) -> Self {
+        Self { name, contractor }
+    }
+
+    /// The supplier's name.
+    pub fn name(&self) -> &SupplierName {
+        &self.name
+    }
+
+    /// The contractor.
+    pub fn contractor(&self) -> &Contractor {
+        &self.contractor
+    }
+}
+
+impl fmt::Display for SupplierId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}-{}", self.name, self.contractor)
+    }
+}
 
 text_id!(
     /// A condition of a supplier agreement.
@@ -95,14 +156,14 @@ mod tests {
     use crate::CoreError;
 
     #[test]
-    fn test_supplier_id_new_trims_surrounding_space() -> Result<()> {
-        assert_eq!(SupplierId::new(" 4711 ")?.as_str(), "4711");
+    fn test_supplier_name_new_trims_surrounding_space() -> Result<()> {
+        assert_eq!(SupplierName::new(" Acme ")?.as_str(), "Acme");
         Ok(())
     }
 
     #[test]
-    fn test_supplier_id_new_rejects_blank() -> Result<()> {
-        match SupplierId::new("  ") {
+    fn test_supplier_name_new_rejects_blank() -> Result<()> {
+        match SupplierName::new("  ") {
             Err(CoreError::EmptyIdentifier { kind }) => assert_eq!(kind, "supplier"),
             other => bail!("expected EmptyIdentifier, got {other:?}"),
         }
@@ -110,8 +171,48 @@ mod tests {
     }
 
     #[test]
-    fn test_supplier_id_display_is_the_id() -> Result<()> {
-        assert_eq!(SupplierId::new("4711")?.to_string(), "4711");
+    fn test_supplier_id_joins_name_and_contractor() -> Result<()> {
+        let id = SupplierId::new(SupplierName::new("Acme")?, Contractor::new("Retail AG")?);
+        assert_eq!(id.name().as_str(), "Acme");
+        assert_eq!(id.contractor().as_str(), "Retail AG");
+        assert_eq!(id.to_string(), "Acme-Retail AG");
+        Ok(())
+    }
+
+    #[test]
+    fn test_supplier_id_differs_by_contractor() -> Result<()> {
+        let name = SupplierName::new("Acme")?;
+        let retail = SupplierId::new(name.clone(), Contractor::new("Retail AG")?);
+        let wholesale = SupplierId::new(name, Contractor::new("Wholesale GmbH")?);
+        assert_ne!(retail, wholesale);
+        Ok(())
+    }
+
+    #[test]
+    fn test_sap_identifiers_reject_blank() -> Result<()> {
+        let kinds = [
+            Contractor::new(" ").err(),
+            CompanyCode::new(" ").err(),
+            VendorNo::new(" ").err(),
+            MainSupplierId::new(" ").err(),
+            PurchasingOrg::new(" ").err(),
+        ];
+        let expected = [
+            "contractor",
+            "company code",
+            "vendor",
+            "main supplier",
+            "purchasing org",
+        ];
+        for (error, kind) in kinds.into_iter().zip(expected) {
+            match error {
+                Some(CoreError::EmptyIdentifier { kind: found }) => assert_eq!(found, kind),
+                other => bail!("expected EmptyIdentifier for {kind}, got {other:?}"),
+            }
+        }
+        assert_eq!(CompanyCode::new("1000")?.as_str(), "1000");
+        assert_eq!(VendorNo::new(" 200004 ")?.to_string(), "200004");
+        assert_eq!(MainSupplierId::new("30")?.as_str(), "30");
         Ok(())
     }
 
@@ -170,8 +271,8 @@ mod tests {
         #![proptest_config(ProptestConfig::with_cases(1000))]
 
         #[test]
-        fn test_supplier_id_new_accepts_exactly_non_blank(text in "\\PC{0,12}") {
-            let result = SupplierId::new(text.as_str());
+        fn test_supplier_name_new_accepts_exactly_non_blank(text in "\\PC{0,12}") {
+            let result = SupplierName::new(text.as_str());
             prop_assert_eq!(result.is_ok(), !text.trim().is_empty());
             if let Ok(id) = result {
                 prop_assert_eq!(id.as_str(), text.trim());

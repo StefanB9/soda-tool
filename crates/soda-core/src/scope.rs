@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::{CoreError, Country, ProductGroup, SupplierId};
+use crate::{CoreError, Country, ProductGroup, SupplierId, VendorNo};
 
 /// Restricts one dimension: everything, only some members, or all but some.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,25 +109,28 @@ pub struct Dimensions<'a> {
     pub supplier: &'a SupplierId,
     /// Purchase or sale.
     pub flow: Flow,
-    /// The goods' product group.
-    pub product_group: &'a ProductGroup,
+    /// The goods' product group; BI purchase rows have none.
+    pub product_group: Option<&'a ProductGroup>,
     /// The customer's country; purchases have none.
     pub country: Option<Country>,
+    /// The vendor invoiced; sales have none.
+    pub vendor: Option<&'a VendorNo>,
 }
 
 /// The lines a base counts: one supplier, one kind of flow, filtered by product
-/// group and country.
+/// group, country and vendor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scope {
     supplier: SupplierId,
     base: BaseKind,
     product_groups: Filter<ProductGroup>,
     countries: Filter<Country>,
+    vendors: Filter<VendorNo>,
 }
 
 impl Scope {
-    /// A scope; a country filter requires a sales base, since purchases carry
-    /// no country.
+    /// A scope over all of the supplier's vendors; a country filter requires a
+    /// sales base, since purchases carry no country.
     pub fn new(
         supplier: SupplierId,
         base: BaseKind,
@@ -142,7 +145,17 @@ impl Scope {
             base,
             product_groups,
             countries,
+            vendors: Filter::all(),
         })
+    }
+
+    /// The scope limited to some of the supplier's vendors (a "BP split"); a
+    /// restricted filter requires a purchase base, since sales carry no vendor.
+    pub fn with_vendors(self, vendors: Filter<VendorNo>) -> Result<Self, CoreError> {
+        if !vendors.is_all() && self.base != BaseKind::Purchases {
+            return Err(CoreError::VendorFilterNeedsPurchases);
+        }
+        Ok(Self { vendors, ..self })
     }
 
     /// The supplier.
@@ -155,19 +168,20 @@ impl Scope {
         self.base
     }
 
-    /// Whether a line with these dimensions counts. A line without a country
-    /// never passes a restricted country filter: whether it should count cannot
+    /// Whether a line with these dimensions counts. A line lacking a dimension
+    /// never passes a restricted filter on it: whether it should count cannot
     /// be known.
     pub fn matches(&self, line: &Dimensions<'_>) -> bool {
-        let country_passes = match line.country {
-            Some(country) => self.countries.matches(&country),
-            None => self.countries.is_all(),
-        };
         line.supplier == &self.supplier
             && self.base.admits(line.flow)
-            && self.product_groups.matches(line.product_group)
-            && country_passes
+            && passes(&self.product_groups, line.product_group)
+            && passes(&self.countries, line.country.as_ref())
+            && passes(&self.vendors, line.vendor)
     }
+}
+
+fn passes<T: Ord>(filter: &Filter<T>, value: Option<&T>) -> bool {
+    value.map_or_else(|| filter.is_all(), |value| filter.matches(value))
 }
 
 #[cfg(test)]
@@ -176,7 +190,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
-    use crate::{CoreError, Country, ProductGroup, SupplierId};
+    use crate::{CoreError, Country, ProductGroup, SupplierId, VendorNo};
 
     fn group(name: &str) -> Result<ProductGroup> {
         Ok(ProductGroup::new(name)?)
@@ -187,7 +201,7 @@ mod tests {
     }
 
     fn supplier() -> Result<SupplierId> {
-        Ok(SupplierId::new("4711")?)
+        crate::test_support::supplier()
     }
 
     #[test]
@@ -257,13 +271,14 @@ mod tests {
             Filter::include("product group", [group("Dry food")?])?,
             Filter::exclude("country", [country("CH")?])?,
         )?;
-        let other_supplier = SupplierId::new("0815")?;
+        let other_supplier = crate::test_support::supplier_named("0815")?;
         let (dry, snacks) = (group("Dry food")?, group("Snacks")?);
         let line = |supplier, flow, product_group, country| Dimensions {
             supplier,
             flow,
-            product_group,
+            product_group: Some(product_group),
             country,
+            vendor: None,
         };
         let sale = Flow::Sale { autoship: false };
         let id = supplier()?;
@@ -287,8 +302,9 @@ mod tests {
         let line = Dimensions {
             supplier: &id,
             flow: Flow::Sale { autoship: false },
-            product_group: &dry,
+            product_group: Some(&dry),
             country: None,
+            vendor: None,
         };
         assert!(!scope.matches(&line));
         Ok(())
@@ -306,12 +322,84 @@ mod tests {
         let line = Dimensions {
             supplier: &id,
             flow: Flow::Purchase,
-            product_group: &dry,
+            product_group: Some(&dry),
             country: None,
+            vendor: None,
         };
         assert!(scope.matches(&line));
         assert_eq!(scope.supplier(), &id);
         assert_eq!(scope.base(), BaseKind::Purchases);
+        Ok(())
+    }
+
+    fn vendor(number: &str) -> Result<VendorNo> {
+        Ok(VendorNo::new(number)?)
+    }
+
+    fn purchase<'a>(id: &'a SupplierId, vendor: Option<&'a VendorNo>) -> Dimensions<'a> {
+        Dimensions {
+            supplier: id,
+            flow: Flow::Purchase,
+            product_group: None,
+            country: None,
+            vendor,
+        }
+    }
+
+    #[test]
+    fn test_scope_with_vendors_limits_purchases_to_listed_vendors() -> Result<()> {
+        let scope = Scope::new(
+            supplier()?,
+            BaseKind::Purchases,
+            Filter::all(),
+            Filter::all(),
+        )?
+        .with_vendors(Filter::include("vendor", [vendor("200997")?])?)?;
+        let (id, listed, other) = (supplier()?, vendor("200997")?, vendor("200995")?);
+        assert!(scope.matches(&purchase(&id, Some(&listed))));
+        assert!(!scope.matches(&purchase(&id, Some(&other))));
+        Ok(())
+    }
+
+    #[test]
+    fn test_scope_restricted_vendor_filter_skips_lines_without_vendor() -> Result<()> {
+        let scope = Scope::new(
+            supplier()?,
+            BaseKind::Purchases,
+            Filter::all(),
+            Filter::all(),
+        )?
+        .with_vendors(Filter::exclude("vendor", [vendor("200995")?])?)?;
+        let id = supplier()?;
+        assert!(!scope.matches(&purchase(&id, None)));
+        Ok(())
+    }
+
+    #[test]
+    fn test_scope_with_vendors_rejects_sales_bases() -> Result<()> {
+        let scope = Scope::new(supplier()?, BaseKind::Sales, Filter::all(), Filter::all())?;
+        let result = scope.with_vendors(Filter::include("vendor", [vendor("200997")?])?);
+        assert_eq!(result, Err(CoreError::VendorFilterNeedsPurchases));
+        Ok(())
+    }
+
+    #[test]
+    fn test_scope_with_unrestricted_vendors_is_fine_on_sales() -> Result<()> {
+        let scope = Scope::new(supplier()?, BaseKind::Sales, Filter::all(), Filter::all())?;
+        assert!(scope.clone().with_vendors(Filter::all()).is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn test_scope_restricted_product_groups_skip_lines_without_group() -> Result<()> {
+        let scope = Scope::new(
+            supplier()?,
+            BaseKind::Purchases,
+            Filter::include("product group", [group("Dry food")?])?,
+            Filter::all(),
+        )?;
+        let id = supplier()?;
+        assert!(!scope.matches(&purchase(&id, None)));
         Ok(())
     }
 

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO main_supplier_map\n                     (main_supplier, supplier, purchasing_org, contractor, created_by, created_at)\n                 VALUES (?, ?, ?, ?, ?, ?)\n                 ON CONFLICT (main_supplier) DO UPDATE SET\n                     supplier = excluded.supplier, purchasing_org = excluded.purchasing_org,\n                     contractor = excluded.contractor, created_by = excluded.created_by,\n                     created_at = excluded.created_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "ed64104657fc0fc462cba7f06185583c854a14dd46174120129e22fb928cc7f3"
+}

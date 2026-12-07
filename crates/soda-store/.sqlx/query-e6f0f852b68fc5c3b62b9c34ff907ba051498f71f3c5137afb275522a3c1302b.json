@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT r.company_code, r.vendor, r.supplier\n             FROM purchase_row r JOIN import_batch b ON b.id = r.batch_id\n             WHERE NOT EXISTS (SELECT 1 FROM batch_month m JOIN import_batch later ON later.id = m.batch_id\n                   WHERE later.source = b.source AND later.scope = b.scope\n                     AND later.id > b.id AND m.month = r.month)",
+  "describe": {
+    "columns": [
+      {
+        "name": "company_code",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "purchase_row",
+            "name": "company_code"
+          }
+        }
+      },
+      {
+        "name": "vendor",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "purchase_row",
+            "name": "vendor"
+          }
+        }
+      },
+      {
+        "name": "supplier",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "purchase_row",
+            "name": "supplier"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e6f0f852b68fc5c3b62b9c34ff907ba051498f71f3c5137afb275522a3c1302b"
+}

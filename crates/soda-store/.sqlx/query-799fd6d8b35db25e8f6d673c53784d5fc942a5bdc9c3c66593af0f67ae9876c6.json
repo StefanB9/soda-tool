@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE supplier_figure SET superseded_by = ?\n             WHERE supplier = ? AND contractor = ? AND base = ? AND product_group IS ?\n               AND period_start = ? AND period_end = ? AND superseded_by IS NULL AND id <> ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "799fd6d8b35db25e8f6d673c53784d5fc942a5bdc9c3c66593af0f67ae9876c6"
+}

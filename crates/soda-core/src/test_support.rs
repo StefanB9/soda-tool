@@ -6,7 +6,8 @@ use proptest::test_runner::TestCaseError;
 use rust_decimal::Decimal;
 
 use crate::{
-    BaseKind, BaseSeries, Bucket, Currency, Filter, Money, Period, Scope, SupplierId, Tonnes,
+    BaseKind, BaseSeries, Bucket, Contractor, Currency, Filter, Money, Period, Scope, SupplierId,
+    SupplierName, Tonnes,
 };
 
 /// Runs an `anyhow` property body, reporting its failure as a proptest failure:
@@ -60,12 +61,20 @@ pub(crate) fn monthly(in_year: i16, months: &[(i8, i64, i64)]) -> Result<BaseSer
     Ok(BaseSeries::new(eur()?, buckets)?)
 }
 
-/// Supplier 4711.
+/// Supplier 4711 under contractor Retail AG.
 pub(crate) fn supplier() -> Result<SupplierId> {
-    Ok(SupplierId::new("4711")?)
+    supplier_named("4711")
 }
 
 /// All of supplier 4711's lines of one kind.
 pub(crate) fn scope(base: BaseKind) -> Result<Scope> {
     Ok(Scope::new(supplier()?, base, Filter::all(), Filter::all())?)
+}
+
+/// A supplier with the given name under contractor Retail AG.
+pub(crate) fn supplier_named(name: &str) -> Result<SupplierId> {
+    Ok(SupplierId::new(
+        SupplierName::new(name)?,
+        Contractor::new("Retail AG")?,
+    ))
 }
