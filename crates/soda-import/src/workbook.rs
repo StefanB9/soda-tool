@@ -2,7 +2,7 @@
 
 use std::io::Cursor;
 
-use calamine::{Data, Reader, open_workbook_auto_from_rs};
+use calamine::{Data, Reader, SheetVisible, open_workbook_auto_from_rs};
 
 use crate::{Cell, ImportError};
 
@@ -84,6 +84,19 @@ pub fn sheet_names(bytes: &[u8]) -> Result<Vec<String>, ImportError> {
     Ok(workbook.sheet_names())
 }
 
+/// The names of the sheets a user sees, in order: hidden sheets, such as the
+/// ones Analysis for Office keeps its state in, are left out.
+pub fn visible_sheet_names(bytes: &[u8]) -> Result<Vec<String>, ImportError> {
+    let workbook = open_workbook_auto_from_rs(Cursor::new(bytes))
+        .map_err(|error| ImportError::Workbook(error.to_string()))?;
+    Ok(workbook
+        .sheets_metadata()
+        .iter()
+        .filter(|sheet| sheet.visible == SheetVisible::Visible)
+        .map(|sheet| sheet.name.clone())
+        .collect())
+}
+
 /// The sheet named `name`.
 pub fn read_sheet(bytes: &[u8], name: &str) -> Result<Sheet, ImportError> {
     let mut workbook = open_workbook_auto_from_rs(Cursor::new(bytes))
@@ -142,6 +155,21 @@ mod tests {
     fn test_sheet_names_lists_sheets_in_order() -> Result<()> {
         let bytes = xlsx(&[("Purchases", 0, &[vec![t("a")]]), ("Rates", 0, &[])])?;
         assert_eq!(sheet_names(&bytes)?, vec!["Purchases", "Rates"]);
+        Ok(())
+    }
+
+    #[test]
+    fn test_visible_sheet_names_leave_out_hidden_sheets() -> Result<()> {
+        let mut workbook = rust_xlsxwriter::Workbook::new();
+        // The first sheet is the active one, which Excel never hides.
+        workbook.add_worksheet().set_name("Data")?;
+        workbook
+            .add_worksheet()
+            .set_name("_hidden")?
+            .set_hidden(true);
+        let bytes = workbook.save_to_buffer()?;
+        assert_eq!(sheet_names(&bytes)?, ["Data", "_hidden"]);
+        assert_eq!(visible_sheet_names(&bytes)?, ["Data"]);
         Ok(())
     }
 

@@ -17,4 +17,4 @@ pub use profile::{
     ArticleRow, CorrectionRow, MappingRow, PurchaseRow, RateRow, SalesRow, articles, corrections,
     mapping, purchases, rates, sales,
 };
-pub use workbook::{Sheet, read_sheet, sheet_names};
+pub use workbook::{Sheet, read_sheet, sheet_names, visible_sheet_names};
