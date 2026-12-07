@@ -13,3 +13,5 @@ Open questions and gaps that outlive the milestone that found them.
 | 2026-12-06 | **Growth against the supplier's market.** One condition compares the company's growth with the supplier's own market growth (or a manually set growth). Not an M1 mechanic. | Open: plan with M4 agreements. |
 | 2026-12-06 | **G/L account split of purchases.** The SAP upload spreads a condition over G/L accounts by purchase share, from a separate quarterly export by G/L account. | Open: import and split in M7. |
 | 2026-12-06 | **Article and list-price bases.** Units × list price is entered as supplier-report figures for now; an article master and price import could replace that if more cases appear. | Open: revisit when a second case appears. |
+| 2026-12-07 | **Corrections without purchases.** A correction whose company code and vendor appear in no current purchase row cannot be tied to a supplier and is not counted or reported. | Open: decide whether to report them per vendor. |
+| 2026-12-07 | **Main-supplier mapping sheet.** No real workbook holds a main-supplier column yet; the mapping profile is tested on synthetic sheets only. | Open: needs a sample. |

@@ -13,16 +13,19 @@ soda-tool/                             (workspace root)
     │   └── src/
     │       ├── lib.rs                 Module declarations + re-exports
     │       └── error.rs               CoreError (thiserror)
+    ├── soda-import/                   (library — BI workbook profiles, parses bytes, no file access)
+    ├── soda-store/                    (library — SQLite store via sqlx; migrations/, .sqlx/)
     ├── soda/                          (binary — CLI runner, tracing setup)
     │   └── src/
     │       ├── main.rs                Entry point
-    │       └── cli.rs                 clap argument definitions
+    │       ├── cli/                   clap argument definitions
+    │       └── commands/              store commands (import, base, figure, …)
     └── xtask/                         (binary — project tooling: `cargo xtask check`;
                                        host.rs: processes behind a trait)
 ```
 
-**Dependency boundary:** core ← binaries. Core has no UI or binary-specific dependencies. Never
-reverse.
+**Dependency boundary:** core ← import, store ← binaries; import and store do not depend on
+each other. Core has no UI or binary-specific dependencies. Never reverse.
 
 **Determinism:** the core never reads real time, global randomness or the file system. Time,
 randomness and I/O come in through traits, so tests use mocks.

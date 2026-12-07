@@ -157,3 +157,25 @@ currency).
 Conditions in the store (M4); FX conversion of bases (M5); G/L account split of purchases for
 the SAP upload (M7); growth measured against a supplier's own market growth (carried forward);
 an article master or list-price import.
+
+## Implementation decisions
+
+Settled while implementing, checked against the real workbooks where they apply.
+
+| Topic | Decision |
+|---|---|
+| Crosstab purchases | Without document-currency columns the amounts are EUR (document = local). |
+| Blank amounts | A row with both amounts blank is skipped; a single blank amount is zero (an FX difference posted in one currency only). |
+| Suppressed keys | BI crosstabs leave repeated keys blank; they are filled from the row above. |
+| Number precision | Numeric cells are read to Excel's 15 significant digits, so formula noise does not reach the store. |
+| Unit rows | `EUR`, `PC` etc. are skipped only above the first data row, since country codes look the same. |
+| Hidden sheets | Without `--sheet`, only visible sheets count (Analysis for Office keeps a hidden state sheet). |
+| Correction categories | All categories count, including older years' purchase discounts and extra costs (confirmed 2026-12-07). |
+| Corrections' supplier | A correction belongs to the supplier its company code and vendor were bought from in current purchase rows; a vendor serving several suppliers is reported, not counted. |
+| Base source | A base uses imported rows (plus adjustments) **or** supplier figures, never both (decided 2026-12-07). |
+| Tonnes | Sales tonnes come from article rows; purchases and autoship sales have no tonnes source yet. |
+| Article ranges | `--from`/`--to` name the days in one year; each year column covers the same days of its year (29 February becomes the 28th). |
+| Currencies | Purchases use the euro amount for EUR bases and the document amount in the document currency; sales are EUR only; anything else is reported as left out (conversion is M5). |
+| Rates | Per month and currency the latest final rate wins; a provisional rate never replaces a final one. |
+| Months outside the period | A month that reaches outside the requested period is reported, not split. |
+| CLI | Adds `soda contractor` / `contractors` (company code → contractor and purchasing org), which the plan's table left out. |
