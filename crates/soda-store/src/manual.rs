@@ -94,6 +94,11 @@ pub struct NewAdjustment {
 pub struct AdjustmentId(pub(crate) i64);
 
 impl AdjustmentId {
+    /// The adjustment the store numbered `number`, as a user names it.
+    pub fn new(number: i64) -> Self {
+        Self(number)
+    }
+
     /// The number the store gave it.
     pub fn get(self) -> i64 {
         self.0
@@ -175,5 +180,6 @@ mod tests {
         assert_eq!(FigureId(3).to_string(), "F3");
         assert_eq!(AdjustmentId(4).to_string(), "A4");
         assert_eq!((FigureId(3).get(), AdjustmentId(4).get()), (3, 4));
+        assert_eq!(AdjustmentId::new(4), AdjustmentId(4));
     }
 }
