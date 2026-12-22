@@ -18,3 +18,7 @@ rustflags = [
     "-C", "target-cpu=native", "-Z", "location-detail=none",
     "-C", "link-arg=-Wl,--icf=all",
 ]
+
+# Project tooling is Rust: `cargo xtask <task>` (see crates/xtask).
+[alias]
+xtask = "run --quiet --package xtask --"

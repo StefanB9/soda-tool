@@ -1,7 +1,10 @@
 cargo-features = ["panic-immediate-abort"]
 
 [workspace]
-members = []
+members = [
+    "crates/soda-excel",
+    "crates/xtask",
+]
 resolver = "3"
 
 [workspace.package]
@@ -25,6 +28,20 @@ missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 
 [workspace.dependencies]
+soda-excel = { path = "crates/soda-excel", default-features = false }
+anyhow = { version = "1.0.104", default-features = false, features = ["std"] }
+clap = { version = "4.6.7", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
+quick-xml = { version = "0.43.0", default-features = false }
+rust_decimal = { version = "1.43.0", default-features = false, features = ["std"] }
+thiserror = { version = "2.0.21", default-features = false, features = ["std"] }
+tracing = { version = "0.1.44", default-features = false, features = ["attributes", "std"] }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["env-filter", "fmt", "std"] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+# --- Dev dependencies ---
+calamine = { version = "0.39.0", default-features = false }
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+rust_xlsxwriter = { version = "0.105.0", default-features = false }
 
 [profile.release]
 codegen-units = 1

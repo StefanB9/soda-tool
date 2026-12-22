@@ -3,8 +3,15 @@
 ## Project Structure
 
 Cargo workspace: all dependency versions and lints live in the root `Cargo.toml`, crates go in
-`crates/`, approved plans in `docs/plan/`. The crate layout is not decided yet; record it here once
-its plan is approved.
+`crates/`, approved plans in `docs/plan/`.
+
+```
+crates/
+├── soda-excel/     (library — changes cells in a workbook copy, compares files part by part)
+└── xtask/          (binary — project tooling: `cargo xtask check`, `cargo xtask try-write`)
+```
+
+`docs/plan/00-roadmap.md` names the crates still to come. Add each one here when it is built.
 
 **Dependency boundary:** the domain logic lives in a core library crate with no I/O, UI or
 binary-specific dependencies. Other crates depend on the core. Never reverse.
@@ -13,7 +20,7 @@ binary-specific dependencies. Other crates depend on the core. Never reverse.
 randomness and I/O come in through traits, so tests use mocks.
 
 **Tooling is Rust.** No Python, shell or other scripts in the project: every developer task is
-a `cargo xtask` subcommand in `crates/xtask` (once it exists), with its logic
+a `cargo xtask` subcommand in `crates/xtask` (alias in `.cargo/config.toml`), with its logic
 tested behind traits for processes, files and sockets.
 
 ## Planning Process
@@ -30,6 +37,7 @@ Do not silently make architectural decisions. If the implementation plan documen
 ## Quick Reference
 
 ```bash
+cargo xtask check                             # Pre-merge checks: fmt, clippy, check, nextest
 cargo nextest run --workspace                 # All workspace tests (use nextest, not cargo test)
 cargo clippy --workspace --all-targets        # Zero warnings required (includes tests)
 cargo check --workspace --all-targets         # Type-check everything including tests
