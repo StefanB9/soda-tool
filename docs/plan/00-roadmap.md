@@ -1,0 +1,58 @@
+# Roadmap: version 1.0
+
+Approved 2026-12-22.
+
+A Windows desktop app for one user that works on **copies** of an existing Excel master workbook
+for off-invoice supplier conditions. It fills in the manual figures, checks the workbook,
+recalculates the conditions and builds the SAP output. It does not replace the workbook.
+
+## Workflow
+
+1. The user refreshes the workbook's own queries in Excel, saves, and gives the app a copy.
+2. The user adds the source files, reviews the proposed figures and matches, and saves a new
+   filled copy.
+3. The user opens that copy in Excel, lets it recalculate, and saves it. The app does not
+   evaluate Excel formulas.
+4. The app reads the copy again and shows errors, changes and calculation differences.
+5. The app writes the SAP upload sheet, the purchase price reduction file and the service file.
+
+## Stages
+
+| Stage | Result | Done when |
+|---|---|---|
+| 1. Safe writing | Change chosen cells and save a new file | Excel opens it without a repair message; pivots, macros and queries work; every untouched part is identical |
+| 2. Fill | App window, file loading, supplier matching, review, filled copy | One past quarter's manual figures match what was entered by hand, or each difference is explained |
+| 3. Check | Errors, missing matches, query data compared with its sources, changes since the last copy | It finds the known error cells; a finding can be accepted with a reason |
+| 4. Calculate | Each condition calculated separately and compared with Excel | Every condition matches, has an explained difference, or is marked "not supported yet" |
+| 5. Outputs | SAP upload sheet, purchase price reduction file, service file | They match a past closing and their totals agree |
+
+If stage 1 fails, work stops until the approach is agreed again: every other stage depends on it.
+Each stage gets its own approved plan before it is built, and ends with exact manual test steps.
+
+## Rules
+
+- The app never overwrites a file it was given.
+- The app never replaces a formula. A target cell that holds one is reported instead.
+- Anything that cannot be matched or calculated is shown, never guessed or skipped.
+- Excel's results count. The switch to the app's results is built in, but off in 1.0.
+
+## Technology
+
+- Rust workspace: separate crates for the rules, the Excel files, the database and the window.
+- Window: `gpui-kit`.
+- Database: SQLite in the user's local application data folder. It holds confirmed matches,
+  accepted differences with reasons, and key figures per workbook copy. The workbook stays the
+  master: no figure exists only in the database.
+- Tests use synthetic data only.
+
+## Defaults
+
+- A difference of up to 0.01 in the condition's currency counts as equal.
+- The app is in English; sheet and column names stay as they are in the workbook.
+- Code from before the restart is reused only where it fits this plan.
+
+## Not in 1.0
+
+- Replacing the workbook's queries.
+- Sharing between users.
+- Changing the master file itself.
