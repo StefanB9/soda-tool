@@ -69,17 +69,23 @@ pub(crate) fn text(grid: &impl Grid, row: u32, column: u32) -> String {
     }
 }
 
-/// Reads every row whose description names an autoshipment.
-pub fn read_rows(grid: &impl Grid) -> Result<AutoshipRows, CoreError> {
+/// The cell with "Q1" that "Q2" to "Q4" follow.
+pub(crate) fn quarter_header(grid: &impl Grid) -> Result<(u32, u32), CoreError> {
     let (last_row, last_column) = grid.size();
-    let (head, first_quarter_column) = (1..=last_row.min(HEADER_ROWS))
+    (1..=last_row.min(HEADER_ROWS))
         .flat_map(|row| (1..=last_column).map(move |column| (row, column)))
         .find(|&(row, column)| {
             (column..)
                 .zip(["Q1", "Q2", "Q3", "Q4"])
                 .all(|(column, quarter)| text(grid, row, column) == quarter)
         })
-        .ok_or(CoreError::MissingHeader("row with Q1 to Q4"))?;
+        .ok_or(CoreError::MissingHeader("row with Q1 to Q4"))
+}
+
+/// Reads every row whose description names an autoshipment.
+pub fn read_rows(grid: &impl Grid) -> Result<AutoshipRows, CoreError> {
+    let (last_row, last_column) = grid.size();
+    let (head, first_quarter_column) = quarter_header(grid)?;
     let find = |header: &str, name| {
         (1..=last_column)
             .find(|&column| text(grid, head, column).eq_ignore_ascii_case(header))

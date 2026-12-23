@@ -3,6 +3,8 @@
 mod address;
 mod amount;
 mod calendar;
+mod country;
+mod detail;
 mod error;
 mod layout;
 mod propose;
@@ -11,14 +13,18 @@ mod query;
 mod rates;
 mod row;
 mod rule;
+mod split;
 mod suggest;
 mod template;
 mod twice;
+mod vat;
 
 use rust_decimal::Decimal;
 
 pub use crate::{
     amount::AmountFormula,
+    country::Country,
+    detail::{DetailColumn, DetailColumns},
     error::CoreError,
     layout::{AutoshipRows, Content, Formula, Grid, Value, read_rows},
     propose::{ByHand, Drift, NewFigure, Proposal, Status, propose},
@@ -27,9 +33,11 @@ pub use crate::{
     rates::{QuarterRates, Rates},
     row::{AutoshipRow, Figure, RowKey},
     rule::{Decision, MatchKey, PriceBasis, Rule},
+    split::Split,
     suggest::{Evidence, NameMatch, Suggestion, suggest},
     template::for_year,
     twice::counted_twice,
+    vat::{Vat, VatKind},
 };
 
 /// True if two amounts differ by at most one cent.
