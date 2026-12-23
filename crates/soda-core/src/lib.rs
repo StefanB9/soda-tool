@@ -11,6 +11,7 @@ mod rates;
 mod row;
 mod rule;
 mod suggest;
+mod template;
 mod twice;
 
 use rust_decimal::Decimal;
@@ -24,8 +25,9 @@ pub use crate::{
     query::QueryResult,
     rates::{QuarterRates, Rates},
     row::{AutoshipRow, Figure, RowKey},
-    rule::{MatchKey, PriceBasis, Rule},
+    rule::{Decision, MatchKey, PriceBasis, Rule},
     suggest::{Evidence, NameMatch, Suggestion, suggest},
+    template::for_year,
     twice::counted_twice,
 };
 

@@ -1,0 +1,31 @@
+//! Reasons why the database cannot be used.
+
+use thiserror::Error;
+
+/// Why the database cannot be used.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum StoreError {
+    /// A newer version of the app has changed the database.
+    #[error("the database belongs to a newer version of soda (format {0})")]
+    Newer(i64),
+    /// A saved rule makes no sense.
+    #[error("the saved rule for \"{0}\" cannot be read")]
+    BadRule(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_store_error_messages_name_the_cause() {
+        assert_eq!(
+            StoreError::Newer(9).to_string(),
+            "the database belongs to a newer version of soda (format 9)"
+        );
+        assert_eq!(
+            StoreError::BadRule("Autoship".to_owned()).to_string(),
+            "the saved rule for \"Autoship\" cannot be read"
+        );
+    }
+}

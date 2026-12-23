@@ -54,6 +54,15 @@ pub struct Rule {
     pub basis: PriceBasis,
 }
 
+/// What the user decided for a row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decision {
+    /// Fill it by this rule.
+    Use(Rule),
+    /// Leave it as it is.
+    Skip,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,79 @@
+//! The database's tables and their versions.
+
+use anyhow::{Context, Result};
+use rusqlite::{Connection, TransactionBehavior};
+
+use crate::error::StoreError;
+
+/// Where SQLite keeps the number of steps done.
+const VERSION: &str = "user_version";
+
+/// The steps from one format to the next. Never change one that was released:
+/// add another.
+pub(crate) const STEPS: [&str; 1] = ["
+    CREATE TABLE setting (
+        name TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE autoship_rule (
+        supplier_id TEXT NOT NULL,
+        description TEXT NOT NULL,
+        -- Neither name: the row is not filled.
+        manufacturer TEXT,
+        supplier TEXT,
+        basis TEXT CHECK (basis IN ('sales', 'list', 'net1')),
+        PRIMARY KEY (supplier_id, description),
+        CHECK ((basis IS NULL) = (manufacturer IS NULL AND supplier IS NULL))
+    ) STRICT;
+"];
+
+/// Brings the database to the current format, or leaves it as it is.
+pub(crate) fn migrate(connection: &mut Connection) -> Result<()> {
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .context("the database is in use")?;
+    let format: i64 = transaction
+        .pragma_query_value(None, VERSION, |row| row.get(0))
+        .context("cannot read the database's format")?;
+    let done = usize::try_from(format)
+        .ok()
+        .filter(|done| *done <= STEPS.len())
+        .ok_or(StoreError::Newer(format))?;
+    for (format, step) in (1_i64..).zip(STEPS).skip(done) {
+        transaction
+            .execute_batch(step)
+            .and_then(|()| transaction.pragma_update(None, VERSION, format))
+            .with_context(|| format!("cannot change the database to format {format}"))?;
+    }
+    transaction.commit().context("cannot save the new format")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{env, fs, process};
+
+    use super::*;
+    use crate::Store;
+
+    #[test]
+    fn test_database_survives_reopening() -> Result<()> {
+        let folder = env::temp_dir().join(format!("soda-store-{}", process::id()));
+        let path = folder.join("new").join("soda.db");
+        let result = (|| {
+            Store::open(&path)?.save_query("SELECT 1")?;
+            Store::open(&path)?.query()
+        })();
+        fs::remove_dir_all(&folder).context("cannot remove the test folder")?;
+        assert_eq!(result?.as_deref(), Some("SELECT 1"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_migrate_refuses_a_newer_format() -> Result<()> {
+        let mut connection = Connection::open_in_memory()?;
+        connection.pragma_update(None, "user_version", 99)?;
+        let error = migrate(&mut connection).err().context("it was accepted")?;
+        assert_eq!(error.downcast_ref(), Some(&StoreError::Newer(99)));
+        Ok(())
+    }
+}
