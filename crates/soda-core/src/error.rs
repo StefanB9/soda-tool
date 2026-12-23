@@ -1,0 +1,54 @@
+//! Reasons why an input cannot be used.
+
+use thiserror::Error;
+
+/// Why an input cannot be used.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum CoreError {
+    /// The query result lacks a column.
+    #[error("the query result has no column for the {0}")]
+    MissingColumn(&'static str),
+    /// A line of the query result cannot be read.
+    #[error("line {line} of the query result: {reason}")]
+    BadLine {
+        /// The line, counted from 1.
+        line: u64,
+        /// What is wrong with it.
+        reason: String,
+    },
+    /// The query result has no lines.
+    #[error("the query result is empty")]
+    NoLines,
+    /// A sheet does not have the expected headers.
+    #[error("the sheet has no {0}")]
+    MissingHeader(&'static str),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_core_error_messages_name_the_cause() {
+        for (error, message) in [
+            (
+                CoreError::MissingColumn("supplier"),
+                "the query result has no column for the supplier",
+            ),
+            (
+                CoreError::BadLine {
+                    line: 3,
+                    reason: "no quarter".to_owned(),
+                },
+                "line 3 of the query result: no quarter",
+            ),
+            (CoreError::NoLines, "the query result is empty"),
+            (
+                CoreError::MissingHeader("row with Q1 to Q4"),
+                "the sheet has no row with Q1 to Q4",
+            ),
+        ] {
+            assert_eq!(error.to_string(), message);
+        }
+    }
+}

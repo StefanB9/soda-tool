@@ -1,0 +1,17 @@
+[package]
+name = "soda-core"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+csv = { workspace = true }
+rust_decimal = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+anyhow = { workspace = true }
+proptest = { workspace = true }
+
+[lints]
+workspace = true
