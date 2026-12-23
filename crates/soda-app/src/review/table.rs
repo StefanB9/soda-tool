@@ -172,13 +172,13 @@ impl TableDelegate for Rows {
         };
         let (name, width, right) = match Cell::ALL.get(column) {
             Some(Cell::Supplier) => ("Supplier".to_owned(), 170., false),
-            Some(Cell::Description) => ("Description".to_owned(), 200., false),
-            Some(Cell::Rule) => ("Rule".to_owned(), 260., false),
-            Some(Cell::Current) => ("In the workbook".to_owned(), 130., true),
-            Some(Cell::New) => ("From the query".to_owned(), 160., true),
-            Some(Cell::Change) => (before, 90., true),
-            Some(Cell::State) => ("State".to_owned(), 140., false),
-            Some(Cell::Tick) | None => (String::new(), 44., false),
+            Some(Cell::Description) => ("Description".to_owned(), 175., false),
+            Some(Cell::Rule) => ("Rule".to_owned(), 230., false),
+            Some(Cell::Current) => ("In the workbook".to_owned(), 125., true),
+            Some(Cell::New) => ("From the query".to_owned(), 150., true),
+            Some(Cell::Change) => (before, 80., true),
+            Some(Cell::State) => ("State".to_owned(), 125., false),
+            Some(Cell::Tick) | None => (String::new(), 40., false),
         };
         let built = Column::new(column.to_string(), name).width(width);
         if right { built.text_right() } else { built }
@@ -196,7 +196,8 @@ impl TableDelegate for Rows {
             return div();
         };
         match Cell::ALL.get(column) {
-            Some(Cell::Tick) => div().when(line.new_figure().is_some(), |cell| {
+            // As high as a line of text, so that both are level.
+            Some(Cell::Tick) => h_flex().h_5().when(line.new_figure().is_some(), |cell| {
                 cell.child(
                     Checkbox::new(("review-tick", index))
                         .checked(line.ticked)

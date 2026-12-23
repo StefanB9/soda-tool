@@ -7,9 +7,9 @@ result, after a review.
 
 ## Workflow
 
-1. **Open:** the user chooses the workbook copy, the query result (CSV) and the quarter. "Copy
+1. **Open:** the user chooses the workbook copy and the query result (CSV). "Copy
    query" puts the saved query with the right year on the clipboard.
-2. **Review:** a table lists every autoshipment row with its matching rule, price basis, current
+2. **Review:** starts with the query's latest quarter, which can be changed there. A table lists every autoshipment row with its matching rule, price basis, current
    figure, new figure and change from the previous quarter.
 3. **Save:** the app writes a new filled copy. The opened file stays unchanged.
 

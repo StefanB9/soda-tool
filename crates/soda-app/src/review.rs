@@ -436,7 +436,7 @@ impl Render for Review {
                         div()
                             .id("review-detail")
                             .h_full()
-                            .w(px(380.))
+                            .w(px(330.))
                             .flex_none()
                             .overflow_y_scroll()
                             .border_1()

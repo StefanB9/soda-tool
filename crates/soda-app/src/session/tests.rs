@@ -115,6 +115,20 @@ fn test_session_confirms_what_the_figures_support() -> Result<()> {
 }
 
 #[test]
+fn test_rule_text_starts_with_the_name() {
+    let both = Decision::Use(Rule {
+        key: MatchKey::Both {
+            manufacturer: "ACME".to_owned(),
+            supplier: "BOLT".to_owned(),
+        },
+        basis: PriceBasis::Net1,
+    });
+    assert_eq!(rule_text(&acme()), "ACME · manufacturer · Sales");
+    assert_eq!(rule_text(&both), "ACME from BOLT · Net 1");
+    assert_eq!(rule_text(&Decision::Skip), "Don't fill");
+}
+
+#[test]
 fn test_session_writes_only_what_is_ticked() -> Result<()> {
     let mut session = session(&BTreeMap::new())?;
     session.tick(0, true);

@@ -275,12 +275,20 @@ fn rule(decision: &Decision) -> Option<&Rule> {
     }
 }
 
-/// A decision in words.
+/// A decision in words, the name first: a narrow column cuts off the end.
 pub(crate) fn rule_text(decision: &Decision) -> String {
     let Decision::Use(Rule { key, basis }) = decision else {
         return "Don't fill".to_owned();
     };
-    format!("{} · {}", key_text(key), basis_text(*basis))
+    let basis = basis_text(*basis);
+    match key {
+        MatchKey::Manufacturer(name) => format!("{name} · manufacturer · {basis}"),
+        MatchKey::Supplier(name) => format!("{name} · supplier · {basis}"),
+        MatchKey::Both {
+            manufacturer,
+            supplier,
+        } => format!("{manufacturer} from {supplier} · {basis}"),
+    }
 }
 
 /// A rule's key in words.
@@ -298,8 +306,8 @@ pub(crate) fn key_text(key: &MatchKey) -> String {
 /// A price basis in words.
 pub(crate) fn basis_text(basis: PriceBasis) -> &'static str {
     match basis {
-        PriceBasis::Sales => "Sales price",
-        PriceBasis::List => "List price",
+        PriceBasis::Sales => "Sales",
+        PriceBasis::List => "List",
         PriceBasis::Net1 => "Net 1",
     }
 }

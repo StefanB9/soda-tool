@@ -298,6 +298,8 @@ fn step(
         .child(
             v_flex()
                 .flex_1()
+                // Lets long texts wrap inside the frame.
+                .min_w_0()
                 .gap_2()
                 .child(div().text_base().child(title))
                 .child(div().text_color(theme.muted_foreground).child(text))
