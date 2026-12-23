@@ -8,7 +8,7 @@ Cargo workspace: all dependency versions and lints live in the root `Cargo.toml`
 ```
 crates/
 ├── soda-app/       (binary `soda` — the desktop window)
-├── soda-excel/     (library — changes cells in a workbook copy, compares files part by part)
+├── soda-excel/     (library — reads a workbook, changes cells in a copy, compares files by part)
 └── xtask/          (binary — project tooling: `cargo xtask check`, `package`, `try-write`)
 ```
 

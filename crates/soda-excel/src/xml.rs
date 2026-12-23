@@ -1,6 +1,6 @@
 //! Small helpers on top of `quick-xml`.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, ops::Range};
 
 use anyhow::Result;
 use quick_xml::{
@@ -48,6 +48,11 @@ pub(crate) fn attribute<'a>(tag: &'a BytesStart<'_>, name: &str) -> Result<Optio
         }
     }
     Ok(None)
+}
+
+/// The text between two tags with entities resolved.
+pub(crate) fn content(xml: &str, range: Range<usize>) -> Result<String> {
+    Ok(unescape(&xml[range]).map_err(damaged)?.into_owned())
 }
 
 /// Writes the tag again with one attribute set, or removed for `None`. The

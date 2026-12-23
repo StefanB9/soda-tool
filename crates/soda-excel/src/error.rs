@@ -26,6 +26,22 @@ pub enum ExcelError {
         /// The target cell.
         cell: CellRef,
     },
+    /// The formula to replace is no longer in the cell.
+    #[error("{sheet}!{cell} does not hold the formula to replace")]
+    NoFormula {
+        /// The sheet's name.
+        sheet: String,
+        /// The target cell.
+        cell: CellRef,
+    },
+    /// The new formula is empty, too long, or starts with "=".
+    #[error("the formula for {sheet}!{cell} is empty, too long, or starts with \"=\"")]
+    InvalidFormula {
+        /// The sheet's name.
+        sheet: String,
+        /// The target cell.
+        cell: CellRef,
+    },
     /// The same cell is changed twice.
     #[error("{sheet}!{cell} is given more than once")]
     Duplicate {
@@ -85,6 +101,20 @@ mod tests {
                     cell,
                 },
                 "Data!H7 holds a formula",
+            ),
+            (
+                ExcelError::NoFormula {
+                    sheet: sheet(),
+                    cell,
+                },
+                "Data!H7 does not hold the formula to replace",
+            ),
+            (
+                ExcelError::InvalidFormula {
+                    sheet: sheet(),
+                    cell,
+                },
+                "the formula for Data!H7 is empty, too long, or starts with \"=\"",
             ),
             (
                 ExcelError::Duplicate {

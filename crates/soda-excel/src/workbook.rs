@@ -9,7 +9,8 @@ use crate::{
     cell::{CellRef, CellValue},
     error::ExcelError,
     package::Package,
-    relationships::relationships,
+    read::{self, Cells},
+    relationships::{Relationship, relationships},
     sheet,
     xml::{Tag, attribute, damaged, position, prefix, with_attribute},
 };
@@ -41,6 +42,8 @@ pub struct Workbook {
     package: Package,
     part: String,
     sheets: Vec<Sheet>,
+    /// The part with the texts that cells share.
+    strings: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -59,17 +62,33 @@ impl Workbook {
             .find(|relationship| relationship.kind == "officeDocument")
             .map(|relationship| relationship.target)
             .ok_or_else(|| ExcelError::Damaged("it has no workbook part".to_owned()))?;
-        let sheets = sheets(&package, &part)?;
+        let links = relationships(&package, &part)?;
+        let sheets = sheets(&package, &part, &links)?;
+        let strings = links
+            .into_iter()
+            .find(|link| link.kind == "sharedStrings")
+            .map(|link| link.target);
         Ok(Self {
             package,
             part,
             sheets,
+            strings,
         })
     }
 
     /// The sheets' names, in order.
     pub fn sheet_names(&self) -> impl Iterator<Item = &str> {
         self.sheets.iter().map(|sheet| sheet.name.as_str())
+    }
+
+    /// The cells of a sheet that hold a value or a formula.
+    pub fn cells(&self, sheet: &str) -> Result<Cells> {
+        let xml = self.package.text(self.sheet_part(sheet)?)?;
+        let strings = match &self.strings {
+            Some(part) => read::strings(&self.package.text(part)?)?,
+            None => Vec::new(),
+        };
+        read::cells(&xml, &strings).with_context(|| format!("cannot read {sheet}"))
     }
 
     /// The file's bytes with every change applied, set to recalculate when
@@ -110,8 +129,7 @@ impl Workbook {
     }
 }
 
-fn sheets(package: &Package, part: &str) -> Result<Vec<Sheet>> {
-    let relationships = relationships(package, part)?;
+fn sheets(package: &Package, part: &str, links: &[Relationship]) -> Result<Vec<Sheet>> {
     let xml = package.text(part)?;
     let mut reader = Reader::from_str(&xml);
     let mut sheets = Vec::new();
@@ -129,7 +147,7 @@ fn sheets(package: &Package, part: &str) -> Result<Vec<Sheet>> {
                     }
                 }
                 let link = link.ok_or_else(missing)?;
-                let target = relationships
+                let target = links
                     .iter()
                     .find(|relationship| relationship.id == link)
                     .ok_or_else(missing)?;

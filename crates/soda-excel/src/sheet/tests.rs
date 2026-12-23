@@ -348,3 +348,81 @@ proptest! {
         );
     }
 }
+
+fn formula(text: &str, replaces: Option<&str>) -> CellValue {
+    CellValue::Formula {
+        text: text.to_owned(),
+        replaces: replaces.map(str::to_owned),
+    }
+}
+
+#[test]
+fn test_patch_writes_a_formula_without_a_result() -> Result<()> {
+    check(
+        r#"<row r="1"><c r="A1" s="5"/></row>"#,
+        [
+            ("A1", formula(r#"2*AVERAGE(Info!$T$4:$V$4)&"<""#, None)),
+            ("B1", formula("A1", None)),
+        ],
+        r#"<row r="1"><c r="A1" s="5"><f>2*AVERAGE(Info!$T$4:$V$4)&amp;"&lt;"</f></c><c r="B1"><f>A1</f></c></row>"#,
+    )
+}
+
+#[test]
+fn test_patch_replaces_the_formula_it_was_given() -> Result<()> {
+    check(
+        r#"<row r="1"><c r="A1" s="5"><f>1*A2&amp;"x"</f><v>9</v></c></row>"#,
+        [("A1", formula("2*A2", Some(r#"1*A2&"x""#)))],
+        r#"<row r="1"><c r="A1" s="5"><f>2*A2</f></c></row>"#,
+    )
+}
+
+#[test]
+fn test_patch_refuses_to_replace_any_other_formula() -> Result<()> {
+    let held = Some(ExcelError::Formula {
+        sheet: "Data".to_owned(),
+        cell: "A1".parse()?,
+    });
+    let own = r#"<row r="1"><c r="A1"><f>1*A2</f></c></row>"#;
+    assert_eq!(refusal(own, "A1", formula("2*A2", None))?, held);
+    assert_eq!(refusal(own, "A1", formula("2*A2", Some("1*A3")))?, held);
+    for attributes in [r#"t="shared" ref="A1:A9" si="0""#, r#"t="array" ref="A1""#] {
+        let row = format!(r#"<row r="1"><c r="A1"><f {attributes}>1*A2</f></c></row>"#);
+        assert_eq!(
+            refusal(&row, "A1", formula("2*A2", Some("1*A2")))?,
+            held,
+            "{attributes}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn test_patch_refuses_when_the_formula_to_replace_is_gone() -> Result<()> {
+    let gone = Some(ExcelError::NoFormula {
+        sheet: "Data".to_owned(),
+        cell: "A1".parse()?,
+    });
+    for row in ["", r#"<row r="1"><c r="A1"><v>1</v></c></row>"#] {
+        assert_eq!(
+            refusal(row, "A1", formula("2*A2", Some("1*A2")))?,
+            gone,
+            "{row}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn test_patch_refuses_a_malformed_formula() -> Result<()> {
+    for text in ["", "=A1", "a\u{1}", &"1".repeat(8193)] {
+        assert_eq!(
+            refusal("", "A1", formula(text, None))?,
+            Some(ExcelError::InvalidFormula {
+                sheet: "Data".to_owned(),
+                cell: "A1".parse()?,
+            })
+        );
+    }
+    Ok(())
+}

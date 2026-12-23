@@ -1,5 +1,6 @@
 //! Changes cells in a worksheet part without rewriting the rest of it.
 
+mod formula;
 mod insert;
 mod output;
 mod render;
@@ -7,7 +8,7 @@ mod render;
 mod tests;
 
 use std::{
-    collections::{BTreeMap, btree_map::Iter},
+    collections::{BTreeMap, BTreeSet, btree_map::Iter},
     iter::Peekable,
     ops::RangeInclusive,
 };
@@ -18,7 +19,7 @@ use quick_xml::{
     events::{BytesStart, Event},
 };
 
-use self::output::Output;
+use self::{formula::Formula, output::Output};
 use crate::{
     cell::{CellRange, CellRef, CellValue},
     error::ExcelError,
@@ -34,17 +35,7 @@ pub(crate) fn patch(
     xml: &str,
     edits: &BTreeMap<CellRef, CellValue>,
 ) -> Result<String> {
-    for (&cell, value) in edits {
-        if let CellValue::Text(text) = value
-            && !render::is_valid_text(text)
-        {
-            return Err(ExcelError::InvalidText {
-                sheet: sheet.to_owned(),
-                cell,
-            }
-            .into());
-        }
-    }
+    check_values(sheet, edits)?;
     let mut patcher = Patcher {
         sheet,
         edits,
@@ -53,6 +44,7 @@ pub(crate) fn patch(
         prefix: String::new(),
         column_styles: Vec::new(),
         filled: Vec::new(),
+        replaced: BTreeSet::new(),
         row: None,
         cell: None,
         last_row: 0,
@@ -60,6 +52,7 @@ pub(crate) fn patch(
     };
     patcher.run()?;
     patcher.check_filled_ranges()?;
+    patcher.check_replaced()?;
     Ok(patcher.output.finish())
 }
 
@@ -80,7 +73,7 @@ struct Cell {
     at: CellRef,
     start: usize,
     style: Option<String>,
-    has_formula: bool,
+    formula: Formula,
 }
 
 struct Patcher<'a> {
@@ -94,6 +87,8 @@ struct Patcher<'a> {
     /// Ranges filled by one formula in their first cell; the other cells
     /// look like plain values.
     filled: Vec<CellRange>,
+    /// Cells whose formula was the one to replace.
+    replaced: BTreeSet<CellRef>,
     row: Option<Row>,
     cell: Option<Cell>,
     last_row: u32,
@@ -112,6 +107,7 @@ impl Patcher<'_> {
                 Event::Empty(tag) => self.open(tag, Tag::Empty, start, end)?,
                 Event::End(tag) if self.state == State::Inside => match tag.local_name().as_ref() {
                     "c" => self.end_cell(end)?,
+                    "f" => self.end_formula(start)?,
                     "row" => self.end_row(start),
                     "sheetData" => {
                         self.insert_rows(u32::MAX, start);
@@ -160,7 +156,7 @@ impl Patcher<'_> {
                     self.end_cell(end)?;
                 }
             }
-            (State::Inside, "f") => self.formula(tag)?,
+            (State::Inside, "f") => self.formula(tag, ending, end)?,
             _ => {}
         }
         Ok(())
@@ -252,7 +248,7 @@ impl Patcher<'_> {
             at,
             start,
             style: attribute(tag, "s")?.map(std::borrow::Cow::into_owned),
-            has_formula: false,
+            formula: Formula::None,
         });
         self.row = Some(row);
         Ok(())
@@ -265,46 +261,46 @@ impl Patcher<'_> {
         let Some((_, value)) = self.pending.next_if(|(at, _)| **at == cell.at) else {
             return Ok(());
         };
-        if cell.has_formula {
-            return Err(self.formula_error(cell.at).into());
+        match cell.formula {
+            Formula::None => {}
+            Formula::Expected => {
+                self.replaced.insert(cell.at);
+            }
+            Formula::Own(_) | Formula::Protected => {
+                return Err(self.formula_error(cell.at).into());
+            }
         }
         let text = render::cell(&self.prefix, cell.at, cell.style.as_deref(), value);
         self.output.replace(cell.start, end, &text);
         Ok(())
     }
 
-    fn formula(&mut self, tag: &BytesStart<'_>) -> Result<()> {
-        if let Some(cell) = &mut self.cell {
-            cell.has_formula = true;
-        }
-        let kind = attribute(tag, "t")?;
-        if matches!(kind.as_deref(), Some("array" | "dataTable"))
-            && let Some(range) = attribute(tag, "ref")?
-        {
-            self.filled.push(range.parse().map_err(damaged)?);
-        }
-        Ok(())
-    }
-
-    fn check_filled_ranges(&self) -> Result<(), ExcelError> {
-        for &cell in self.edits.keys() {
-            if self.filled.iter().any(|range| range.contains(cell)) {
-                return Err(self.formula_error(cell));
-            }
-        }
-        Ok(())
-    }
-
-    fn formula_error(&self, cell: CellRef) -> ExcelError {
-        ExcelError::Formula {
-            sheet: self.sheet.to_owned(),
-            cell,
-        }
-    }
-
     fn next_edit(&mut self) -> Option<CellRef> {
         self.pending.peek().map(|(cell, _)| **cell)
     }
+}
+
+/// Refuses texts and formulas that Excel could not read back.
+fn check_values(sheet: &str, edits: &BTreeMap<CellRef, CellValue>) -> Result<(), ExcelError> {
+    for (&cell, value) in edits {
+        let sheet = || sheet.to_owned();
+        match value {
+            CellValue::Text(text) if !render::is_valid_text(text) => {
+                return Err(ExcelError::InvalidText {
+                    sheet: sheet(),
+                    cell,
+                });
+            }
+            CellValue::Formula { text, .. } if !render::is_valid_formula(text) => {
+                return Err(ExcelError::InvalidFormula {
+                    sheet: sheet(),
+                    cell,
+                });
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn number(tag: &BytesStart<'_>, name: &str) -> Result<u32> {

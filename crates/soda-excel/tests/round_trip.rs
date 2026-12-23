@@ -5,7 +5,10 @@ use std::io::{Cursor, Read, Write};
 use anyhow::{Context, Result};
 use calamine::{Data, Reader, Xlsx};
 use rust_xlsxwriter::{Format, Workbook as Writer};
-use soda_excel::{CellValue, Change, ExcelError, PartDifference, Workbook, differing_parts};
+use soda_excel::{
+    CellValue, Change, ExcelError, PartDifference, StoredFormula, StoredValue, Workbook,
+    differing_parts,
+};
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 /// Two sheets of figures and a formula, plus a binary part that stands in for
@@ -102,5 +105,45 @@ fn test_one_refused_change_refuses_all() -> Result<()> {
             cell: "C2".parse()?,
         })
     );
+    Ok(())
+}
+
+#[test]
+fn test_cells_reads_what_another_library_wrote() -> Result<()> {
+    let book = Workbook::open(workbook()?)?;
+    let cells = book.cells("Manual")?;
+    let cell = |at: &str| -> Result<_> { Ok(cells.get(at.parse()?).cloned().unwrap_or_default()) };
+    assert_eq!(
+        cell("A2")?.value,
+        Some(StoredValue::Text("Example Ltd".to_owned()))
+    );
+    assert_eq!(
+        cell("B2")?.value,
+        Some(StoredValue::Number("100.5".parse()?))
+    );
+    assert_eq!(
+        cell("C2")?.formula,
+        Some(StoredFormula::Own("B2*2".to_owned()))
+    );
+    assert_eq!(book.cells("Other")?.iter().count(), 1);
+    assert!(book.cells("Missing").is_err());
+    Ok(())
+}
+
+#[test]
+fn test_replaced_formula_reads_back() -> Result<()> {
+    let formula = |text: &str, replaces: Option<&str>| CellValue::Formula {
+        text: text.to_owned(),
+        replaces: replaces.map(str::to_owned),
+    };
+    let after = Workbook::open(workbook()?)?.with_changes(&[
+        change("Manual", "C2", formula("B2*3", Some("B2*2")))?,
+        change("Manual", "D2", formula("AVERAGE(Other!$A$1:$C$1)", None))?,
+    ])?;
+    let mut book: Xlsx<_> = Xlsx::new(Cursor::new(&after))?;
+    let formulas = book.worksheet_formula("Manual")?;
+    let at = |column| formulas.get_value((1, column)).map(String::as_str);
+    assert_eq!(at(2), Some("B2*3"));
+    assert_eq!(at(3), Some("AVERAGE(Other!$A$1:$C$1)"));
     Ok(())
 }

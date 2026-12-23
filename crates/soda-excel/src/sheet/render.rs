@@ -5,6 +5,17 @@ use crate::cell::{CellRef, CellValue};
 /// The most a cell holds, in UTF-16 units.
 const MAX_TEXT: usize = 32_767;
 
+/// The most a formula holds, in characters.
+const MAX_FORMULA: usize = 8192;
+
+/// True if Excel takes the text as a formula's content.
+pub(super) fn is_valid_formula(text: &str) -> bool {
+    !text.is_empty()
+        && !text.starts_with('=')
+        && text.chars().count() <= MAX_FORMULA
+        && is_valid_text(text)
+}
+
 /// True if a cell can hold the text and XML 1.0 can write it.
 pub(super) fn is_valid_text(text: &str) -> bool {
     text.encode_utf16().count() <= MAX_TEXT
@@ -20,6 +31,14 @@ pub(super) fn cell(prefix: &str, at: CellRef, style: Option<&str>, value: &CellV
         CellValue::Empty if style.is_empty() => return String::new(),
         CellValue::Empty => return format!("<{prefix}c r=\"{at}\"{style}/>"),
         CellValue::Number(number) => ("", format!("<{prefix}v>{number}</{prefix}v>")),
+        // Without a value: an old result would be wrong.
+        CellValue::Formula { text, .. } => (
+            "",
+            format!(
+                "<{prefix}f>{}</{prefix}f>",
+                quick_xml::escape::partial_escape(text.as_str())
+            ),
+        ),
         CellValue::Text(text) => (
             " t=\"inlineStr\"",
             format!(

@@ -22,7 +22,7 @@ pub(crate) fn run(input: &Path, output: &Path, changes: &[Change]) -> Result<()>
 }
 
 /// Reads `Sheet!H7=value`. A number becomes a number, nothing clears the
-/// cell, anything else is text.
+/// cell, a second "=" starts a formula, anything else is text.
 pub(crate) fn parse_change(text: &str) -> Result<Change> {
     // Sheet names may hold "!" and "=": take the first "!" that a cell and
     // "=" follow.
@@ -32,10 +32,17 @@ pub(crate) fn parse_change(text: &str) -> Result<Change> {
             && !sheet.is_empty()
             && let Ok(cell) = cell.parse::<CellRef>()
         {
-            let value = match (value, value.parse()) {
-                ("", _) => CellValue::Empty,
-                (_, Ok(number)) => CellValue::Number(number),
-                (_, Err(_)) => CellValue::Text(value.to_owned()),
+            let value = if value.is_empty() {
+                CellValue::Empty
+            } else if let Some(formula) = value.strip_prefix('=') {
+                CellValue::Formula {
+                    text: formula.to_owned(),
+                    replaces: None,
+                }
+            } else if let Ok(number) = value.parse() {
+                CellValue::Number(number)
+            } else {
+                CellValue::Text(value.to_owned())
             };
             return Ok(Change {
                 sheet: sheet.to_owned(),
@@ -67,6 +74,13 @@ mod tests {
             (
                 "My Sheet!H7=a=b!C3=d",
                 CellValue::Text("a=b!C3=d".to_owned()),
+            ),
+            (
+                "My Sheet!H7==2*A1",
+                CellValue::Formula {
+                    text: "2*A1".to_owned(),
+                    replaces: None,
+                },
             ),
         ] {
             assert_eq!(parse_change(text)?, change("My Sheet", "H7", value)?);

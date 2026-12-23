@@ -31,8 +31,8 @@ pub(crate) enum Command {
         input: PathBuf,
         /// The new file.
         output: PathBuf,
-        /// A cell and its new content: "Sheet!H7=123.45", "Sheet!H7=text", or
-        /// "Sheet!H7=" to clear it.
+        /// A cell and its new content: "Sheet!H7=123.45", "Sheet!H7=text",
+        /// "Sheet!H7==A1*2" for a formula, or "Sheet!H7=" to clear it.
         #[arg(long = "set", value_name = "SHEET!CELL=VALUE", value_parser = parse_change, required = true)]
         changes: Vec<Change>,
     },

@@ -134,8 +134,48 @@ pub enum CellValue {
     Number(Decimal),
     /// A text.
     Text(String),
+    /// A formula. Excel works out its result when it opens the file.
+    Formula {
+        /// The formula in English notation, without the leading "=".
+        text: String,
+        /// The formula the cell holds now, exactly as read. It is replaced
+        /// only if it is still the same and belongs to this cell alone;
+        /// `None` for a cell without a formula.
+        replaces: Option<String>,
+    },
     /// Nothing: the cell keeps only its formatting.
     Empty,
+}
+
+/// What a cell shows, as Excel last saved it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoredValue {
+    /// A number, a date or a time.
+    Number(Decimal),
+    /// A text.
+    Text(String),
+    /// True or false.
+    Bool(bool),
+    /// An error such as `#DIV/0!`, or a number too large to work with.
+    Error(String),
+}
+
+/// A cell's formula.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoredFormula {
+    /// A formula of this cell alone, without the leading "=".
+    Own(String),
+    /// A formula shared with other cells, an array formula or a data table.
+    Shared,
+}
+
+/// A cell as read from the file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StoredCell {
+    /// The value; for a formula, its result when the file was last saved.
+    pub value: Option<StoredValue>,
+    /// The formula behind the value.
+    pub formula: Option<StoredFormula>,
 }
 
 #[cfg(test)]
