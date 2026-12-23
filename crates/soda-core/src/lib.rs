@@ -16,6 +16,7 @@ mod row;
 mod rule;
 mod split;
 mod suggest;
+mod supplier;
 mod template;
 mod twice;
 mod vat;
@@ -32,11 +33,15 @@ pub use crate::{
     quarter::Quarter,
     query::QueryResult,
     rates::{QuarterRates, Rates},
-    report::{Report, ReportLine, ReportedVat},
+    report::{Report, ReportFormat, ReportKey, ReportLine, ReportedVat},
     row::{AutoshipRow, Figure, RowKey},
     rule::{Decision, MatchKey, PriceBasis, Rule},
     split::Split,
     suggest::{Evidence, NameMatch, Suggestion, suggest},
+    supplier::{
+        CellState, GroupKey, Open, PlannedCell, RowSuggestion, SupplierChoices, SupplierPlan,
+        SupplierRow, VatKey, Workbook, plan, read_supplier_rows, suggest_rows, suggest_supplier,
+    },
     template::for_year,
     twice::counted_twice,
     vat::{Vat, VatKind},

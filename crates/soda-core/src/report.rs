@@ -27,6 +27,26 @@ pub enum ReportedVat {
     CrossBorder,
 }
 
+/// How a report is laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ReportFormat {
+    /// Product groups by country, month and rate.
+    Turnover,
+    /// A list of invoices with their brands.
+    InvoicesByBrand,
+    /// A list of invoices with their countries.
+    InvoicesByCountry,
+}
+
+/// Recognises a supplier's report in the next quarter.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ReportKey {
+    /// The layout.
+    pub format: ReportFormat,
+    /// The supplier's name in the report; "" if it has none.
+    pub supplier: String,
+}
+
 /// One purchase, or the sum of several.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportLine {
@@ -47,6 +67,8 @@ pub struct ReportLine {
 /// A supplier's report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
+    /// How it is laid out.
+    pub format: ReportFormat,
     /// The supplier's name, if the report has one.
     pub supplier: Option<String>,
     /// The year of the purchases.
@@ -65,6 +87,14 @@ impl Report {
         match turnover::read(grid)? {
             Some(report) => Ok(Some(report)),
             None => invoices::read(grid),
+        }
+    }
+
+    /// What the report is recognised by in the next quarter.
+    pub fn key(&self) -> ReportKey {
+        ReportKey {
+            format: self.format,
+            supplier: self.supplier.clone().unwrap_or_default(),
         }
     }
 

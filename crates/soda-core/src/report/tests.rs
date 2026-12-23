@@ -57,6 +57,13 @@ fn turnover(total: &str) -> Cells {
 fn test_report_reads_a_turnover_report() -> Result<()> {
     let report = read(&turnover("7"))?;
     let rate = ReportedVat::Rate;
+    assert_eq!(
+        report.key(),
+        ReportKey {
+            format: ReportFormat::Turnover,
+            supplier: "Acme".to_owned(),
+        }
+    );
     assert_eq!(report.supplier.as_deref(), Some("Acme"));
     assert_eq!((report.year, report.currency.as_str()), (2026, "EUR"));
     assert_eq!(
@@ -94,6 +101,7 @@ fn test_report_reads_invoices_by_brand() -> Result<()> {
         ],
     ))?;
     assert_eq!(report.supplier, None);
+    assert_eq!(report.key().format, ReportFormat::InvoicesByBrand);
     assert_eq!((report.year, report.currency.as_str()), (2026, "EUR"));
     assert_eq!(
         report.lines,
@@ -136,6 +144,7 @@ fn test_report_reads_invoices_by_country() -> Result<()> {
             line("", "PL", 7, ReportedVat::CrossBorder, "5")?,
         ]
     );
+    assert_eq!(report.key().format, ReportFormat::InvoicesByCountry);
     assert_eq!(report.stated_total, Some(15.into()));
     assert!(report.adds_up());
     Ok(())

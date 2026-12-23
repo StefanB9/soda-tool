@@ -2,27 +2,13 @@
 
 use rust_decimal::Decimal;
 
-use super::{Report, ReportLine, ReportedVat, amount};
+use super::{Report, ReportFormat, ReportLine, ReportedVat, amount};
 use crate::{
+    calendar::MONTHS,
     country::Country,
     error::CoreError,
     layout::{Grid, HEADER_ROWS, Value, text},
 };
-
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
 
 /// What stands before the country's name.
 const CENTRE: &str = "Fulfilment centre(s)";
@@ -55,6 +41,7 @@ pub(super) fn read(grid: &impl Grid) -> Result<Option<Report>, CoreError> {
         block_lines(grid, block, &mut lines);
     }
     Ok(Some(Report {
+        format: ReportFormat::Turnover,
         supplier: before.iter().find(filled).cloned(),
         year,
         currency: after

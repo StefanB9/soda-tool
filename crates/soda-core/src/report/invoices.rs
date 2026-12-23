@@ -2,7 +2,7 @@
 
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 
-use super::{Report, ReportLine, ReportedVat, amount};
+use super::{Report, ReportFormat, ReportLine, ReportedVat, amount};
 use crate::{
     calendar::date,
     country::Country,
@@ -91,6 +91,11 @@ pub(super) fn read(grid: &impl Grid) -> Result<Option<Report>, CoreError> {
         return Ok(None);
     };
     let mut report = Report {
+        format: if columns.group.is_some() {
+            ReportFormat::InvoicesByBrand
+        } else {
+            ReportFormat::InvoicesByCountry
+        },
         supplier: None,
         year: 0,
         currency: match &columns.currency {

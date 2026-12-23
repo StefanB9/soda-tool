@@ -1,5 +1,21 @@
 //! Day counts as calendar dates.
 
+/// The English names of the months.
+pub(crate) const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
 /// Days from 0000-03-01 to 1970-01-01.
 const TO_1970: u32 = 719_468;
 

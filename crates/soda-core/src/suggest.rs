@@ -93,7 +93,18 @@ pub fn suggest(row: &AutoshipRow, query: &QueryResult, year: u16) -> Vec<Suggest
 }
 
 fn name_match(row: &AutoshipRow, name: &str) -> NameMatch {
-    let (own, other) = (letters(&row.supplier), letters(name));
+    let other = letters(name);
+    match compare_names(&row.supplier, name) {
+        NameMatch::None if other.len() >= 3 && letters(&row.key.description).contains(&other) => {
+            NameMatch::Mentioned
+        }
+        found => found,
+    }
+}
+
+/// Compares the names of two companies.
+pub(crate) fn compare_names(own: &str, other: &str) -> NameMatch {
+    let (own, other) = (letters(own), letters(other));
     let common = own
         .chars()
         .zip(other.chars())
@@ -104,15 +115,13 @@ fn name_match(row: &AutoshipRow, name: &str) -> NameMatch {
         NameMatch::Equal
     } else if common >= 5 || (common == shorter && common >= 3) {
         NameMatch::Similar
-    } else if other.len() >= 3 && letters(&row.key.description).contains(&other) {
-        NameMatch::Mentioned
     } else {
         NameMatch::None
     }
 }
 
 /// A name's letters and digits in capitals: spelling differs in the rest.
-fn letters(name: &str) -> String {
+pub(crate) fn letters(name: &str) -> String {
     name.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_uppercase)
