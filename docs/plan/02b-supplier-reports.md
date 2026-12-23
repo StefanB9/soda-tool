@@ -32,7 +32,8 @@ One column per country, never a split:
 2. Otherwise the accounts with bookings in the workbook's quarterly split decide: the highest rate
    wins; at the same rate, charged VAT wins over 0%.
 
-The user can change a column; the app remembers it.
+The user can change a column; the app remembers it for that supplier, row, country and what the
+report says about VAT.
 
 ## Rules
 
@@ -41,12 +42,19 @@ The user can change a column; the app remembers it.
 - **Earlier quarters:** compared if the report has them, never changed.
 - **Totals:** the cells must add up to the report's total to the cent, or the supplier is not
   filled and the app says what is missing.
-- **Unknown product group or country:** listed as to do, never dropped.
+- **Unknown product group or country:** listed as to do, never dropped. While a supplier has
+  something open, none of its cells can be filled.
+- **Missing month:** listed as to do and nothing is ticked, but the user may still tick cells: a
+  supplier can have a month without purchases.
+- **Figure in another VAT column:** if the country already has a figure that the report does not
+  explain, the new cell is not ticked, because the purchases could count twice.
+- **Two reports of the same kind and supplier** are refused for the same reason.
 - **Quarterly split:** a warning if it is set to another quarter or has no account for a country.
 - **Rows by month or quarter:** some suppliers have a row for each; the row's description says
   which.
 - Which product groups belong to which row is suggested from earlier figures, confirmed by the user
-  and kept in the database: supplier and product names never enter this repository.
+  and kept in the database: supplier and product names never enter this repository. A combination
+  of groups counts as evidence if it adds up to a typed figure, per row and country, to the cent.
 
 ## Build order
 
