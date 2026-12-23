@@ -33,6 +33,8 @@ Each stage gets its own approved plan before it is built, and ends with exact ma
 
 - The app never overwrites a file it was given.
 - The app never replaces a formula. A target cell that holds one is reported instead.
+  Exception, approved 2026-12-23: the currency conversion and the query total of autoshipment
+  rows, only in the exact forms named in [the stage 2a plan](02a-autoshipment.md).
 - Anything that cannot be matched or calculated is shown, never guessed or skipped.
 - Excel's results count. The switch to the app's results is built in, but off in 1.0.
 
