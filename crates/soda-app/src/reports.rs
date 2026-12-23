@@ -330,7 +330,7 @@ impl ReportReview {
         for index in all {
             match self.supplier(index) {
                 Some(id) => suppliers.entry(id).or_default().push(index),
-                None => entries.push(Entry::file(index, None, self.file_name(index), false)),
+                None => entries.push(Entry::file(index, self.file_name(index), None)),
             }
         }
         for (id, files) in suppliers {
@@ -357,14 +357,16 @@ impl ReportReview {
             .collect();
         let plan = plan(id, &reports, self.sheets.workbook(), choices, self.quarter);
         let unconfirmed = files.iter().filter(|&&index| !self.is_confirmed(index));
-        entries.extend(unconfirmed.map(|&index| Entry::file(index, Some(id), &name, true)));
+        entries.extend(
+            unconfirmed.map(|&index| Entry::file(index, self.file_name(index), Some((id, &name)))),
+        );
         let confirmed = files.iter().all(|&index| self.is_confirmed(index));
         // Without a month the figures are right as far as they go, so the
         // user may still fill them.
         let blocked = plan
             .open
             .iter()
-            .any(|open| !matches!(open, Open::Month(..)));
+            .any(|open| !matches!(open, Open::Months(..)));
         let fillable = confirmed && !blocked;
         let complete = plan.open.is_empty();
         entries.extend(

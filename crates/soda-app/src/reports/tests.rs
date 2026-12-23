@@ -40,7 +40,7 @@ fn test_reports_start_with_suggestions_only() -> Result<()> {
     assert_eq!(
         entries(&review),
         [
-            ("Check where the report belongs", EntryState::Unconfirmed),
+            ("Check bolt.xlsx", EntryState::Unconfirmed),
             ("Dry", EntryState::Waiting),
             ("Wet", EntryState::Differs),
         ]

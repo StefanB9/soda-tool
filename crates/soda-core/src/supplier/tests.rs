@@ -339,7 +339,7 @@ fn test_plan_lists_what_is_open() -> Result<()> {
     let mut lines = quarter_lines("DRY")?;
     lines.push(line("WET", "PL", 7, ReportedVat::Unknown, "1")?);
     lines.push(line("DRY", "AT", 7, ReportedVat::Unknown, "1")?);
-    lines.retain(|line| line.month != 9);
+    lines.retain(|line| line.month == 7);
     let mut report = report(lines);
     report.stated_total = Some(1.into());
     report.currency = "PLN".to_owned();
@@ -352,7 +352,7 @@ fn test_plan_lists_what_is_open() -> Result<()> {
         [
             Open::Total(key.clone()),
             Open::Year(key.clone(), 2025),
-            Open::Month(key.clone(), 9),
+            Open::Months(key.clone(), vec![8, 9]),
             Open::Group(key.clone(), "WET".to_owned()),
             Open::Country(key.clone(), "AT".to_owned()),
             Open::Currency(key, 7),

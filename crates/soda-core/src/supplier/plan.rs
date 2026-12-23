@@ -71,8 +71,8 @@ pub enum Open {
     Total(ReportKey),
     /// The report is for another year.
     Year(ReportKey, u16),
-    /// The report has nothing for a month (1 to 12) of the quarter.
-    Month(ReportKey, u8),
+    /// The report has nothing for these months (1 to 12) of the quarter.
+    Months(ReportKey, Vec<u8>),
     /// The user has not said which rows a product group belongs to.
     Group(ReportKey, String),
     /// A country without a fulfilment centre.
@@ -251,10 +251,13 @@ fn check(report: &Report, quarter: Quarter, open: &mut BTreeSet<Open>) {
     if report.year != quarter.year() {
         open.insert(Open::Year(key.clone(), report.year));
     }
-    for month in quarter.months() {
-        if !report.lines.iter().any(|line| line.month == month) {
-            open.insert(Open::Month(key.clone(), month));
-        }
+    let missing: Vec<u8> = quarter
+        .months()
+        .into_iter()
+        .filter(|month| !report.lines.iter().any(|line| line.month == *month))
+        .collect();
+    if !missing.is_empty() {
+        open.insert(Open::Months(key, missing));
     }
 }
 

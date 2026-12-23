@@ -88,21 +88,19 @@ impl Entry {
         }
     }
 
-    /// A report that needs the user.
-    pub(super) fn file(
-        index: usize,
-        supplier_id: Option<&str>,
-        supplier: &str,
-        is_known: bool,
-    ) -> Self {
-        let (state, text) = if is_known {
-            (EntryState::Unconfirmed, "Check where the report belongs")
-        } else {
-            (EntryState::NoSupplier, "Choose the supplier of this report")
+    /// A report that needs the user; `supplier` is its number and name.
+    pub(super) fn file(index: usize, file: &str, supplier: Option<(&str, &str)>) -> Self {
+        let item = Item::File(index);
+        let Some((id, supplier)) = supplier else {
+            return Self {
+                description: "Choose the supplier of this report".to_owned(),
+                ..Self::new(item, EntryState::NoSupplier, None, file)
+            };
         };
         Self {
-            description: text.to_owned(),
-            ..Self::new(Item::File(index), state, supplier_id, supplier)
+            // A supplier can have several reports.
+            description: format!("Check {file}"),
+            ..Self::new(item, EntryState::Unconfirmed, Some(id), supplier)
         }
     }
 
@@ -205,7 +203,7 @@ fn open_text(open: &Open) -> String {
     match open {
         Open::Total(_) => "The report's lines don't add up to its own total".to_owned(),
         Open::Year(_, year) => format!("The report is for {year}"),
-        Open::Month(_, month) => format!("The report has nothing for {}", text::months(&[*month])),
+        Open::Months(_, months) => format!("The report has nothing for {}", text::months(months)),
         Open::Group(_, group) if group.is_empty() => "Choose the row for this report".to_owned(),
         Open::Group(_, group) => format!("Choose the row for the product group \"{group}\""),
         Open::Country(_, place) => format!("\"{place}\" has no columns in the workbook"),

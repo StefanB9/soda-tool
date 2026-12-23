@@ -104,7 +104,7 @@ impl Review {
             path: loaded.path,
             book: Arc::new(loaded.book),
             today,
-            quarter: loaded.quarters.last().copied().unwrap_or(today),
+            quarter: loaded.quarter,
             quarters: loaded.quarters,
             page: if autoship.is_some() {
                 Page::Autoship

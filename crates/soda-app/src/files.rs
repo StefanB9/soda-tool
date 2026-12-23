@@ -46,8 +46,10 @@ pub(crate) struct Loaded {
     pub(crate) session: Option<Session>,
     /// The review of the reports.
     pub(crate) reports: Option<ReportReview>,
-    /// The quarters with figures, the first shown being the last one.
+    /// The quarters with figures.
     pub(crate) quarters: Vec<Quarter>,
+    /// The quarter shown first.
+    pub(crate) quarter: Quarter,
 }
 
 /// Reads all files and compares them with the workbook.
@@ -83,16 +85,24 @@ pub(crate) fn load(chosen: &Chosen, saved: Saved) -> Result<Loaded> {
             );
         }
     }
-    let mut quarters: BTreeSet<Quarter> = query.iter().flat_map(QueryResult::quarters).collect();
-    quarters.extend(files.iter().flat_map(|file| {
-        let year = file.report.year;
-        let lines = file.report.lines.iter();
-        lines.filter_map(move |line| Quarter::of_month(year, line.month))
-    }));
-    let last = quarters
-        .last()
+    let covered: Vec<BTreeSet<Quarter>> = query
+        .iter()
+        .map(|query| query.quarters().into_iter().collect())
+        .chain(files.iter().map(|file| {
+            let lines = file.report.lines.iter();
+            lines
+                .filter_map(|line| Quarter::of_month(file.report.year, line.month))
+                .collect()
+        }))
+        .collect();
+    // The query is often ahead of the reports: start where all have figures.
+    let last = covered
+        .iter()
+        .filter_map(|quarters| quarters.last())
+        .min()
         .copied()
         .context("the files have no figures")?;
+    let quarters: BTreeSet<Quarter> = covered.into_iter().flatten().collect();
     let session = query.map(|query| {
         let (rows, rates) = (book.rows().to_vec(), book.rates().clone());
         Session::new(rows, rates, query, &saved.decisions, last)
@@ -105,7 +115,7 @@ pub(crate) fn load(chosen: &Chosen, saved: Saved) -> Result<Loaded> {
             .with_context(|| cannot_use(&chosen.workbook))?;
         Some(ReportReview::new(sheets, files, saved.choices, last))
     };
-    // The workbook covers one year: the latest one in the files.
+    // The workbook covers one year.
     let quarters = quarters
         .into_iter()
         .filter(|quarter| quarter.year() == last.year())
@@ -116,6 +126,7 @@ pub(crate) fn load(chosen: &Chosen, saved: Saved) -> Result<Loaded> {
         session,
         reports,
         quarters,
+        quarter: last,
     })
 }
 
@@ -238,6 +249,13 @@ ACME,ACME,2026-07-01,150,160,140
         let reports = loaded.reports.context("no reports")?;
         assert_eq!(Some(reports.quarter()), Quarter::new(2026, 3));
         assert_eq!(loaded.quarters.len(), 2);
+        let later = format!("{QUERY}ACME,ACME,2026-10-01,5,5,5\n");
+        let later = dir.file("later.csv", later.as_bytes())?;
+        let both = load(&chosen(&book, Some(&later), &[&report]), Saved::default())?;
+        let q3 = Quarter::new(2026, 3);
+        assert_eq!(Some(both.quarter), q3, "the report ends there");
+        assert_eq!(both.session.map(|session| session.quarter()), q3);
+        assert_eq!(both.quarters.len(), 3);
         let twin = dir.file("bolt again.xlsx", &report_file("")?)?;
         let error = problem(&chosen(&book, None, &[&report, &twin]));
         assert!(error.contains("bolt.xlsx and bolt again.xlsx"), "{error}");

@@ -370,7 +370,7 @@ fn hint(entry: &Entry) -> Option<&'static str> {
             "The rows below are suggestions from the figures already in the workbook. Check them \
              and confirm; the app remembers them for the next quarter."
         }
-        (EntryState::Open, Item::Open(soda_core::Open::Month(..))) => {
+        (EntryState::Open, Item::Open(soda_core::Open::Months(..))) => {
             "The figures may be incomplete, so nothing is ticked."
         }
         (EntryState::Open, _) => "The supplier is not filled until this is settled.",
