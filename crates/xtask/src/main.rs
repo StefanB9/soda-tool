@@ -6,6 +6,7 @@
 mod check;
 mod cli;
 mod host;
+mod package;
 mod try_write;
 
 use std::{env, path::Path};
@@ -25,10 +26,11 @@ fn main() -> Result<()> {
     match cli.command {
         Command::Check => {
             enter_root()?;
-            // Cargo sets CARGO for the programs it runs: use the same
-            // toolchain.
-            let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-            check::run(&mut SystemHost, &cargo)
+            check::run(&mut SystemHost, &cargo())
+        }
+        Command::Package => {
+            enter_root()?;
+            package::run(&mut SystemHost, &cargo())
         }
         Command::TryWrite {
             input,
@@ -36,6 +38,11 @@ fn main() -> Result<()> {
             changes,
         } => try_write::run(&input, &output, &changes),
     }
+}
+
+/// The cargo that runs this task: cargo sets CARGO for the programs it runs.
+fn cargo() -> String {
+    env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned())
 }
 
 /// The checks cover the whole workspace, wherever cargo was run from.

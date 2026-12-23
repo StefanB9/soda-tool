@@ -11,12 +11,23 @@ pub(crate) struct Invocation<'a> {
     pub(crate) program: &'a str,
     /// Its arguments.
     pub(crate) args: &'a [&'a str],
+    /// Environment variables set for it, on top of the inherited ones.
+    pub(crate) env: &'a [(&'a str, &'a str)],
 }
 
 impl<'a> Invocation<'a> {
     /// `program args`.
     pub(crate) fn new(program: &'a str, args: &'a [&'a str]) -> Self {
-        Self { program, args }
+        Self {
+            program,
+            args,
+            env: &[],
+        }
+    }
+
+    /// The same invocation with `env` set.
+    pub(crate) fn with_env(self, env: &'a [(&'a str, &'a str)]) -> Self {
+        Self { env, ..self }
     }
 }
 
@@ -33,6 +44,7 @@ impl Host for SystemHost {
     fn run(&mut self, invocation: &Invocation<'_>) -> Result<bool> {
         let status = Command::new(invocation.program)
             .args(invocation.args)
+            .envs(invocation.env.iter().copied())
             .status()
             .with_context(|| {
                 format!(
@@ -56,12 +68,21 @@ pub(crate) mod test_support {
     #[derive(Debug, Default)]
     pub(crate) struct MockHost {
         pub(crate) calls: Vec<String>,
+        /// The environment of each call, as `NAME=value`.
+        pub(crate) env: Vec<Vec<String>>,
         pub(crate) fail_at: Option<usize>,
     }
 
     impl Host for MockHost {
         fn run(&mut self, invocation: &Invocation<'_>) -> Result<bool> {
             let ok = self.fail_at != Some(self.calls.len());
+            self.env.push(
+                invocation
+                    .env
+                    .iter()
+                    .map(|(name, value)| format!("{name}={value}"))
+                    .collect(),
+            );
             self.calls.push(format!(
                 "{} {}",
                 invocation.program,

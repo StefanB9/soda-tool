@@ -22,6 +22,8 @@ pub(crate) enum Command {
     /// The pre-merge checks: fmt, clippy, check and nextest, stopping at the
     /// first failure.
     Check,
+    /// Builds soda.exe as a single file that runs on other Windows computers.
+    Package,
     /// Changes cells in a copy of a workbook, saves it as a new file and lists
     /// the parts that differ.
     TryWrite {
@@ -63,6 +65,15 @@ mod tests {
                 output: "out.xlsm".into(),
                 changes: vec![parse_change("A!B2=1")?, parse_change("A!B3=")?],
             }
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_cli_parses_package() -> Result<()> {
+        assert_eq!(
+            Cli::try_parse_from(["xtask", "package"])?.command,
+            Command::Package
         );
         Ok(())
     }
