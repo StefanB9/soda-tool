@@ -1,11 +1,12 @@
-//! The first screen: the query and the two files.
+//! The first screen: the query and the files.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
 use gpui_kit::{
     AppContext, ClipboardItem, Context, Div, EventEmitter, InteractiveElement, IntoElement,
-    ParentElement, PathPromptOptions, Render, SharedString, Styled, Window,
+    ParentElement, PathPromptOptions, Render, SharedString, StatefulInteractiveElement, Styled,
+    Window,
     base::TestSupportExt,
     component::{
         ActiveTheme, Disableable,
@@ -18,14 +19,15 @@ use gpui_kit::{
     px,
 };
 use soda_core::{Quarter, for_year};
+use soda_store::Store;
 use tracing::{error, info};
 
 use crate::{
     app::SharedStore,
-    files::{self, Loaded},
+    files::{self, Chosen, Loaded, Saved},
 };
 
-/// Both files were read; [`OpenScreen::take_loaded`] has them.
+/// The files were read; [`OpenScreen::take_loaded`] has them.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Opened;
 
@@ -34,6 +36,7 @@ pub(crate) struct Opened;
 enum Choice {
     Workbook,
     Result,
+    Reports,
 }
 
 /// The first screen.
@@ -43,6 +46,7 @@ pub(crate) struct OpenScreen {
     years: Vec<u16>,
     workbook: Option<PathBuf>,
     result: Option<PathBuf>,
+    reports: Vec<PathBuf>,
     loading: bool,
     loaded: Option<Loaded>,
     /// What went wrong last.
@@ -68,6 +72,7 @@ impl OpenScreen {
             years,
             workbook: None,
             result: None,
+            reports: Vec::new(),
             loading: false,
             loaded: None,
             error,
@@ -128,22 +133,29 @@ impl OpenScreen {
         let answer = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
-            multiple: false,
+            multiple: matches!(choice, Choice::Reports),
             prompt: None,
         });
         cx.spawn(async move |this, cx| {
             let chosen = match answer.await {
-                Ok(Ok(paths)) => Ok(paths.and_then(|paths| paths.into_iter().next())),
+                Ok(Ok(paths)) => Ok(paths.unwrap_or_default()),
                 Ok(Err(error)) => Err(error.context("the file window failed")),
                 // The window was closed; nothing is left to report to.
                 Err(_) => return,
             };
             this.update(cx, |this, cx| match chosen {
-                Ok(None) => {}
-                Ok(Some(path)) => {
+                // The user changed their mind.
+                Ok(paths) if paths.is_empty() => {}
+                Ok(paths) => {
                     match choice {
-                        Choice::Workbook => this.workbook = Some(path),
-                        Choice::Result => this.result = Some(path),
+                        Choice::Workbook => this.workbook = paths.into_iter().next(),
+                        Choice::Result => this.result = paths.into_iter().next(),
+                        // More of them can be in another folder.
+                        Choice::Reports => {
+                            this.reports.extend(paths);
+                            this.reports.sort();
+                            this.reports.dedup();
+                        }
                     }
                     this.error = None;
                     cx.notify();
@@ -156,10 +168,15 @@ impl OpenScreen {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
-        let (Some(workbook), Some(result)) = (self.workbook.clone(), self.result.clone()) else {
+        let Some(workbook) = self.workbook.clone() else {
             return;
         };
-        let saved = self.store.borrow().decisions();
+        let chosen = Chosen {
+            workbook,
+            result: self.result.clone(),
+            reports: self.reports.clone(),
+        };
+        let saved = saved(&self.store.borrow());
         let saved = match saved {
             Ok(saved) => saved,
             Err(error) => return self.report(Err(error), cx),
@@ -168,14 +185,14 @@ impl OpenScreen {
         self.error = None;
         self.note = None;
         cx.notify();
-        let read = cx.background_spawn(async move { files::load(&workbook, &result, &saved) });
+        let read = cx.background_spawn(async move { files::load(&chosen, saved) });
         cx.spawn(async move |this, cx| {
             let loaded = read.await;
             this.update(cx, |this, cx| {
                 this.loading = false;
                 match loaded {
                     Ok(loaded) => {
-                        info!(rows = loaded.session.rows().len(), "opened the files");
+                        info!(quarters = loaded.quarters.len(), "opened the files");
                         this.loaded = Some(loaded);
                         cx.emit(Opened);
                         cx.notify();
@@ -226,45 +243,82 @@ impl OpenScreen {
     }
 
     fn file_step(&self, choice: Choice, cx: &mut Context<Self>) -> Div {
-        let (number, title, text, id, path) = match choice {
+        let (number, title, text, id, paths) = match choice {
             Choice::Result => (
                 "2",
                 "Query result",
-                "The CSV file with the result.",
+                "The CSV file with the result. Leave it out to fill reports only.",
                 "open-result",
-                &self.result,
+                self.result.as_slice(),
+            ),
+            Choice::Reports => (
+                "3",
+                "Supplier reports",
+                "One or more Excel files from suppliers. Leave them out to fill autoshipments \
+                 only.",
+                "open-reports",
+                self.reports.as_slice(),
             ),
             Choice::Workbook => (
-                "3",
+                "4",
                 "Workbook copy",
                 "A copy of the master file. It stays unchanged: you get a new, filled copy.",
                 "open-workbook",
-                &self.workbook,
+                self.workbook.as_slice(),
             ),
         };
-        let name = path
-            .as_deref()
-            .and_then(Path::file_name)
-            .map(|name| name.to_string_lossy().into_owned());
-        let color = if name.is_some() {
-            cx.theme().foreground
-        } else {
+        let names: Vec<String> = paths.iter().map(|path| files::file_name(path)).collect();
+        let color = if names.is_empty() {
             cx.theme().muted_foreground
+        } else {
+            cx.theme().foreground
+        };
+        let removable = !names.is_empty() && !matches!(choice, Choice::Workbook);
+        let label = if matches!(choice, Choice::Reports) {
+            "Add files…"
+        } else {
+            "Choose file…"
         };
         let action = h_flex()
             .gap_3()
             .child(
                 Button::new(id)
-                    .label("Choose file…")
+                    .label(label)
                     .on_click(cx.listener(move |_, _, _, cx| Self::choose(choice, cx))),
             )
+            .when(removable, |action| {
+                action.child(
+                    Button::new(SharedString::from(format!("{id}-remove")))
+                        .ghost()
+                        .label("Remove")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if matches!(choice, Choice::Reports) {
+                                this.reports.clear();
+                            } else {
+                                this.result = None;
+                            }
+                            cx.notify();
+                        })),
+                )
+            })
             .child(
-                div()
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
                     .text_color(color)
-                    .child(name.unwrap_or_else(|| "No file chosen".to_owned())),
+                    .when(names.is_empty(), |list| list.child("No file chosen"))
+                    .children(names.into_iter().map(|name| div().truncate().child(name))),
             );
         step(number, title, text, action, cx)
     }
+}
+
+/// Everything the database remembers for the review.
+fn saved(store: &Store) -> Result<Saved> {
+    Ok(Saved {
+        decisions: store.decisions()?,
+        choices: store.supplier_choices()?,
+    })
 }
 
 /// One numbered step.
@@ -309,7 +363,7 @@ fn step(
 
 impl Render for OpenScreen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let ready = self.workbook.is_some() && self.result.is_some();
+        let ready = self.workbook.is_some() && (self.result.is_some() || !self.reports.is_empty());
         let message = |id: &'static str, alert: Alert| div().id(id).test_support().child(alert);
         let review = Button::new("open-review")
             .primary()
@@ -317,25 +371,34 @@ impl Render for OpenScreen {
             .disabled(!ready)
             .loading(self.loading)
             .on_click(cx.listener(|this, _, _, cx| this.load(cx)));
-        v_flex().size_full().items_center().justify_center().child(
-            v_flex()
-                .w(px(640.))
-                .gap_4()
-                .child(div().text_2xl().child("Autoshipment figures"))
-                .child(self.query_step(cx))
-                .child(self.file_step(Choice::Result, cx))
-                .child(self.file_step(Choice::Workbook, cx))
-                .children(
-                    self.error
-                        .clone()
-                        .map(|error| message("open-error", Alert::error("open-error-text", error))),
-                )
-                .children(
-                    self.note
-                        .clone()
-                        .map(|note| message("open-note", Alert::success("open-note-text", note))),
-                )
-                .child(h_flex().justify_end().child(review)),
-        )
+        // Scrolls once many reports are chosen.
+        v_flex()
+            .id("open")
+            .size_full()
+            .items_center()
+            .overflow_y_scroll()
+            .p_4()
+            .child(
+                v_flex()
+                    .my_auto()
+                    .w(px(640.))
+                    .gap_4()
+                    .child(div().text_2xl().child("Quarterly figures"))
+                    .child(self.query_step(cx))
+                    .child(self.file_step(Choice::Result, cx))
+                    .child(self.file_step(Choice::Reports, cx))
+                    .child(self.file_step(Choice::Workbook, cx))
+                    .children(
+                        self.error.clone().map(|error| {
+                            message("open-error", Alert::error("open-error-text", error))
+                        }),
+                    )
+                    .children(
+                        self.note.clone().map(|note| {
+                            message("open-note", Alert::success("open-note-text", note))
+                        }),
+                    )
+                    .child(h_flex().justify_end().child(review)),
+            )
     }
 }

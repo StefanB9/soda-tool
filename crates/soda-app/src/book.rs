@@ -1,8 +1,9 @@
 //! The workbook copy: finds its autoshipment rows and writes a filled copy.
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use soda_core::{
-    AutoshipRow, AutoshipRows, Content, Formula, Grid, NewFigure, Quarter, Rates, Value, read_rows,
+    AutoshipRow, AutoshipRows, Content, DetailColumns, Formula, Grid, NewFigure, Quarter, Rates,
+    Report, Split, SupplierRow, Value, read_rows, read_supplier_rows,
 };
 use soda_excel::{CellRef, CellValue, Cells, Change, StoredFormula, StoredValue, Workbook};
 
@@ -10,6 +11,44 @@ use soda_excel::{CellRef, CellValue, Cells, Change, StoredFormula, StoredValue, 
 const FIGURES: &str = "Manual Entries";
 /// The sheet with the monthly exchange rates.
 const RATES: &str = "Info";
+/// The sheet that says which VAT accounts have bookings.
+const SPLIT: &str = "FC Split quarterly";
+
+/// What the workbook has for supplier reports.
+#[derive(Debug, Clone)]
+pub(crate) struct SupplierSheets {
+    /// The rows for reports.
+    pub(crate) rows: Vec<SupplierRow>,
+    /// The columns per country and VAT.
+    pub(crate) columns: DetailColumns,
+    /// The quarterly split.
+    pub(crate) split: Split,
+}
+
+impl SupplierSheets {
+    /// All three, as the rules take them.
+    pub(crate) fn workbook(&self) -> soda_core::Workbook<'_> {
+        soda_core::Workbook {
+            rows: &self.rows,
+            columns: &self.columns,
+            split: &self.split,
+        }
+    }
+}
+
+/// Reads a supplier's report from a workbook's bytes.
+pub(crate) fn read_report(bytes: Vec<u8>) -> Result<Report> {
+    let workbook = Workbook::open(bytes)?;
+    for name in workbook.sheet_names() {
+        let sheet = Sheet::new(workbook.cells(name)?);
+        let report =
+            Report::read(&sheet).with_context(|| format!("cannot use the sheet \"{name}\""))?;
+        if let Some(report) = report {
+            return Ok(report);
+        }
+    }
+    bail!("the app doesn't know this kind of report yet")
+}
 
 /// An opened workbook copy.
 #[derive(Debug, Clone)]
@@ -61,19 +100,21 @@ impl Grid for Sheet {
     }
 }
 
+/// A sheet by its name.
+fn sheet(workbook: &Workbook, name: &str) -> Result<Sheet> {
+    workbook
+        .cells(name)
+        .map(Sheet::new)
+        .with_context(|| format!("cannot use the sheet \"{name}\""))
+}
+
 impl Book {
     /// Reads a workbook's bytes.
     pub(crate) fn open(bytes: Vec<u8>) -> Result<Self> {
         let workbook = Workbook::open(bytes)?;
-        let sheet = |name| {
-            workbook
-                .cells(name)
-                .map(Sheet::new)
-                .with_context(|| format!("cannot use the sheet \"{name}\""))
-        };
-        let rows = read_rows(&sheet(FIGURES)?)
+        let rows = read_rows(&sheet(&workbook, FIGURES)?)
             .with_context(|| format!("cannot use the sheet \"{FIGURES}\""))?;
-        let rates = Rates::read(&sheet(RATES)?, RATES)
+        let rates = Rates::read(&sheet(&workbook, RATES)?, RATES)
             .with_context(|| format!("cannot use the sheet \"{RATES}\""))?;
         Ok(Self {
             workbook,
@@ -92,16 +133,33 @@ impl Book {
         &self.rates
     }
 
-    /// The file with `figures` written into the quarter's column, each by its
-    /// row number. The result is read again to make sure it holds them.
-    pub(crate) fn filled(&self, quarter: Quarter, figures: &[(u32, NewFigure)]) -> Result<Vec<u8>> {
-        let column = self.rows.first_quarter_column + u32::from(quarter.number()) - 1;
+    /// What the workbook has for supplier reports.
+    pub(crate) fn supplier_sheets(&self) -> Result<SupplierSheets> {
+        let figures = sheet(&self.workbook, FIGURES)?;
+        let context = || format!("cannot use the sheet \"{FIGURES}\" for reports");
+        let columns = DetailColumns::read(&figures).with_context(context)?;
+        Ok(SupplierSheets {
+            rows: read_supplier_rows(&figures, &columns).with_context(context)?,
+            columns,
+            split: Split::read(&sheet(&self.workbook, SPLIT)?)
+                .with_context(|| format!("cannot use the sheet \"{SPLIT}\""))?,
+        })
+    }
+
+    /// The column with the autoshipment rows' figures of a quarter.
+    pub(crate) fn quarter_column(&self, quarter: Quarter) -> u32 {
+        self.rows.first_quarter_column + u32::from(quarter.number()) - 1
+    }
+
+    /// The file with `figures` written into their cells, each by its row and
+    /// column. The result is read again to make sure it holds them.
+    pub(crate) fn filled(&self, figures: &[(u32, u32, NewFigure)]) -> Result<Vec<u8>> {
         let changes = figures
             .iter()
-            .map(|(row, figure)| {
+            .map(|(row, column, figure)| {
                 Ok(Change {
                     sheet: FIGURES.to_owned(),
-                    cell: CellRef::new(*row, column)?,
+                    cell: CellRef::new(*row, *column)?,
                     value: match figure {
                         NewFigure::Number(number) => CellValue::Number(*number),
                         NewFigure::Formula { text, replaces } => CellValue::Formula {
@@ -176,6 +234,134 @@ pub(crate) mod test_support {
         }
     }
 
+    /// A workbook with an autoshipment row in row 7 and two report rows of
+    /// the supplier Bolt, "Dry" and "Wet". The detail columns K to N are
+    /// Poland, Q2 and Q3, uncharged and charged. Both rows have figures for
+    /// Q2; Wet has 9 in Q3. The split has charged VAT only.
+    pub(crate) fn report_book() -> Result<Vec<u8>> {
+        let mut writer = Writer::new();
+        let sheet = writer.add_worksheet().set_name("Manual Entries")?;
+        let rows: [&[&str]; 6] = [
+            &[
+                "", "", "", "", "", "", "", "", "", "", "PL", "PL", "PL", "PL",
+            ],
+            &[
+                "", "", "", "", "", "", "", "", "", "", "Q2", "Q2", "Q3", "Q3",
+            ],
+            &[
+                "S_ID",
+                "Supplier",
+                "Description",
+                "Q1",
+                "Q2",
+                "Q3",
+                "Q4",
+                "currency",
+                "SAP Number",
+                "SAP or Supplier",
+                "0%/8%",
+                "0.08",
+                "0%/8%",
+                "0.08",
+            ],
+            &[
+                "1",
+                "Acme",
+                "Autoship - Sales Price",
+                "",
+                "100",
+                "",
+                "",
+                "EUR",
+                "76",
+                "SAP",
+            ],
+            &[
+                "4", "Bolt", "Dry", "", "", "", "", "EUR", "77", "Supplier", "", "60",
+            ],
+            &[
+                "4", "Bolt", "Wet", "", "", "", "", "EUR", "77", "Supplier", "", "6", "", "9",
+            ],
+        ];
+        fill(sheet, 3, &rows)?;
+        rates(&mut writer)?;
+        let split = writer.add_worksheet().set_name("FC Split quarterly")?;
+        fill(
+            split,
+            0,
+            &[
+                &["1", "PL - deductable 8%", "Tax %", "", "1"],
+                &["1", "PL - deductable 8%", "0.08", "Vendor", "3.2026"],
+                &["", "", "", "77", "1"],
+            ],
+        )?;
+        Ok(writer.save_to_buffer()?)
+    }
+
+    /// Bolt's turnover report from April on: DRY 20 a month, then 10, and
+    /// WET 2 a month, then 1; `extra` is one more product group with 5 in
+    /// September.
+    pub(crate) fn report_file(extra: &str) -> Result<Vec<u8>> {
+        let months = ["", "April", "May", "June", "July", "August", "September"];
+        let mut writer = Writer::new();
+        fill(
+            writer.add_worksheet(),
+            0,
+            &[
+                &[
+                    "Turnover Report 2026 for Supplier:",
+                    "",
+                    "Bolt Foods",
+                    "Currency:",
+                    "EUR",
+                ],
+                &["Product Groups*", "Fulfilment centre(s) Poland"],
+                &months,
+                &["Tax Rate", "0", "0", "0", "0", "0", "0"],
+                &["DRY", "20", "20", "20", "10", "10", "10"],
+                &["WET", "2", "2", "2", "1", "1", "1"],
+                &[
+                    extra,
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    if extra.is_empty() { "" } else { "5" },
+                ],
+                &["Total"],
+            ],
+        )?;
+        Ok(writer.save_to_buffer()?)
+    }
+
+    /// Adds the sheet with USD rates for July and August 2026.
+    fn rates(writer: &mut Writer) -> Result<()> {
+        let info = writer.add_worksheet().set_name("Info")?;
+        info.write_string(2, 0, "Average of USD")?;
+        for (column, (day, rate)) in (1..).zip([(46_204, 1.1), (46_235, 1.2), (46_266, 0.0)]) {
+            info.write_number(1, column, day)?;
+            if rate > 0.0 {
+                info.write_number(2, column, rate)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes texts and numbers from a row on, counted from 0.
+    fn fill(sheet: &mut rust_xlsxwriter::Worksheet, first: u32, rows: &[&[&str]]) -> Result<()> {
+        for (row, cells) in (first..).zip(rows) {
+            for (column, text) in (0..).zip(*cells) {
+                if let Ok(number) = text.parse::<f64>() {
+                    sheet.write_number(row, column, number)?;
+                } else if !text.is_empty() {
+                    sheet.write_string(row, column, *text)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The columns of the sheet with the figures.
     const HEAD: [&str; 9] = [
         "S_ID",
@@ -209,14 +395,7 @@ pub(crate) mod test_support {
                 }
             }
         }
-        let info = writer.add_worksheet().set_name("Info")?;
-        info.write_string(2, 0, "Average of USD")?;
-        for (column, (day, rate)) in (1..).zip([(46_204, 1.1), (46_235, 1.2), (46_266, 0.0)]) {
-            info.write_number(1, column, day)?;
-            if rate > 0.0 {
-                info.write_number(2, column, rate)?;
-            }
-        }
+        rates(&mut writer)?;
         Ok(writer.save_to_buffer()?)
     }
 }
@@ -277,19 +456,18 @@ mod tests {
             ],
         ])?)?;
         let new = "7*AVERAGE(Info!$B$3:$D$3)";
-        let filled = book.filled(
-            q3()?,
-            &[
-                (7, NewFigure::Number("12.5".parse()?)),
-                (
-                    8,
-                    NewFigure::Formula {
-                        text: new.to_owned(),
-                        replaces: Some(old.to_owned()),
-                    },
-                ),
-            ],
-        )?;
+        let column = book.quarter_column(q3()?);
+        let filled = book.filled(&[
+            (7, column, NewFigure::Number("12.5".parse()?)),
+            (
+                8,
+                column,
+                NewFigure::Formula {
+                    text: new.to_owned(),
+                    replaces: Some(old.to_owned()),
+                },
+            ),
+        ])?;
         let amounts: Vec<_> = Book::open(filled)?
             .rows()
             .iter()

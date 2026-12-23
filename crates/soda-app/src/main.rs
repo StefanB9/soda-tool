@@ -6,6 +6,7 @@ mod book;
 mod files;
 mod log;
 mod open;
+mod reports;
 mod review;
 mod session;
 mod text;

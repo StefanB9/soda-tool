@@ -11,7 +11,7 @@ use soda_core::{
     QueryResult, Rates, RowKey, Rule, Suggestion, counted_twice, propose, suggest,
 };
 
-pub(crate) use self::line::{Line, State, Tab};
+pub(crate) use self::line::{Line, State, Tab, change, is_large};
 
 /// A review of one quarter.
 #[derive(Debug, Clone)]

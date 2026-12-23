@@ -1,46 +1,51 @@
-//! The review of every row, and saving the filled copy.
+//! The review: a page for the autoshipment rows, one for the suppliers'
+//! reports, and saving the filled copy.
 
-mod detail;
-mod table;
+mod autoship;
+mod reports;
 
 use std::{path::PathBuf, sync::Arc};
 
 use anyhow::{Context as _, Result};
 use gpui_kit::{
     App, AppContext, Context, Div, Entity, EventEmitter, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
+    ParentElement, Render, SharedString, Styled, Subscription, Window,
     base::TestSupportExt,
     component::{
         ActiveTheme, Disableable, Selectable, Sizable,
         alert::Alert,
         button::{Button, ButtonVariants},
-        h_flex,
-        input::{Input, InputEvent, InputState},
-        table::{DataTable, TableEvent, TableState},
-        v_flex,
+        h_flex, v_flex,
     },
     div,
     prelude::FluentBuilder,
-    px,
 };
-use soda_core::{Decision, Quarter, RowKey};
+use soda_core::{NewFigure, Quarter};
 use tracing::{error, info};
 
-use self::{
-    detail::{Decided, Detail, Shown},
-    table::Rows,
-};
+pub(crate) use self::{autoship::AutoshipPage, reports::ReportsPage};
 use crate::{
     app::SharedStore,
     book::Book,
     files::{self, Loaded},
-    session::{Session, Tab},
+    session::Tab,
     text,
 };
 
 /// The user wants to choose other files.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Closed;
+
+/// A page could not save what the user decided.
+#[derive(Debug, Clone)]
+pub(crate) struct NotSaved(Arc<anyhow::Error>);
+
+/// The page being shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Autoship,
+    Reports,
+}
 
 /// How the last action went.
 enum Message {
@@ -52,17 +57,16 @@ enum Message {
 pub(crate) struct Review {
     path: PathBuf,
     book: Arc<Book>,
-    store: SharedStore,
     /// The quarter of the day the app was started.
     today: Quarter,
-    /// Holds the review's state as its data source.
-    table: Entity<TableState<Rows>>,
-    detail: Entity<Detail>,
-    search: Entity<InputState>,
-    selected: Option<usize>,
+    quarters: Vec<Quarter>,
+    quarter: Quarter,
+    page: Page,
+    autoship: Option<Entity<AutoshipPage>>,
+    reports: Option<Entity<ReportsPage>>,
     saving: bool,
     message: Option<Message>,
-    _subscriptions: [Subscription; 4],
+    _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<Closed> for Review {}
@@ -71,136 +75,93 @@ impl Review {
     /// A review of the files that were read.
     pub(crate) fn new(
         loaded: Loaded,
-        store: SharedStore,
+        store: &SharedStore,
         today: Quarter,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let detail = cx.new(|cx| Detail::new(loaded.session.query(), window, cx));
-        let rows = Rows::new(loaded.session);
-        let table = cx.new(|cx| {
-            TableState::new(rows, window, cx)
-                .col_movable(false)
-                .col_selectable(false)
-                .sortable(false)
-        });
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
-        let subscriptions = [
-            // A tick changes the figures in the panel and the totals below.
-            cx.observe_in(&table, window, |this, _, window, cx| {
-                this.show_selected(window, cx);
-            }),
-            cx.subscribe_in(&table, window, |this, table, event, window, cx| {
-                if let TableEvent::SelectRow(place) = event
-                    && let Some(index) = table.read(cx).delegate().at(*place)
-                {
-                    this.select(index, window, cx);
-                }
-            }),
-            cx.subscribe_in(&detail, window, |this, _, event: &Decided, _, cx| {
-                this.decide(event.0, event.1.clone(), cx);
-            }),
-            cx.subscribe(&search, |this, search, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    let text = search.read(cx).value().to_string();
-                    this.change(cx, |rows| rows.set_search(text));
-                }
-            }),
-        ];
+        let autoship = loaded
+            .session
+            .map(|session| cx.new(|cx| AutoshipPage::new(session, store.clone(), window, cx)));
+        let reports = loaded
+            .reports
+            .map(|review| cx.new(|cx| ReportsPage::new(review, store.clone(), window, cx)));
+        let mut subscriptions = Vec::new();
+        // A tick on a page changes the number of cells in the footer.
+        if let Some(page) = &autoship {
+            subscriptions.push(cx.observe(page, |_, _, cx| cx.notify()));
+            subscriptions.push(cx.subscribe(page, |this, _, event: &NotSaved, cx| {
+                this.fail(&event.0, cx);
+            }));
+        }
+        if let Some(page) = &reports {
+            subscriptions.push(cx.observe(page, |_, _, cx| cx.notify()));
+            subscriptions.push(cx.subscribe(page, |this, _, event: &NotSaved, cx| {
+                this.fail(&event.0, cx);
+            }));
+        }
         Self {
             path: loaded.path,
             book: Arc::new(loaded.book),
-            store,
             today,
-            table,
-            detail,
-            search,
-            selected: None,
+            quarter: loaded.quarters.last().copied().unwrap_or(today),
+            quarters: loaded.quarters,
+            page: if autoship.is_some() {
+                Page::Autoship
+            } else {
+                Page::Reports
+            },
+            autoship,
+            reports,
             saving: false,
             message: None,
             _subscriptions: subscriptions,
         }
     }
 
-    /// The state of every row.
-    pub(crate) fn session<'a>(&self, cx: &'a App) -> &'a Session {
-        &self.table.read(cx).delegate().session
-    }
-
-    /// The list being shown.
+    /// The page with the autoshipment rows, if there is a query result.
     #[cfg(test)]
-    pub(crate) fn tab(&self, cx: &App) -> Tab {
-        self.table.read(cx).delegate().tab()
+    pub(crate) fn autoship(&self) -> Option<&Entity<AutoshipPage>> {
+        self.autoship.as_ref()
     }
 
-    /// Shows a row in the panel.
-    pub(crate) fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.selected = Some(index);
-        self.show_selected(window, cx);
+    /// The page with the reports, if there are any.
+    #[cfg(test)]
+    pub(crate) fn reports(&self) -> Option<&Entity<ReportsPage>> {
+        self.reports.as_ref()
     }
 
-    fn show_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let shown = self
-            .selected
-            .and_then(|index| Shown::new(self.session(cx), index));
-        self.detail
-            .update(cx, |detail, cx| detail.show(shown, window, cx));
-        cx.notify();
+    /// The figures to write from both pages, by row and column.
+    fn figures(&self, cx: &App) -> Vec<(u32, u32, NewFigure)> {
+        let column = self.book.quarter_column(self.quarter);
+        let autoship = self
+            .autoship
+            .iter()
+            .flat_map(|page| page.read(cx).session(cx).figures())
+            .map(|(row, figure)| (row, column, figure));
+        let reports = self
+            .reports
+            .iter()
+            .flat_map(|page| page.read(cx).review(cx).figures());
+        autoship.chain(reports).collect()
     }
 
-    /// Changes the rows and shows the table afresh.
-    fn change<T>(&self, cx: &mut Context<Self>, change: impl FnOnce(&mut Rows) -> T) -> T {
-        self.table.update(cx, |table, cx| {
-            let result = change(table.delegate_mut());
-            table.refresh(cx);
-            cx.notify();
-            result
-        })
-    }
-
-    fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        self.change(cx, |rows| rows.set_tab(tab));
-        self.table.update(cx, TableState::clear_selection);
-    }
-
-    fn decide(&mut self, index: usize, decision: Decision, cx: &mut Context<Self>) {
-        let saved = decision.clone();
-        let key = self.change(cx, |rows| {
-            let key = rows.session.decide(index, decision);
-            rows.refresh();
-            key
-        });
-        self.save_decisions(
-            &key.map(|key| (key, saved)).into_iter().collect::<Vec<_>>(),
-            cx,
-        );
-    }
-
-    fn confirm_all(&mut self, cx: &mut Context<Self>) {
-        let confirmed = self.change(cx, |rows| {
-            let confirmed = rows.session.confirm_supported();
-            rows.refresh();
-            confirmed
-        });
-        self.save_decisions(&confirmed, cx);
-    }
-
-    fn save_decisions(&mut self, decisions: &[(RowKey, Decision)], cx: &mut Context<Self>) {
-        let result = self
-            .store
-            .borrow_mut()
-            .save_decisions(decisions.iter().map(|(key, decision)| (key, decision)));
-        if let Err(error) = result {
-            self.fail(&error, cx);
-        }
+    fn missing_rates(&self, cx: &App) -> Vec<u8> {
+        self.autoship
+            .as_ref()
+            .map_or_else(Vec::new, |page| page.read(cx).session(cx).missing_rates())
     }
 
     fn set_quarter(&mut self, quarter: Quarter, cx: &mut Context<Self>) {
         self.message = None;
-        self.change(cx, |rows| {
-            rows.session.set_quarter(quarter);
-            rows.refresh();
-        });
+        self.quarter = quarter;
+        if let Some(page) = &self.autoship {
+            page.update(cx, |page, cx| page.set_quarter(quarter, cx));
+        }
+        if let Some(page) = &self.reports {
+            page.update(cx, |page, cx| page.set_quarter(quarter, cx));
+        }
+        cx.notify();
     }
 
     fn fail(&mut self, error: &anyhow::Error, cx: &mut Context<Self>) {
@@ -210,9 +171,8 @@ impl Review {
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
-        let session = self.session(cx);
-        let (quarter, figures) = (session.quarter(), session.figures());
-        let missing = session.missing_rates();
+        let quarter = self.quarter;
+        let (figures, missing) = (self.figures(cx), self.missing_rates(cx));
         let folder = self.path.parent().unwrap_or(&self.path);
         let answer = cx.prompt_for_new_path(folder, Some(&files::copy_name(&self.path, quarter)));
         let (book, source) = (Arc::clone(&self.book), self.path.clone());
@@ -239,7 +199,7 @@ impl Review {
                         text.push('.');
                     }
                     cx.background_spawn(async move {
-                        files::save(&book, &source, &target, quarter, &figures)?;
+                        files::save(&book, &source, &target, &figures)?;
                         info!(cells = figures.len(), "saved a filled copy");
                         Ok(Some(Message::Saved {
                             path: target,
@@ -263,86 +223,51 @@ impl Review {
     }
 
     fn header(&self, cx: &mut Context<Self>) -> Div {
-        let session = self.session(cx);
-        let shown = session.quarter();
-        let supported = session.supported();
-        // The workbook covers one year: the latest one in the query.
-        let year = session.query().quarters().last().map(|last| last.year());
-        let quarters: Vec<_> = session
-            .query()
-            .quarters()
-            .into_iter()
-            .filter(|quarter| Some(quarter.year()) == year)
-            .map(|quarter| {
+        let quarters: Vec<_> = self
+            .quarters
+            .iter()
+            .map(|&quarter| {
                 Button::new(("review-quarter", usize::from(quarter.number())))
                     .small()
                     .label(text::quarter(quarter))
-                    .selected(quarter == shown)
+                    .selected(quarter == self.quarter)
                     .on_click(cx.listener(move |this, _, _, cx| this.set_quarter(quarter, cx)))
             })
             .collect();
-        let name = self.path.file_name().unwrap_or_default().to_string_lossy();
+        let pages = [
+            ("Autoshipment", Page::Autoship, self.autoship.is_some()),
+            ("Supplier reports", Page::Reports, self.reports.is_some()),
+        ]
+        .into_iter()
+        .enumerate()
+        .filter(|(_, (.., has_files))| *has_files)
+        .map(|(index, (name, page, _))| {
+            Button::new(("review-page", index))
+                .label(name)
+                .selected(page == self.page)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.page = page;
+                    cx.notify();
+                }))
+        })
+        .collect::<Vec<_>>();
         h_flex()
-            .gap_3()
+            .gap_4()
             .child(
                 Button::new("review-back")
                     .ghost()
                     .label("← Files")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Closed))),
             )
-            .child(div().text_lg().child("Autoshipment"))
+            .child(h_flex().gap_1().children(pages))
             .child(h_flex().gap_1().children(quarters))
             .child(
                 div()
                     .flex_1()
                     .truncate()
                     .text_color(cx.theme().muted_foreground)
-                    .child(name.into_owned()),
+                    .child(files::file_name(&self.path)),
             )
-            .when(supported > 0, |header| {
-                header.child(
-                    Button::new("review-confirm-all")
-                        .primary()
-                        .label(format!(
-                            "Confirm {} that fit your figures",
-                            text::count(supported, "rule")
-                        ))
-                        .on_click(cx.listener(|this, _, _, cx| this.confirm_all(cx))),
-                )
-            })
-    }
-
-    fn lists(&self, cx: &mut Context<Self>) -> Div {
-        let rows = self.table.read(cx).delegate();
-        let shown = rows.tab();
-        let tabs: Vec<_> = Tab::ALL
-            .into_iter()
-            .enumerate()
-            .map(|(index, tab)| {
-                let count = rows
-                    .session
-                    .lines()
-                    .iter()
-                    .filter(|line| line.is_in(tab))
-                    .count();
-                let name = match tab {
-                    Tab::ToDo => "To do",
-                    Tab::Ready => "Ready",
-                    Tab::Differs => "Differs",
-                    Tab::Same => "Same",
-                    Tab::All => "All",
-                };
-                Button::new(("review-tab", index))
-                    .ghost()
-                    .label(format!("{name}  {count}"))
-                    .selected(tab == shown)
-                    .on_click(cx.listener(move |this, _, _, cx| this.show_tab(tab, cx)))
-            })
-            .collect();
-        h_flex()
-            .justify_between()
-            .child(h_flex().gap_1().children(tabs))
-            .child(Input::new(&self.search).w(px(260.)).cleanable(true))
     }
 
     fn message(&self) -> Option<impl IntoElement> {
@@ -353,7 +278,7 @@ impl Review {
                 .child(Alert::error("review-error-text", error.clone())),
             Message::Saved { path, text } => {
                 let shown = path.clone();
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let name = files::file_name(path);
                 div().id("review-saved").test_support().child(
                     h_flex()
                         .gap_3()
@@ -374,10 +299,15 @@ impl Review {
     }
 
     fn footer(&self, cx: &mut Context<Self>) -> Div {
-        let session = self.session(cx);
-        let filled = session.figures().len();
-        let missing = session.missing_rates();
-        let unfinished = session.quarter() >= self.today;
+        let filled = self.figures(cx).len();
+        let missing = self.missing_rates(cx);
+        let unfinished = self.quarter >= self.today;
+        let split = self
+            .reports
+            .as_ref()
+            .map(|page| page.read(cx).review(cx))
+            .filter(|review| review.split_mismatch())
+            .map(|review| review.sheets().split.quarter());
         let warning = cx.theme().warning;
         h_flex()
             .gap_4()
@@ -398,6 +328,17 @@ impl Review {
                         .child(format!("⚠ Rates missing: {}", text::months(&missing))),
                 )
             })
+            .when_some(split, |footer, quarter| {
+                let set_to =
+                    quarter.map_or_else(|| "several quarters or none".to_owned(), text::quarter);
+                footer.child(
+                    div()
+                        .id("review-split")
+                        .test_support()
+                        .text_color(warning)
+                        .child(format!("⚠ FC Split quarterly is set to {set_to}")),
+                )
+            })
             .child(div().flex_1())
             .child(
                 Button::new("review-save")
@@ -410,41 +351,30 @@ impl Review {
     }
 }
 
+/// A list's name.
+fn tab_name(tab: Tab) -> &'static str {
+    match tab {
+        Tab::ToDo => "To do",
+        Tab::Ready => "Ready",
+        Tab::Differs => "Differs",
+        Tab::Same => "Same",
+        Tab::All => "All",
+    }
+}
+
 impl Render for Review {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let page = match self.page {
+            Page::Autoship => self.autoship.clone().map(IntoElement::into_any_element),
+            Page::Reports => self.reports.clone().map(IntoElement::into_any_element),
+        };
         v_flex()
             .size_full()
             .p_4()
             .gap_3()
             .child(self.header(cx))
             .children(self.message())
-            .child(self.lists(cx))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .gap_3()
-                    .items_start()
-                    .child(
-                        div()
-                            .h_full()
-                            .flex_1()
-                            .min_w_0()
-                            .child(DataTable::new(&self.table).accessibility_label("Rows")),
-                    )
-                    .child(
-                        div()
-                            .id("review-detail")
-                            .h_full()
-                            .w(px(330.))
-                            .flex_none()
-                            .overflow_y_scroll()
-                            .border_1()
-                            .border_color(cx.theme().border)
-                            .rounded(cx.theme().radius)
-                            .child(self.detail.clone()),
-                    ),
-            )
+            .child(div().flex_1().min_h_0().children(page))
             .child(self.footer(cx))
     }
 }

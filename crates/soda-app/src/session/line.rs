@@ -70,6 +70,17 @@ pub(crate) struct Line {
 /// From this change on, in percent, a figure is worth a second look.
 const LARGE_CHANGE: i64 = 25;
 
+/// A change in percent, unless there was nothing before.
+pub(crate) fn change(previous: Decimal, amount: Decimal) -> Option<Decimal> {
+    let change = (amount - previous) * Decimal::ONE_HUNDRED;
+    Some(change.checked_div(previous)?.round_dp(1))
+}
+
+/// True if a change in percent is worth a second look.
+pub(crate) fn is_large(change: Option<Decimal>) -> bool {
+    change.is_some_and(|change| change.abs() > Decimal::from(LARGE_CHANGE))
+}
+
 impl Line {
     /// A row's line; `tick` is what the user chose, if anything.
     pub(super) fn new(
@@ -95,8 +106,7 @@ impl Line {
         };
         let change = proposal.as_ref().and_then(|proposal| {
             let previous = proposal.previous?;
-            let change = (proposal.amount? - previous) * Decimal::ONE_HUNDRED;
-            Some(change.checked_div(previous)?.round_dp(1))
+            change(previous, proposal.amount?)
         });
         let mut line = Self {
             state,
@@ -120,8 +130,7 @@ impl Line {
 
     /// True if the figure changed a lot since the quarter before.
     pub(crate) fn is_large_change(&self) -> bool {
-        self.change
-            .is_some_and(|change| change.abs() > Decimal::from(LARGE_CHANGE))
+        is_large(self.change)
     }
 
     /// True if the row belongs in the list.

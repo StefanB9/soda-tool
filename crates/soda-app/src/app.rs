@@ -55,7 +55,7 @@ impl Soda {
                 return;
             };
             let (store, today) = (Rc::clone(&this.store), this.today);
-            let review = cx.new(|cx| Review::new(loaded, store, today, window, cx));
+            let review = cx.new(|cx| Review::new(loaded, &store, today, window, cx));
             let closed = cx.subscribe(&review, |this, _, _: &Closed, cx| {
                 this.screen = Screen::Open;
                 cx.notify();

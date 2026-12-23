@@ -10,8 +10,10 @@ use super::*;
 use crate::{
     book::{
         Book,
-        test_support::{TempDir, workbook},
+        test_support::{TempDir, report_book, report_file, workbook},
     },
+    reports::EntryState,
+    review::{AutoshipPage, ReportsPage},
     session::{State, Tab},
 };
 
@@ -113,8 +115,57 @@ impl<'a> Harness<'a> {
         })
     }
 
-    fn states(&mut self) -> Result<Vec<State>> {
+    fn autoship(&mut self) -> Result<Entity<AutoshipPage>> {
         let review = self.review()?;
+        let page = self.cx.update(|cx| review.read(cx).autoship().cloned());
+        page.context("no autoshipment page")
+    }
+
+    fn reports(&mut self) -> Result<Entity<ReportsPage>> {
+        let review = self.review()?;
+        let page = self.cx.update(|cx| review.read(cx).reports().cloned());
+        page.context("no report page")
+    }
+
+    fn entries(&mut self) -> Result<Vec<EntryState>> {
+        let page = self.reports()?;
+        Ok(self.cx.update(|cx| {
+            let entries = page.read(cx).review(cx).entries();
+            entries.iter().map(|entry| entry.state).collect()
+        }))
+    }
+
+    /// Opens Bolt's report, without a query result.
+    fn open_report(&mut self, extra: &str) -> Result<PathBuf> {
+        let book = self.dir.file("book.xlsx", &report_book()?)?;
+        let report = self.dir.file("bolt.xlsx", &report_file(extra)?)?;
+        self.choose("open-workbook", book.clone())?;
+        self.choose("open-reports", report)?;
+        self.click("open-review")?;
+        Ok(book)
+    }
+
+    fn select_entry(&mut self, index: usize) -> Result<()> {
+        let page = self.reports()?;
+        self.cx.update_window(self.window, |_, window, cx| {
+            page.update(cx, |page, cx| page.select(index, window, cx));
+        })?;
+        self.cx.run_until_parked();
+        Ok(())
+    }
+
+    fn save(&mut self, name: &str) -> Result<Book> {
+        let target = self.dir.path().join(name);
+        self.click("review-save")?;
+        let chosen = target.clone();
+        self.cx.simulate_new_path_selection(|_| Some(chosen));
+        self.cx.run_until_parked();
+        assert!(self.shows("review-saved")?);
+        Book::open(std::fs::read(&target)?)
+    }
+
+    fn states(&mut self) -> Result<Vec<State>> {
+        let review = self.autoship()?;
         Ok(self.cx.update(|cx| {
             let lines = review.read(cx).session(cx).lines();
             lines.iter().map(|line| line.state).collect()
@@ -122,7 +173,7 @@ impl<'a> Harness<'a> {
     }
 
     fn select(&mut self, index: usize) -> Result<()> {
-        let review = self.review()?;
+        let review = self.autoship()?;
         self.cx.update_window(self.window, |_, window, cx| {
             review.update(cx, |review, cx| review.select(index, window, cx));
         })?;
@@ -176,16 +227,10 @@ fn review_confirms_ticks_and_saves_a_copy(cx: &mut TestAppContext) -> Result<()>
     );
     assert!(!app.shows("review-confirm-all")?, "nothing left to confirm");
     app.click(("review-tab", 2_usize))?;
-    let review = app.review()?;
-    assert_eq!(app.cx.update(|cx| review.read(cx).tab(cx)), Tab::Differs);
+    let page = app.autoship()?;
+    assert_eq!(app.cx.update(|cx| page.read(cx).tab(cx)), Tab::Differs);
     app.click(("review-tick", 1_usize))?;
-    let target = app.dir.path().join("filled.xlsx");
-    app.click("review-save")?;
-    let chosen = target.clone();
-    app.cx.simulate_new_path_selection(|_| Some(chosen));
-    app.cx.run_until_parked();
-    assert!(app.shows("review-saved")?);
-    let filled = Book::open(std::fs::read(&target)?)?;
+    let filled = app.save("filled.xlsx")?;
     let quarter = Quarter::new(2026, 3).context("Q3")?;
     let amounts: Vec<_> = filled
         .rows()
@@ -241,6 +286,85 @@ fn review_changes_the_quarter(cx: &mut TestAppContext) -> Result<()> {
     Ok(())
 }
 
+/// The figures of Bolt's rows in the third quarter's columns.
+fn third_quarter(book: &Book) -> Result<Vec<Option<String>>> {
+    let sheets = book.supplier_sheets()?;
+    let figures = sheets.rows.iter().flat_map(|row| {
+        [13, 14].map(|column| {
+            let amount = row.figures.get(&column).and_then(soda_core::Figure::amount);
+            amount.map(|amount| amount.normalize().to_string())
+        })
+    });
+    Ok(figures.collect())
+}
+
+fn reports_are_confirmed_filled_and_remembered(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("reports", cx)?;
+    app.open_report("")?;
+    assert!(!app.shows(("review-page", 0_usize))?, "no query result");
+    let differs = EntryState::Differs;
+    assert_eq!(
+        app.entries()?,
+        [EntryState::Unconfirmed, EntryState::Waiting, differs]
+    );
+    app.click("reports-confirm-all")?;
+    assert_eq!(app.entries()?, [EntryState::Ready, differs]);
+    app.click(("reports-tab", 2_usize))?;
+    app.click(("reports-tick", 1_usize))?;
+    let filled = app.save("filled.xlsx")?;
+    let text = |text: &str| Some(text.to_owned());
+    assert_eq!(third_quarter(&filled)?, [None, text("30"), None, text("3")]);
+    app.click("review-back")?;
+    app.click("open-reports-remove")?;
+    app.open_report("")?;
+    assert_eq!(app.entries()?, [EntryState::Ready, differs]);
+    Ok(())
+}
+
+fn reports_let_the_user_choose_the_vat_column(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("vat", cx)?;
+    app.open_report("")?;
+    app.select_entry(0)?;
+    app.click(("panel-confirm", 0_usize))?;
+    app.select_entry(0)?;
+    app.click(("panel-vat", 0_usize))?;
+    let filled = app.save("filled.xlsx")?;
+    let text = |text: &str| Some(text.to_owned());
+    assert_eq!(third_quarter(&filled)?, [text("30"), None, None, text("9")]);
+    app.click("panel-vat-rule")?;
+    let filled = app.save("again.xlsx")?;
+    assert_eq!(third_quarter(&filled)?, [None, text("30"), None, text("9")]);
+    Ok(())
+}
+
+fn reports_and_autoshipments_share_a_review(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("both", cx)?;
+    let result = app.dir.file("result.csv", QUERY.as_bytes())?;
+    app.choose("open-result", result)?;
+    app.open_report("NEW")?;
+    app.click("review-confirm-all")?;
+    app.click(("review-page", 1_usize))?;
+    assert!(!app.shows("reports-confirm-all")?, "NEW has no row yet");
+    app.select_entry(0)?;
+    app.click(("panel-confirm", 0_usize))?;
+    assert!(app.entries()?.contains(&EntryState::Open));
+    assert!(!app.shows("review-split")?);
+    app.click(("review-quarter", 2_usize))?;
+    assert!(app.shows("review-split")?, "the split is for Q3");
+    assert_eq!(app.states()?, [State::Same]);
+    app.click(("review-quarter", 3_usize))?;
+    let filled = app.save("filled.xlsx")?;
+    let quarter = Quarter::new(2026, 3).context("Q3")?;
+    let row = filled.rows().first().context("no row")?;
+    assert_eq!(row.figure(quarter).amount(), Some(150.into()));
+    assert_eq!(
+        third_quarter(&filled)?,
+        [None, None, None, Some("9".to_owned())],
+        "Bolt still has an open point"
+    );
+    Ok(())
+}
+
 /// `gpui_kit::test` ignores a returned error, so every test asserts it.
 fn check(result: &Result<()>) {
     assert!(result.is_ok(), "{result:?}");
@@ -269,4 +393,19 @@ fn test_review_remembers_decisions(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn test_review_changes_the_quarter(cx: &mut TestAppContext) {
     check(&review_changes_the_quarter(cx));
+}
+
+#[gpui_kit::test]
+fn test_reports_are_confirmed_filled_and_remembered(cx: &mut TestAppContext) {
+    check(&reports_are_confirmed_filled_and_remembered(cx));
+}
+
+#[gpui_kit::test]
+fn test_reports_let_the_user_choose_the_vat_column(cx: &mut TestAppContext) {
+    check(&reports_let_the_user_choose_the_vat_column(cx));
+}
+
+#[gpui_kit::test]
+fn test_reports_and_autoshipments_share_a_review(cx: &mut TestAppContext) {
+    check(&reports_and_autoshipments_share_a_review(cx));
 }

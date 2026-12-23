@@ -33,6 +33,17 @@ pub(crate) fn percent(change: Decimal) -> String {
     format!("{sign}{change:.1} %")
 }
 
+/// The header of a VAT column as Excel shows it: "8%" for 0.08.
+pub(crate) fn vat_header(header: &str) -> String {
+    header.parse::<Decimal>().map_or_else(
+        |_| header.to_owned(),
+        |share| {
+            let percent = (share.round_dp(4) * Decimal::ONE_HUNDRED).normalize();
+            format!("{percent}%")
+        },
+    )
+}
+
 /// A quarter, such as "Q3 2026".
 pub(crate) fn quarter(quarter: Quarter) -> String {
     format!("Q{} {}", quarter.number(), quarter.year())
@@ -91,6 +102,20 @@ mod tests {
         assert_eq!(percent("-12".parse()?), "-12.0 %");
         assert_eq!(percent(Decimal::ZERO), "0.0 %");
         Ok(())
+    }
+
+    #[test]
+    fn test_vat_header_shows_shares_in_percent() {
+        for (header, text) in [
+            ("0.08", "8%"),
+            ("0.055", "5.5%"),
+            ("0.2", "20%"),
+            ("0", "0%"),
+            ("0%/8%", "0%/8%"),
+            ("0% Imp", "0% Imp"),
+        ] {
+            assert_eq!(vat_header(header), text);
+        }
     }
 
     #[test]
