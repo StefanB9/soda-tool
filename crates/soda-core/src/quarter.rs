@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::calendar::date;
+
 /// A calendar quarter. Earlier quarters are smaller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Quarter {
@@ -22,6 +24,12 @@ impl Quarter {
             .contains(&month)
             .then(|| Self::new(year, month.div_ceil(3)))
             .flatten()
+    }
+
+    /// The quarter of a day, counted from 1970-01-01.
+    pub fn of_day(day: u32) -> Option<Self> {
+        let (year, month, _) = date(day)?;
+        Self::of_month(year, month)
     }
 
     /// The year.
@@ -74,6 +82,22 @@ mod tests {
         assert_eq!(Quarter::of_month(2026, 0), None);
         assert_eq!(Quarter::of_month(2026, 13), None);
         Ok(())
+    }
+
+    #[test]
+    fn test_quarter_of_day_counts_from_1970() {
+        for (day, quarter) in [
+            (0, (1970, 1)),
+            (89, (1970, 1)),
+            (90, (1970, 2)),
+            (20_544, (2026, 2)),
+            (20_543, (2026, 1)),
+            (20_818, (2026, 4)),
+            (20_819, (2027, 1)),
+        ] {
+            let found = Quarter::of_day(day).map(|q| (q.year(), q.number()));
+            assert_eq!(found, Some(quarter), "{day}");
+        }
     }
 
     #[test]

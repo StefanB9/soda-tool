@@ -6881,6 +6881,11 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "gpui-kit",
+ "rust_decimal",
+ "rust_xlsxwriter",
+ "soda-core",
+ "soda-excel",
+ "soda-store",
  "tracing",
  "tracing-subscriber",
 ]

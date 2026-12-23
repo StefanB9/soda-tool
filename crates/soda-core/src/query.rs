@@ -1,6 +1,6 @@
 //! The result of the autoshipment query, exported as CSV.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use csv::StringRecord;
 use rust_decimal::{Decimal, RoundingStrategy};
@@ -89,9 +89,38 @@ impl QueryResult {
         pairs
     }
 
-    /// True if the query has any line for the quarter.
-    pub fn covers(&self, quarter: Quarter) -> bool {
-        self.totals.keys().any(|(_, _, q)| *q == quarter)
+    /// The quarters the query has lines for, in order.
+    pub fn quarters(&self) -> Vec<Quarter> {
+        let quarters: BTreeSet<Quarter> = self.totals.keys().map(|(_, _, q)| *q).collect();
+        quarters.into_iter().collect()
+    }
+
+    /// Every rule key the query allows: manufacturers, then suppliers, then
+    /// pairs of both.
+    pub fn keys(&self) -> Vec<MatchKey> {
+        let pairs = self.pairs();
+        let manufacturers: BTreeSet<&str> = pairs.iter().map(|(name, _)| *name).collect();
+        let suppliers: BTreeSet<&str> = pairs.iter().map(|(_, name)| *name).collect();
+        let mut keys = Vec::with_capacity(manufacturers.len() + suppliers.len() + pairs.len());
+        keys.extend(
+            manufacturers
+                .into_iter()
+                .map(|name| MatchKey::Manufacturer(name.to_owned())),
+        );
+        keys.extend(
+            suppliers
+                .into_iter()
+                .map(|name| MatchKey::Supplier(name.to_owned())),
+        );
+        keys.extend(
+            pairs
+                .into_iter()
+                .map(|(manufacturer, supplier)| MatchKey::Both {
+                    manufacturer: manufacturer.to_owned(),
+                    supplier: supplier.to_owned(),
+                }),
+        );
+        keys
     }
 }
 
@@ -274,8 +303,7 @@ mod tests {
                 ("OTHER", "AGENT, LTD")
             ]
         );
-        assert!(query.covers(q(2)?));
-        assert!(!query.covers(q(4)?));
+        assert_eq!(query.quarters(), [q(2)?, q(3)?]);
         Ok(())
     }
 

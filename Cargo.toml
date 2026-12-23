@@ -33,6 +33,7 @@ missing_panics_doc = "allow"
 [workspace.dependencies]
 soda-core = { path = "crates/soda-core", default-features = false }
 soda-excel = { path = "crates/soda-excel", default-features = false }
+soda-store = { path = "crates/soda-store", default-features = false }
 anyhow = { version = "1.0.104", default-features = false, features = ["std"] }
 clap = { version = "4.6.7", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 csv = { version = "1.4.0", default-features = false }

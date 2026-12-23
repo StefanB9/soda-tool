@@ -6,6 +6,7 @@ use rust_decimal::prelude::ToPrimitive;
 
 use crate::{
     address::{column_letters, sheet_name},
+    calendar::date,
     error::CoreError,
     layout::{Grid, HEADER_ROWS, Value, text},
     quarter::Quarter,
@@ -127,29 +128,12 @@ fn first_of_month(value: &Value) -> Option<(u16, u8)> {
     if !serial.is_integer() {
         return None;
     }
-    // Excel counts days from 1899-12-30. Dates before 1900-03-01 are off by
-    // one there and of no use here.
-    let serial = serial
-        .to_u32()
-        .filter(|serial| (61..=2_958_465).contains(serial))?;
-    // Days since 0000-03-01, so that a leap day ends its year.
-    let days = serial + 693_899;
-    let era = days / 146_097;
-    let day_of_era = days % 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let shifted_month = (5 * day_of_year + 2) / 153;
-    if day_of_year != (153 * shifted_month + 2) / 5 {
-        return None;
+    // Excel counts days from 1899-12-30; 1970-01-01 is day 25569. Earlier
+    // dates are of no use here.
+    match date(serial.to_u32()?.checked_sub(25_569)?)? {
+        (year, month, 1) => Some((year, month)),
+        _ => None,
     }
-    let month = if shifted_month < 10 {
-        shifted_month + 3
-    } else {
-        shifted_month - 9
-    };
-    let year = era * 400 + year_of_era + u32::from(month <= 2);
-    Some((u16::try_from(year).ok()?, u8::try_from(month).ok()?))
 }
 
 /// The currency at the end of a label such as "Average of USD".
@@ -243,7 +227,8 @@ mod tests {
     fn test_first_of_month_knows_the_calendar() {
         let month = |serial: u32| first_of_month(&Value::Number(serial.into()));
         for (serial, expected) in [
-            (61, Some((1900, 3))),
+            (25_568, None),
+            (25_569, Some((1970, 1))),
             (36_526, Some((2000, 1))),
             (36_586, Some((2000, 3))),
             (36_585, None),

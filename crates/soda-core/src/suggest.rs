@@ -1,6 +1,6 @@
 //! Suggests rules for a row from its names and the figures already there.
 
-use std::{cmp::Reverse, collections::BTreeSet};
+use std::cmp::Reverse;
 
 use rust_decimal::Decimal;
 
@@ -54,7 +54,8 @@ pub fn suggest(row: &AutoshipRow, query: &QueryResult, year: u16) -> Vec<Suggest
         .filter_map(|quarter| Some((quarter, row.figure(quarter).amount()?)))
         .filter(|(_, amount)| !amount.is_zero())
         .collect();
-    let mut found: Vec<Suggestion> = candidates(query)
+    let mut found: Vec<Suggestion> = query
+        .keys()
         .into_iter()
         .flat_map(|key| bases.iter().map(move |&basis| (key.clone(), basis)))
         .map(|(key, basis)| {
@@ -89,34 +90,6 @@ pub fn suggest(row: &AutoshipRow, query: &QueryResult, year: u16) -> Vec<Suggest
         Reverse((exact, name, close))
     });
     found
-}
-
-/// Every rule key the query allows: manufacturers, then suppliers, then the
-/// pairs that neither covers alone.
-fn candidates(query: &QueryResult) -> Vec<MatchKey> {
-    let pairs = query.pairs();
-    let manufacturers: BTreeSet<&str> = pairs.iter().map(|(name, _)| *name).collect();
-    let suppliers: BTreeSet<&str> = pairs.iter().map(|(_, name)| *name).collect();
-    let mut keys = Vec::with_capacity(manufacturers.len() + suppliers.len() + pairs.len());
-    keys.extend(
-        manufacturers
-            .into_iter()
-            .map(|name| MatchKey::Manufacturer(name.to_owned())),
-    );
-    keys.extend(
-        suppliers
-            .into_iter()
-            .map(|name| MatchKey::Supplier(name.to_owned())),
-    );
-    keys.extend(
-        pairs
-            .into_iter()
-            .map(|(manufacturer, supplier)| MatchKey::Both {
-                manufacturer: manufacturer.to_owned(),
-                supplier: supplier.to_owned(),
-            }),
-    );
-    keys
 }
 
 fn name_match(row: &AutoshipRow, name: &str) -> NameMatch {
