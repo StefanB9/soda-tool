@@ -22,6 +22,14 @@ pub enum CoreError {
     /// A sheet does not have the expected headers.
     #[error("the sheet has no {0}")]
     MissingHeader(&'static str),
+    /// A line of a supplier's report cannot be read.
+    #[error("row {row} of the report has {reason}")]
+    BadReport {
+        /// The row, counted from 1.
+        row: u32,
+        /// What is wrong with it.
+        reason: &'static str,
+    },
 }
 
 #[cfg(test)]
@@ -46,6 +54,13 @@ mod tests {
             (
                 CoreError::MissingHeader("row with Q1 to Q4"),
                 "the sheet has no row with Q1 to Q4",
+            ),
+            (
+                CoreError::BadReport {
+                    row: 4,
+                    reason: "no month",
+                },
+                "row 4 of the report has no month",
             ),
         ] {
             assert_eq!(error.to_string(), message);

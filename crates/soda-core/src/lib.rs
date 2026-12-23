@@ -11,6 +11,7 @@ mod propose;
 mod quarter;
 mod query;
 mod rates;
+mod report;
 mod row;
 mod rule;
 mod split;
@@ -31,6 +32,7 @@ pub use crate::{
     quarter::Quarter,
     query::QueryResult,
     rates::{QuarterRates, Rates},
+    report::{Report, ReportLine, ReportedVat},
     row::{AutoshipRow, Figure, RowKey},
     rule::{Decision, MatchKey, PriceBasis, Rule},
     split::Split,
