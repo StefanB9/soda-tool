@@ -11,6 +11,9 @@ pub enum StoreError {
     /// A saved rule makes no sense.
     #[error("the saved rule for \"{0}\" cannot be read")]
     BadRule(String),
+    /// A saved choice for supplier reports makes no sense.
+    #[error("the saved choice \"{0}\" for a supplier report cannot be read")]
+    BadChoice(String),
 }
 
 #[cfg(test)]
@@ -26,6 +29,10 @@ mod tests {
         assert_eq!(
             StoreError::BadRule("Autoship".to_owned()).to_string(),
             "the saved rule for \"Autoship\" cannot be read"
+        );
+        assert_eq!(
+            StoreError::BadChoice("tax".to_owned()).to_string(),
+            "the saved choice \"tax\" for a supplier report cannot be read"
         );
     }
 }

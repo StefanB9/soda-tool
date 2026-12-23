@@ -10,7 +10,8 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 1] = ["
+pub(crate) const STEPS: [&str; 2] = [
+    "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -25,7 +26,40 @@ pub(crate) const STEPS: [&str; 1] = ["
         PRIMARY KEY (supplier_id, description),
         CHECK ((basis IS NULL) = (manufacturer IS NULL AND supplier IS NULL))
     ) STRICT;
-"];
+",
+    "
+    CREATE TABLE report_supplier (
+        format TEXT NOT NULL CHECK (format IN ('turnover', 'brands', 'countries')),
+        reported_name TEXT NOT NULL,
+        supplier_id TEXT NOT NULL,
+        PRIMARY KEY (format, reported_name)
+    ) STRICT;
+    CREATE TABLE report_row (
+        format TEXT NOT NULL CHECK (format IN ('turnover', 'brands', 'countries')),
+        reported_name TEXT NOT NULL,
+        product_group TEXT NOT NULL,
+        row_name TEXT NOT NULL,
+        PRIMARY KEY (format, reported_name, product_group)
+    ) STRICT;
+    CREATE TABLE report_rates (
+        format TEXT NOT NULL CHECK (format IN ('turnover', 'brands', 'countries')),
+        reported_name TEXT NOT NULL,
+        rates_count INTEGER NOT NULL CHECK (rates_count IN (0, 1)),
+        PRIMARY KEY (format, reported_name)
+    ) STRICT;
+    CREATE TABLE report_vat (
+        supplier_id TEXT NOT NULL,
+        row_name TEXT NOT NULL,
+        country TEXT NOT NULL,
+        -- 'unknown', 'domestic', 'cross-border' or a rate in percent.
+        reported TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('import', 'not charged', 'charged')),
+        -- In percent.
+        rate TEXT NOT NULL,
+        PRIMARY KEY (supplier_id, row_name, country, reported)
+    ) STRICT;
+",
+];
 
 /// Brings the database to the current format, or leaves it as it is.
 pub(crate) fn migrate(connection: &mut Connection) -> Result<()> {
@@ -65,6 +99,24 @@ mod tests {
         })();
         fs::remove_dir_all(&folder).context("cannot remove the test folder")?;
         assert_eq!(result?.as_deref(), Some("SELECT 1"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_migrate_keeps_what_an_older_version_saved() -> Result<()> {
+        let mut connection = Connection::open_in_memory()?;
+        connection.execute_batch(STEPS.first().context("no first step")?)?;
+        connection.execute_batch(
+            "INSERT INTO setting VALUES ('autoship-query', 'SELECT 1');
+             PRAGMA user_version = 1;",
+        )?;
+        migrate(&mut connection)?;
+        let query: String =
+            connection.query_row("SELECT value FROM setting", [], |row| row.get(0))?;
+        assert_eq!(query, "SELECT 1");
+        let choices: i64 =
+            connection.query_row("SELECT count(*) FROM report_supplier", [], |row| row.get(0))?;
+        assert_eq!(choices, 0);
         Ok(())
     }
 

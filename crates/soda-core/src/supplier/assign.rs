@@ -7,10 +7,11 @@ use std::{
 
 use rust_decimal::Decimal;
 
-use super::SupplierRow;
+use super::{CellState, SupplierChoices, SupplierRow, Workbook, plan::plan};
 use crate::{
     country::Country,
     detail::DetailColumns,
+    quarter::Quarter,
     report::Report,
     row::Figure,
     same_amount,
@@ -177,6 +178,26 @@ fn by_name<'a>(group: &str, names: &BTreeSet<&'a str>) -> Option<&'a str> {
             group.chars().count() >= 3 && letters(name).contains(&group)
         })))
     })
+}
+
+/// Whether the VAT rates in a report explain more of the workbook's figures
+/// than the quarterly split does. `choices` has the report's rows.
+pub fn suggest_rates_count(
+    report: &Report,
+    supplier_id: &str,
+    workbook: Workbook<'_>,
+    choices: &SupplierChoices,
+) -> bool {
+    let same = |rates_count| {
+        let mut choices = choices.clone();
+        choices.rates_count.insert(report.key(), rates_count);
+        (1..=4)
+            .filter_map(|number| Quarter::new(report.year, number))
+            .flat_map(|quarter| plan(supplier_id, &[report], workbook, &choices, quarter).cells)
+            .filter(|cell| cell.state == CellState::Same)
+            .count()
+    };
+    same(true) > same(false)
 }
 
 /// The supplier whose figures the report explains best, or whose name it

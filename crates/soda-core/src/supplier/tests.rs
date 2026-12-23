@@ -428,6 +428,33 @@ fn test_suggestion_falls_back_to_names() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn test_suggestion_trusts_rates_that_explain_the_figures() -> Result<()> {
+    let rate = |percent: i64| ReportedVat::Rate(percent.into());
+    // The split has only uncharged bookings in Hungary.
+    for (figures, vat, counts) in [
+        (["", "", "", "3"], rate(27), true),
+        (["", "", "3", ""], rate(27), false),
+        (["", "", "3", ""], rate(0), false),
+        (["", "", "", ""], rate(27), false),
+    ] {
+        let [a, b, c, d] = figures;
+        let book = Book::new(&[("Dry", ["", "", "", "", a, b, c, d])])?;
+        let mut lines = Vec::new();
+        for month in 7..=9 {
+            lines.push(line("DRY", "HU", month, vat, "1")?);
+        }
+        let report = report(lines);
+        let choices = choices(&report, &[("DRY", "Dry")]);
+        assert_eq!(
+            suggest_rates_count(&report, "4", book.workbook(), &choices),
+            counts,
+            "{figures:?} {vat:?}"
+        );
+    }
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1000))]
 

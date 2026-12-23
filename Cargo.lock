@@ -6921,6 +6921,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "rusqlite",
+ "rust_decimal",
  "soda-core",
  "thiserror 2.0.21",
 ]

@@ -10,7 +10,7 @@ mod tests;
 use std::collections::BTreeMap;
 
 pub use self::{
-    assign::{RowSuggestion, suggest_rows, suggest_supplier},
+    assign::{RowSuggestion, suggest_rates_count, suggest_rows, suggest_supplier},
     plan::{CellState, Open, PlannedCell, SupplierPlan, Workbook, plan},
     rows::{SupplierRow, read_supplier_rows},
 };

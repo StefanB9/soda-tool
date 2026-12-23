@@ -40,7 +40,8 @@ pub use crate::{
     suggest::{Evidence, NameMatch, Suggestion, suggest},
     supplier::{
         CellState, GroupKey, Open, PlannedCell, RowSuggestion, SupplierChoices, SupplierPlan,
-        SupplierRow, VatKey, Workbook, plan, read_supplier_rows, suggest_rows, suggest_supplier,
+        SupplierRow, VatKey, Workbook, plan, read_supplier_rows, suggest_rates_count, suggest_rows,
+        suggest_supplier,
     },
     template::for_year,
     twice::counted_twice,

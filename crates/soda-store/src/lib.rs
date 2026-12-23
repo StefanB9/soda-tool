@@ -4,6 +4,7 @@
 mod error;
 mod rules;
 mod schema;
+mod supplier;
 
 use std::{fs, path::Path};
 
