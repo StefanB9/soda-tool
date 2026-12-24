@@ -1,5 +1,6 @@
 //! The calculate page: every condition calculated again, next to Excel.
 
+mod agreed;
 mod table;
 
 use std::path::PathBuf;
@@ -24,7 +25,7 @@ use gpui_kit::{
 use soda_core::Calculated;
 use tracing::error;
 
-use self::table::Conditions;
+use self::{agreed::AgreedPart, table::Conditions};
 use crate::{
     app::{SharedStore, Today},
     calculation::{
@@ -48,6 +49,9 @@ pub(crate) struct CalculatePage {
     /// Why the user accepts the selected difference.
     reason: Entity<InputState>,
     selected: Option<usize>,
+    agreed: AgreedPart,
+    /// True if the groups and maximums are shown instead of the conditions.
+    shows_agreed: bool,
     error: Option<SharedString>,
     _subscriptions: [Subscription; 2],
 }
@@ -63,11 +67,18 @@ impl CalculatePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (accepted, error) = match store.borrow().accepted() {
-            Ok(accepted) => (accepted, None),
-            Err(error) => (Vec::new(), Some(format!("{error:#}").into())),
+        let saved = {
+            let store = store.borrow();
+            store
+                .accepted()
+                .and_then(|accepted| Ok((accepted, store.recorded()?)))
         };
-        let list = CalculationList::new(book.calculation, today.quarter, accepted);
+        let ((accepted, recorded), error) = match saved {
+            Ok(saved) => (saved, None),
+            Err(error) => (Default::default(), Some(format!("{error:#}").into())),
+        };
+        let list = CalculationList::new(book.calculation, today.quarter, accepted, recorded);
+        let agreed = AgreedPart::new(&list, window, cx);
         let table = cx.new(|cx| {
             TableState::new(Conditions::new(list), window, cx)
                 .col_movable(false)
@@ -97,6 +108,8 @@ impl CalculatePage {
             table,
             reason,
             selected: None,
+            agreed,
+            shows_agreed: false,
             error,
             _subscriptions: subscriptions,
         }
@@ -129,6 +142,7 @@ impl CalculatePage {
 
     /// Shows a list of conditions.
     fn show_tab(&mut self, tab: CalculationTab, cx: &mut Context<Self>) {
+        self.shows_agreed = false;
         self.change_table(cx, |conditions| conditions.set_tab(tab));
     }
 
@@ -197,10 +211,18 @@ impl CalculatePage {
                 Button::new(("calculate-tab", index))
                     .ghost()
                     .label(format!("{name}  {count}"))
-                    .selected(tab == shown)
+                    .selected(tab == shown && !self.shows_agreed)
                     .on_click(cx.listener(move |this, _, _, cx| this.show_tab(tab, cx)))
             })
             .collect();
+        let agreed = Button::new("calculate-agreed")
+            .ghost()
+            .label(format!("Groups and maximums  {}", self.agreed_count(cx)))
+            .selected(self.shows_agreed)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.shows_agreed = true;
+                cx.notify();
+            }));
         h_flex()
             .gap_4()
             .child(
@@ -209,7 +231,7 @@ impl CalculatePage {
                     .label("← Files")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Closed))),
             )
-            .child(h_flex().gap_1().children(tabs))
+            .child(h_flex().gap_1().children(tabs).child(agreed))
             .child(
                 div()
                     .flex_1()
@@ -314,6 +336,10 @@ impl Render for CalculatePage {
             .gap_3()
             .child(self.header(cx))
             .children(error)
-            .child(beside(table, "calculate-panel", self.panel(cx), cx))
+            .child(if self.shows_agreed {
+                self.agreed_view(cx)
+            } else {
+                beside(table, "calculate-panel", self.panel(cx), cx)
+            })
     }
 }

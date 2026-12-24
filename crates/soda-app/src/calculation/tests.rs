@@ -9,7 +9,7 @@ use super::{
     *,
 };
 
-fn number(text: &str) -> Decimal {
+pub(super) fn number(text: &str) -> Decimal {
     text.parse().unwrap_or_default()
 }
 
@@ -53,7 +53,7 @@ fn rules() -> Terms {
 }
 
 /// A condition worth 20 € for the app and `excel` for Excel.
-fn condition(id: &str, excel: &str) -> Calculated {
+pub(super) fn condition(id: &str, excel: &str) -> Calculated {
     Calculated {
         row: 4,
         id: id.to_owned(),
@@ -88,7 +88,12 @@ fn list(
         ..Calculation::default()
     };
     let today = Quarter::new(2027, 1).context("a valid quarter")?;
-    Ok(CalculationList::new(calculation, today, accepted))
+    Ok(CalculationList::new(
+        calculation,
+        today,
+        accepted,
+        Recorded::default(),
+    ))
 }
 
 #[test]

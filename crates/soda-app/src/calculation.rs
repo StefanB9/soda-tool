@@ -1,5 +1,6 @@
 //! The conditions calculated again, and which differences the user accepted.
 
+pub(crate) mod agreed;
 #[cfg(test)]
 mod tests;
 pub(crate) mod words;
@@ -7,7 +8,7 @@ pub(crate) mod words;
 use std::cmp::Reverse;
 
 use soda_core::{Calculated, Calculation, Quarter};
-use soda_store::Accepted;
+use soda_store::{Accepted, Recorded};
 
 use crate::findings::Standing;
 
@@ -32,7 +33,11 @@ impl CalculationTab {
 /// The conditions of one workbook.
 #[derive(Debug, Clone)]
 pub(crate) struct CalculationList {
-    /// The largest difference first.
+    /// Every condition on its own.
+    calculation: Calculation,
+    /// Which of them belong together.
+    recorded: Recorded,
+    /// With what was recorded; the largest difference first.
     conditions: Vec<Calculated>,
     quarter: Quarter,
     /// The latest quarter first.
@@ -42,18 +47,34 @@ pub(crate) struct CalculationList {
 impl CalculationList {
     /// The conditions of a workbook; `today` counts if it does not say which
     /// quarter it is set to.
-    pub(crate) fn new(calculation: Calculation, today: Quarter, accepted: Vec<Accepted>) -> Self {
-        let mut conditions = calculation.conditions;
+    pub(crate) fn new(
+        calculation: Calculation,
+        today: Quarter,
+        accepted: Vec<Accepted>,
+        recorded: Recorded,
+    ) -> Self {
+        let quarter = calculation.quarter.unwrap_or(today);
+        let mut list = Self {
+            calculation,
+            recorded: Recorded::default(),
+            conditions: Vec::new(),
+            quarter,
+            accepted,
+        };
+        list.set_recorded(recorded);
+        list
+    }
+
+    /// Calculates again with what the database has now.
+    pub(crate) fn set_recorded(&mut self, recorded: Recorded) {
+        let mut conditions = self.calculation.with(&recorded.agreements());
         // Without an amount it can be anything, so it comes first.
         conditions.sort_by_cached_key(|condition| {
             let effect = condition.effect().map(|effect| effect.abs());
             (effect.is_some(), Reverse(effect))
         });
-        Self {
-            conditions,
-            quarter: calculation.quarter.unwrap_or(today),
-            accepted,
-        }
+        self.conditions = conditions;
+        self.recorded = recorded;
     }
 
     /// The quarter differences are accepted for.
