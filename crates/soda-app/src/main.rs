@@ -9,6 +9,7 @@ mod open;
 mod reports;
 mod review;
 mod session;
+mod sheet;
 mod text;
 
 use std::{

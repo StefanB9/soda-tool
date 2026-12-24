@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 2] = [
+pub(crate) const STEPS: [&str; 3] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -57,6 +57,27 @@ pub(crate) const STEPS: [&str; 2] = [
         -- In percent.
         rate TEXT NOT NULL,
         PRIMARY KEY (supplier_id, row_name, country, reported)
+    ) STRICT;
+",
+    "
+    CREATE TABLE accepted_finding (
+        year INTEGER NOT NULL,
+        quarter INTEGER NOT NULL CHECK (quarter BETWEEN 1 AND 4),
+        finding TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        -- Days from 1970-01-01.
+        accepted_on INTEGER NOT NULL,
+        -- In euros.
+        effect TEXT,
+        PRIMARY KEY (year, quarter, finding)
+    ) STRICT;
+    CREATE TABLE accepted_member (
+        year INTEGER NOT NULL,
+        quarter INTEGER NOT NULL,
+        finding TEXT NOT NULL,
+        member TEXT NOT NULL,
+        PRIMARY KEY (year, quarter, finding, member),
+        FOREIGN KEY (year, quarter, finding) REFERENCES accepted_finding ON DELETE CASCADE
     ) STRICT;
 ",
 ];

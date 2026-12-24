@@ -18,7 +18,9 @@ pub enum Value {
     Number(Decimal),
     /// A text.
     Text(String),
-    /// An error, or true or false.
+    /// An error such as `#DIV/0!`.
+    Error(String),
+    /// True or false.
     Other,
 }
 
@@ -65,7 +67,7 @@ pub(crate) fn text(grid: &impl Grid, row: u32, column: u32) -> String {
     match grid.content(row, column).value {
         Value::Text(text) => text.trim().to_owned(),
         Value::Number(number) => number.normalize().to_string(),
-        Value::Empty | Value::Other => String::new(),
+        Value::Empty | Value::Error(_) | Value::Other => String::new(),
     }
 }
 
@@ -129,7 +131,9 @@ fn figure(content: Content) -> Figure {
         (None, Value::Empty) => Figure::Empty,
         (None, Value::Number(number)) => Figure::Number(number),
         (None, Value::Text(text)) if text.trim().is_empty() => Figure::Empty,
-        (Some(Formula::Shared), _) | (None, Value::Text(_) | Value::Other) => Figure::Protected,
+        (Some(Formula::Shared), _) | (None, Value::Text(_) | Value::Error(_) | Value::Other) => {
+            Figure::Protected
+        }
     }
 }
 
@@ -155,6 +159,8 @@ pub(crate) mod test_support {
                     if let Some(formula) = text.strip_prefix('=') {
                         content.formula = Some(Formula::Own(formula.to_owned()));
                         content.value = Value::Number(1.into());
+                    } else if text.starts_with('#') {
+                        content.value = Value::Error((*text).to_owned());
                     } else if let Ok(number) = text.parse() {
                         content.value = Value::Number(number);
                     } else if !text.is_empty() {

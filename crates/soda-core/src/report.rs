@@ -114,6 +114,6 @@ impl Report {
 fn amount(grid: &impl Grid, row: u32, column: u32) -> Option<Decimal> {
     match grid.content(row, column).value {
         Value::Number(amount) => Some(amount),
-        Value::Empty | Value::Text(_) | Value::Other => None,
+        Value::Empty | Value::Text(_) | Value::Error(_) | Value::Other => None,
     }
 }

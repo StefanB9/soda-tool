@@ -6920,6 +6920,7 @@ name = "soda-store"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "proptest",
  "rusqlite",
  "rust_decimal",
  "soda-core",

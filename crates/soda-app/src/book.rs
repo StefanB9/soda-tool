@@ -2,17 +2,15 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use soda_core::{
-    AutoshipRow, AutoshipRows, Content, DetailColumns, Formula, Grid, NewFigure, Quarter, Rates,
-    Report, Split, SupplierRow, Value, read_rows, read_supplier_rows,
+    AutoshipRow, AutoshipRows, DetailColumns, INFO, NewFigure, Quarter, Rates, Report, SPLIT,
+    Split, SupplierRow, read_rows, read_supplier_rows,
 };
-use soda_excel::{CellRef, CellValue, Cells, Change, StoredFormula, StoredValue, Workbook};
+use soda_excel::{CellRef, CellValue, Change, StoredFormula, StoredValue, Workbook};
+
+use crate::sheet::{Sheet, sheet};
 
 /// The sheet with the figures entered by hand.
-const FIGURES: &str = "Manual Entries";
-/// The sheet with the monthly exchange rates.
-const RATES: &str = "Info";
-/// The sheet that says which VAT accounts have bookings.
-const SPLIT: &str = "FC Split quarterly";
+pub(crate) const FIGURES: &str = "Manual Entries";
 
 /// What the workbook has for supplier reports.
 #[derive(Debug, Clone)]
@@ -58,64 +56,14 @@ pub(crate) struct Book {
     rates: Rates,
 }
 
-/// A sheet's cells, as the rules see them.
-struct Sheet {
-    cells: Cells,
-    size: (u32, u32),
-}
-
-impl Sheet {
-    fn new(cells: Cells) -> Self {
-        let size = cells.iter().fold((0, 0), |(row, column), (at, _)| {
-            (row.max(at.row()), column.max(at.column()))
-        });
-        Self { cells, size }
-    }
-}
-
-impl Grid for Sheet {
-    fn content(&self, row: u32, column: u32) -> Content {
-        let cell = CellRef::new(row, column)
-            .ok()
-            .and_then(|at| self.cells.get(at));
-        let Some(cell) = cell else {
-            return Content::default();
-        };
-        Content {
-            value: match &cell.value {
-                None => Value::Empty,
-                Some(StoredValue::Number(number)) => Value::Number(*number),
-                Some(StoredValue::Text(text)) => Value::Text(text.clone()),
-                Some(StoredValue::Bool(_) | StoredValue::Error(_)) => Value::Other,
-            },
-            formula: cell.formula.as_ref().map(|formula| match formula {
-                StoredFormula::Own(text) => Formula::Own(text.clone()),
-                StoredFormula::Shared => Formula::Shared,
-            }),
-        }
-    }
-
-    fn size(&self) -> (u32, u32) {
-        self.size
-    }
-}
-
-/// A sheet by its name.
-fn sheet(workbook: &Workbook, name: &str) -> Result<Sheet> {
-    workbook
-        .cells(name)
-        .map(Sheet::new)
-        .with_context(|| format!("cannot use the sheet \"{name}\""))
-}
-
 impl Book {
     /// Reads a workbook's bytes.
     pub(crate) fn open(bytes: Vec<u8>) -> Result<Self> {
         let workbook = Workbook::open(bytes)?;
         let rows = read_rows(&sheet(&workbook, FIGURES)?)
             .with_context(|| format!("cannot use the sheet \"{FIGURES}\""))?;
-        let rates = Rates::read(&sheet(&workbook, RATES)?, RATES)
-            .with_context(|| format!("cannot use the sheet \"{RATES}\""))?;
+        let rates = Rates::read(&sheet(&workbook, INFO)?, INFO)
+            .with_context(|| format!("cannot use the sheet \"{INFO}\""))?;
         Ok(Self {
             workbook,
             rows,

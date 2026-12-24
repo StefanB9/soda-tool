@@ -101,6 +101,6 @@ fn figure(content: Content) -> Figure {
         (None, Value::Empty) => Figure::Empty,
         (None, Value::Number(number)) => Figure::Number(number),
         (None, Value::Text(text)) if text.trim().is_empty() => Figure::Empty,
-        (Some(_), _) | (None, Value::Text(_) | Value::Other) => Figure::Protected,
+        (Some(_), _) | (None, Value::Text(_) | Value::Error(_) | Value::Other) => Figure::Protected,
     }
 }

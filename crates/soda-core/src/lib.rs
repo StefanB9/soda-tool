@@ -3,6 +3,7 @@
 mod address;
 mod amount;
 mod calendar;
+mod check;
 mod country;
 mod detail;
 mod error;
@@ -25,6 +26,10 @@ use rust_decimal::Decimal;
 
 pub use crate::{
     amount::AmountFormula,
+    check::{
+        Acceptance, CONDITIONS, Cause, Check, CheckSheets, Elsewhere, ErrorCell, ErrorReason,
+        Finding, Group, INFO, Place, SPLIT, check,
+    },
     country::Country,
     detail::{DetailColumn, DetailColumns},
     error::CoreError,

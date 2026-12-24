@@ -14,6 +14,9 @@ pub enum StoreError {
     /// A saved choice for supplier reports makes no sense.
     #[error("the saved choice \"{0}\" for a supplier report cannot be read")]
     BadChoice(String),
+    /// An accepted finding makes no sense.
+    #[error("the accepted finding \"{0}\" cannot be read")]
+    BadFinding(String),
 }
 
 #[cfg(test)]
@@ -33,6 +36,10 @@ mod tests {
         assert_eq!(
             StoreError::BadChoice("tax".to_owned()).to_string(),
             "the saved choice \"tax\" for a supplier report cannot be read"
+        );
+        assert_eq!(
+            StoreError::BadFinding("period".to_owned()).to_string(),
+            "the accepted finding \"period\" cannot be read"
         );
     }
 }

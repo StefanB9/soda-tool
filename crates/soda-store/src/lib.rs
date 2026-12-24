@@ -2,6 +2,7 @@
 //! stays the master: no figure is kept here.
 
 mod error;
+mod findings;
 mod rules;
 mod schema;
 mod supplier;
@@ -11,7 +12,7 @@ use std::{fs, path::Path};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension};
 
-pub use crate::error::StoreError;
+pub use crate::{error::StoreError, findings::Accepted};
 
 /// The setting that holds the autoshipment query.
 const QUERY: &str = "autoship-query";
