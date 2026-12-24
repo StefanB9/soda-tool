@@ -1,26 +1,8 @@
 //! Figures in words, as the screens show them.
 
 use rust_decimal::Decimal;
+pub(crate) use soda_core::amount_text as amount;
 use soda_core::{NewFigure, Quarter, date};
-
-/// An amount with two decimals and thousands separators.
-pub(crate) fn amount(value: Decimal) -> String {
-    let plain = format!("{:.2}", value.round_dp(2).abs());
-    let (whole, decimals) = plain.split_once('.').unwrap_or((&plain, "00"));
-    let mut text = String::with_capacity(plain.len() + whole.len() / 3 + 1);
-    if value.round_dp(2) < Decimal::ZERO {
-        text.push('-');
-    }
-    for (index, digit) in whole.chars().enumerate() {
-        if index > 0 && (whole.len() - index).is_multiple_of(3) {
-            text.push(',');
-        }
-        text.push(digit);
-    }
-    text.push('.');
-    text.push_str(decimals);
-    text
-}
 
 /// An amount, or a dash if there is none.
 pub(crate) fn amount_or_dash(value: Option<Decimal>) -> String {

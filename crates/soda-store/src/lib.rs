@@ -7,6 +7,7 @@ mod error;
 mod findings;
 mod rules;
 mod schema;
+mod sources;
 mod supplier;
 
 use std::{fs, path::Path};

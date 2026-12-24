@@ -108,6 +108,25 @@ fn is_one_bracket(text: &str) -> bool {
     false
 }
 
+/// An amount with two decimals and thousands separators.
+pub fn amount_text(value: Decimal) -> String {
+    let plain = format!("{:.2}", value.round_dp(2).abs());
+    let (whole, decimals) = plain.split_once('.').unwrap_or((&plain, "00"));
+    let mut text = String::with_capacity(plain.len() + whole.len() / 3 + 1);
+    if value.round_dp(2) < Decimal::ZERO {
+        text.push('-');
+    }
+    for (index, digit) in whole.chars().enumerate() {
+        if index > 0 && (whole.len() - index).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text.push('.');
+    text.push_str(decimals);
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use anyhow::{Context, Result};
@@ -192,5 +211,11 @@ mod tests {
                 prop_assert_eq!(formula.text(), text);
             }
         }
+    }
+
+    #[test]
+    fn test_amount_text_groups_thousands() {
+        assert_eq!(amount_text(Decimal::new(12_345_675, 1)), "1,234,567.50");
+        assert_eq!(amount_text(Decimal::new(-1, 3)), "0.00");
     }
 }

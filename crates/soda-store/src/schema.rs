@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 4] = [
+pub(crate) const STEPS: [&str; 5] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -111,6 +111,12 @@ pub(crate) const STEPS: [&str; 4] = [
         q3 TEXT,
         q4 TEXT,
         PRIMARY KEY (copy, supplier, description)
+    ) STRICT;
+",
+    "
+    CREATE TABLE source_file (
+        sheet TEXT PRIMARY KEY,
+        path TEXT NOT NULL
     ) STRICT;
 ",
 ];

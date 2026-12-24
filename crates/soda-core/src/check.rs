@@ -20,6 +20,7 @@ use crate::{
     layout::Grid,
     quarter::Quarter,
     snapshot::{Snapshot, unique},
+    source::Data,
 };
 
 /// The sheet with the conditions.
@@ -132,6 +133,20 @@ pub enum Cause {
     Period,
     /// Checks of the conditions sheet that do not work any more.
     BrokenChecks,
+    /// A sheet differs from the file it takes its data from.
+    Outdated {
+        /// The data.
+        data: Data,
+        /// Only months after the workbook's quarter differ.
+        running: bool,
+    },
+    /// A query of the workbook filters on another year.
+    QueryYear {
+        /// The query.
+        query: String,
+        /// The year.
+        year: u16,
+    },
     /// Errors on a sheet that reach no condition.
     Errors {
         /// The sheet.
@@ -192,6 +207,7 @@ impl Finding {
     pub fn group(&self) -> Group {
         match self.cause {
             Cause::BrokenChecks | Cause::Errors { .. } => Group::Harmless,
+            Cause::Outdated { .. } | Cause::QueryYear { .. } => Group::Outdated,
             _ => Group::Affects,
         }
     }
@@ -225,6 +241,11 @@ impl Finding {
             Cause::Marker => "marker".to_owned(),
             Cause::Period => "period".to_owned(),
             Cause::BrokenChecks => "broken checks".to_owned(),
+            Cause::Outdated { data, running } => {
+                let months = if *running { "running" } else { "closed" };
+                format!("outdated|{data:?}|{months}")
+            }
+            Cause::QueryYear { query, .. } => format!("query year|{query}"),
             Cause::Errors { sheet } => format!("errors|{sheet}"),
         }
     }

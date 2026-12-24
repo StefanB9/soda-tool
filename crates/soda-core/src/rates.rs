@@ -77,6 +77,24 @@ impl Rates {
     }
 }
 
+/// A currency, year and month, and the row and column of the rate.
+type RateCell = (String, (u16, u8), (u32, u32));
+
+/// Every cell of the table.
+pub(crate) fn cells(grid: &impl Grid) -> Result<Vec<RateCell>, CoreError> {
+    let head = months(grid).ok_or(CoreError::MissingHeader("table of monthly rates"))?;
+    let mut cells = Vec::new();
+    for row in head.row + 1.. {
+        let Some(currency) = currency(&text(grid, row, head.first_column - 1)) else {
+            break;
+        };
+        for (column, month) in (head.first_column..).zip(&head.months) {
+            cells.push((currency.clone(), *month, (row, column)));
+        }
+    }
+    Ok(cells)
+}
+
 /// The table's row of months.
 struct Header {
     row: u32,
@@ -121,7 +139,7 @@ fn next_month((year, month): (u16, u8)) -> (u16, u8) {
 }
 
 /// The year and month if the value is the first day of a month.
-fn first_of_month(value: &Value) -> Option<(u16, u8)> {
+pub(crate) fn first_of_month(value: &Value) -> Option<(u16, u8)> {
     let Value::Number(serial) = value else {
         return None;
     };

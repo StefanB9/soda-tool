@@ -22,6 +22,9 @@ pub enum CoreError {
     /// A sheet does not have the expected headers.
     #[error("the sheet has no {0}")]
     MissingHeader(&'static str),
+    /// A sheet lacks a column.
+    #[error("the sheet has no column \"{0}\"")]
+    NoColumn(String),
     /// A line of a supplier's report cannot be read.
     #[error("row {row} of the report has {reason}")]
     BadReport {
@@ -38,6 +41,10 @@ mod tests {
 
     #[test]
     fn test_core_error_messages_name_the_cause() {
+        assert_eq!(
+            CoreError::NoColumn("Vendor".to_owned()).to_string(),
+            "the sheet has no column \"Vendor\""
+        );
         for (error, message) in [
             (
                 CoreError::MissingColumn("supplier"),

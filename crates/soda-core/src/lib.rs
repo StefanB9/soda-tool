@@ -16,6 +16,7 @@ mod report;
 mod row;
 mod rule;
 mod snapshot;
+mod source;
 mod split;
 mod suggest;
 mod supplier;
@@ -26,7 +27,7 @@ mod vat;
 use rust_decimal::Decimal;
 
 pub use crate::{
-    amount::AmountFormula,
+    amount::{AmountFormula, amount_text},
     calendar::date,
     check::{
         Acceptance, CONDITIONS, Cause, Check, CheckSheets, Elsewhere, ErrorCell, ErrorReason,
@@ -46,6 +47,7 @@ pub use crate::{
     snapshot::{
         ChangeKind, ConditionFigures, Difference, Field, FigureName, Shown, Snapshot, Subject,
     },
+    source::{Data, compare_source, has_weights, wrong_years},
     split::Split,
     suggest::{Evidence, NameMatch, Suggestion, suggest},
     supplier::{

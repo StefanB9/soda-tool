@@ -9,6 +9,7 @@ use crate::{
     cell::{CellRef, CellValue},
     error::ExcelError,
     package::Package,
+    queries,
     read::{self, Cells},
     relationships::{Relationship, relationships},
     sheet,
@@ -89,6 +90,11 @@ impl Workbook {
             None => Vec::new(),
         };
         read::cells(&xml, &strings).with_context(|| format!("cannot read {sheet}"))
+    }
+
+    /// The program text of the workbook's queries; `None` if it has none.
+    pub fn queries(&self) -> Result<Option<String>> {
+        queries::queries(&self.package).context("cannot read the queries")
     }
 
     /// The file's bytes with every change applied, set to recalculate when

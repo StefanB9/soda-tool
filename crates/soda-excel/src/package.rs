@@ -39,16 +39,31 @@ impl Package {
         Ok(Self { bytes })
     }
 
+    /// The names of all parts.
+    pub(crate) fn names(&self) -> Result<Vec<String>> {
+        let archive = archive(&self.bytes)?;
+        archive
+            .file_names()
+            .map(|name| Ok(name.map_err(damaged)?.into_owned()))
+            .collect()
+    }
+
     /// A part's text.
     pub(crate) fn text(&self, name: &str) -> Result<String> {
+        String::from_utf8(self.content(name)?)
+            .map_err(|error| ExcelError::Damaged(format!("{name}: {error}")).into())
+    }
+
+    /// A part's content.
+    pub(crate) fn content(&self, name: &str) -> Result<Vec<u8>> {
         let mut archive = archive(&self.bytes)?;
         let mut part = archive
             .by_name(name)
             .map_err(|error| ExcelError::Damaged(format!("{name}: {error}")))?;
-        let mut text = String::with_capacity(usize::try_from(part.size()).unwrap_or(0));
-        part.read_to_string(&mut text)
+        let mut bytes = Vec::with_capacity(usize::try_from(part.size()).unwrap_or(0));
+        part.read_to_end(&mut bytes)
             .map_err(|error| ExcelError::Damaged(format!("{name}: {error}")))?;
-        Ok(text)
+        Ok(bytes)
     }
 
     /// The file with some parts replaced. The others are copied in their
@@ -99,11 +114,11 @@ pub(crate) mod test_support {
     use anyhow::Result;
     use zip::{ZipWriter, write::SimpleFileOptions};
 
-    pub(crate) fn package(parts: &[(&str, &str)]) -> Result<Vec<u8>> {
+    pub(crate) fn package(parts: &[(&str, impl AsRef<[u8]>)]) -> Result<Vec<u8>> {
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
         for (name, text) in parts {
             writer.start_file(*name, SimpleFileOptions::default())?;
-            writer.write_all(text.as_bytes())?;
+            writer.write_all(text.as_ref())?;
         }
         Ok(writer.finish()?.into_inner())
     }

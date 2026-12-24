@@ -1,6 +1,6 @@
 //! Findings in words: what is wrong, why, and what to do.
 
-use soda_core::{Cause, Elsewhere, ErrorReason, Finding};
+use soda_core::{Cause, Data, Elsewhere, ErrorReason, Finding};
 
 use crate::text;
 
@@ -72,6 +72,14 @@ pub(crate) fn words(finding: &Finding) -> Words {
              split is used."
                 .to_owned(),
         ),
+        Cause::Outdated { data, running } => outdated(*data, *running, finding.places.len()),
+        Cause::QueryYear { query, year } => (
+            format!("The query \"{query}\" reads {year}"),
+            format!("It filters on the year {year}, so the sheet it fills shows that year."),
+            "In Excel, open Data > Queries & Connections, edit the query and change the year in \
+             its filter step."
+                .to_owned(),
+        ),
         Cause::Period => (
             "The sheets are set to different quarters".to_owned(),
             "Conditions, settings and tax split must be for the same quarter. While the reporting \
@@ -127,6 +135,54 @@ fn no_row(
         "Manual Entries has no row with this supplier and description, so the base stays 0."
             .to_owned(),
         "Add the row to Manual Entries, or correct the condition's identifier.".to_owned(),
+    )
+}
+
+/// The name of data from another file.
+pub(crate) fn data_name(data: Data) -> &'static str {
+    match data {
+        Data::Volumes => "Purchase volumes",
+        Data::Estimates => "Estimated purchase volumes",
+        Data::Currency => "Volumes in supplier currency",
+        Data::Rates => "Exchange rates",
+        Data::Split => "VAT split of the quarter",
+        Data::SplitYear => "VAT split since January",
+        Data::Talks => "Annual talks",
+        Data::Growth => "Sales growth",
+        Data::Weights => "Weights sold",
+    }
+}
+
+/// What, why and advice for a sheet that differs from its file.
+fn outdated(data: Data, running: bool, places: usize) -> (String, String, String) {
+    let name = data_name(data);
+    let figures = text::count(places, "figure");
+    if running {
+        return (
+            format!("{name}: months after the quarter differ"),
+            format!("{figures} of months that are still running differ from the file."),
+            "Nothing needs to be done for this quarter. The next refresh takes them over."
+                .to_owned(),
+        );
+    }
+    let advice = match data {
+        Data::Split | Data::SplitYear => {
+            "In Excel, refresh the sheet's pivot table and check that its filter covers the right \
+             quarters. For the split since January these are all quarters up to the workbook's."
+        }
+        Data::Growth => {
+            "In Excel, refresh the query. If the columns stay away, open the query: a step \
+             probably removes them or looks for the names of another year."
+        }
+        _ => {
+            "In Excel, refresh the query and its pivot table, then check the copy again. If it \
+             still differs, look at the filters."
+        }
+    };
+    (
+        format!("{name}: older than the file"),
+        format!("{figures} differ from the file that the sheet takes them from."),
+        advice.to_owned(),
     )
 }
 

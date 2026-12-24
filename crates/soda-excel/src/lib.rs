@@ -7,6 +7,7 @@ mod cell;
 mod compare;
 mod error;
 mod package;
+mod queries;
 mod read;
 mod relationships;
 mod save;
