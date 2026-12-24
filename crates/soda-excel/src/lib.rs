@@ -6,6 +6,7 @@
 mod cell;
 mod compare;
 mod error;
+mod new;
 mod package;
 mod queries;
 mod read;
@@ -19,6 +20,7 @@ pub use crate::{
     cell::{CellRef, CellValue, StoredCell, StoredFormula, StoredValue},
     compare::{PartDifference, differing_parts},
     error::ExcelError,
+    new::{NewCell, NewSheet, new_workbook},
     read::Cells,
     save::save_new,
     workbook::{Change, Workbook},
