@@ -2,7 +2,10 @@ use anyhow::{Context, Result};
 use proptest::prelude::*;
 
 use super::*;
-use crate::calculate::{Invoicing, Level, Problem, Results, Taken, Terms, Unit, results};
+use crate::{
+    Quarter,
+    calculate::{Invoicing, Level, Problem, Results, Taken, Terms, Unit, results},
+};
 
 fn number(text: &str) -> Decimal {
     text.parse().unwrap_or_default()
@@ -85,18 +88,18 @@ fn group(ids: &[&str], currency: &str, levels: &[&str]) -> Agreements {
             currency: currency.to_owned(),
             levels: levels.iter().map(|level| number(level)).collect(),
         }],
-        maximums: Vec::new(),
+        ..Agreements::default()
     }
 }
 
 fn maximum(ids: &[&str], currency: &str, amount: &str) -> Agreements {
     Agreements {
-        groups: Vec::new(),
         maximums: vec![Maximum {
             members: members(ids),
             currency: currency.to_owned(),
             amount: number(amount),
         }],
+        ..Agreements::default()
     }
 }
 
@@ -134,6 +137,35 @@ fn test_with_gives_a_group_the_level_of_its_combined_volume() -> Result<()> {
     assert_eq!(combined.last_year, number("1500"));
     assert_eq!(first.taken, BTreeSet::from([Taken::Discounts]));
     Ok(())
+}
+
+#[test]
+fn test_with_converts_last_year_at_its_own_rate() {
+    let mut calculation = calculation(vec![
+        condition("W-1", "EUR", "900"),
+        condition("W-2", "USD", "1200"),
+    ]);
+    calculation.quarter = Quarter::new(2026, 3);
+    let combined = |currency: &str, rates: &[(u16, &str, &str)]| {
+        let mut agreed = group(&["W-1", "W-2"], currency, &["1500", "3000"]);
+        let rates = rates.iter().map(|(year, currency, rate)| YearRate {
+            year: *year,
+            currency: (*currency).to_owned(),
+            rate: number(rate),
+        });
+        agreed.rates = rates.collect();
+        let found = calculation.with(&agreed);
+        let combined = found.first().and_then(|one| one.terms.as_ref()?.combined);
+        combined.map(|one| (one.volume.normalize(), one.last_year.normalize()))
+    };
+    let both = |volume, last_year| Some((number(volume), number(last_year)));
+    let last_year = (2025, "USD", "1.25");
+    // 500 EUR and 500 USD; this year's volumes keep this year's rate of 2.
+    assert_eq!(combined("EUR", &[last_year]), both("1500", "900"));
+    assert_eq!(combined("USD", &[last_year]), both("3000", "1125"));
+    // Without last year's rate, this year's counts.
+    let others = [(2024, "USD", "5"), (2026, "USD", "5"), (2025, "GBP", "5")];
+    assert_eq!(combined("EUR", &others), both("1500", "750"));
 }
 
 #[test]
@@ -217,12 +249,12 @@ proptest! {
             .collect();
         let limit = Decimal::new(limit, 2);
         let agreed = Agreements {
-            groups: Vec::new(),
             maximums: vec![Maximum {
                 members: conditions.iter().map(Calculated::member).collect(),
                 currency: "EUR".to_owned(),
                 amount: limit,
             }],
+            ..Agreements::default()
         };
         let found = values(&calculation(conditions).with(&agreed)).unwrap_or_default();
         prop_assert_eq!(found.len(), amounts.len());

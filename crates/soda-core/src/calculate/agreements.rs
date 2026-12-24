@@ -31,6 +31,17 @@ pub struct Maximum {
     pub amount: Decimal,
 }
 
+/// The exchange rate of an earlier year.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YearRate {
+    /// The year.
+    pub year: u16,
+    /// The currency.
+    pub currency: String,
+    /// Units of the currency per euro.
+    pub rate: Decimal,
+}
+
 /// Everything the user recorded.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Agreements {
@@ -38,6 +49,8 @@ pub struct Agreements {
     pub groups: Vec<LevelGroup>,
     /// Maximum amounts.
     pub maximums: Vec<Maximum>,
+    /// Rates to convert last year's purchases with.
+    pub rates: Vec<YearRate>,
 }
 
 impl Calculation {
@@ -46,17 +59,31 @@ impl Calculation {
         let mut conditions = self.conditions.clone();
         for group in &agreements.groups {
             let shared = self
-                .partners(&conditions, &group.members, &group.currency)
+                .partners(
+                    &conditions,
+                    &group.members,
+                    &group.currency,
+                    &agreements.rates,
+                )
                 .and_then(|partners| share(&mut conditions, group, partners));
             refuse(&mut conditions, &group.members, shared);
         }
         for maximum in &agreements.maximums {
             let capped = self
-                .partners(&conditions, &maximum.members, &maximum.currency)
+                .partners(&conditions, &maximum.members, &maximum.currency, &[])
                 .map(|partners| cap(&mut conditions, maximum.amount, &partners));
             refuse(&mut conditions, &maximum.members, capped);
         }
         conditions
+    }
+
+    /// The recorded rate of the year before the workbook's.
+    fn last_year_rate(&self, currency: &str, rates: &[YearRate]) -> Option<Decimal> {
+        let last_year = self.quarter?.year().checked_sub(1)?;
+        rates
+            .iter()
+            .find(|rate| rate.year == last_year && rate.currency == currency)
+            .map(|rate| rate.rate)
     }
 
     /// Finds conditions that belong together, from top to bottom.
@@ -65,11 +92,13 @@ impl Calculation {
         conditions: &[Calculated],
         members: &BTreeSet<String>,
         currency: &str,
+        rates: &[YearRate],
     ) -> Result<Vec<Partner>, Problem> {
         let rate = self
             .rates
             .get(currency)
             .ok_or_else(|| Problem::NoRate(currency.to_owned()))?;
+        let last_rate = self.last_year_rate(currency, rates).unwrap_or(*rate);
         let mut partners = Vec::with_capacity(members.len());
         for member in members {
             let partner = conditions
@@ -79,7 +108,15 @@ impl Calculation {
                     let own = condition.rate.filter(|_| condition.app.is_ok())?;
                     (condition.member() == *member).then_some(())?;
                     let factor = rate.checked_div(own)?;
-                    Some(Partner { index, own, factor })
+                    let last_own = self
+                        .last_year_rate(&condition.currency, rates)
+                        .unwrap_or(own);
+                    Some(Partner {
+                        index,
+                        own,
+                        factor,
+                        last_factor: last_rate.checked_div(last_own)?,
+                    })
                 });
             partners.push(partner.ok_or_else(|| Problem::Partner(member.clone()))?);
         }
@@ -95,6 +132,8 @@ struct Partner {
     own: Decimal,
     /// Units of the common currency per unit of its own.
     factor: Decimal,
+    /// The same for last year's purchases.
+    last_factor: Decimal,
 }
 
 /// Nothing is calculated for conditions whose partners are not clear: a
@@ -128,7 +167,7 @@ fn share(
                 return Err(Problem::LevelCount);
             }
             combined.volume += terms.worth().base * partner.factor;
-            combined.last_year += terms.agreed.unwrap_or(terms.last_year) * partner.factor;
+            combined.last_year += terms.agreed.unwrap_or(terms.last_year) * partner.last_factor;
         }
     }
     for partner in partners {

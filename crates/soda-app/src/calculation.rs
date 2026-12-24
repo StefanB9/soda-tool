@@ -48,12 +48,12 @@ impl CalculationList {
     /// The conditions of a workbook; `today` counts if it does not say which
     /// quarter it is set to.
     pub(crate) fn new(
-        calculation: Calculation,
+        mut calculation: Calculation,
         today: Quarter,
         accepted: Vec<Accepted>,
         recorded: Recorded,
     ) -> Self {
-        let quarter = calculation.quarter.unwrap_or(today);
+        let quarter = *calculation.quarter.get_or_insert(today);
         let mut list = Self {
             calculation,
             recorded: Recorded::default(),

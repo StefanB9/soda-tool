@@ -1,10 +1,11 @@
 //! Groups and maximums: which conditions belong together.
 
+mod effect;
 mod table;
 
 use gpui_kit::{
-    App, AppContext, Context, Div, Entity, InteractiveElement, IntoElement, ParentElement,
-    SharedString, Styled, Subscription, Window,
+    App, AppContext, Context, Div, Entity, InteractiveElement, ParentElement, SharedString, Styled,
+    Subscription, Window,
     base::TestSupportExt,
     component::{
         ActiveTheme,
@@ -17,11 +18,13 @@ use gpui_kit::{
     div,
     prelude::FluentBuilder,
 };
-use rust_decimal::Decimal;
 use soda_core::{Calculated, Total};
 use tracing::error;
 
-use self::table::Entries;
+use self::{
+    effect::{preview, warnings},
+    table::Entries,
+};
 use super::CalculatePage;
 use crate::{
     calculation::{
@@ -29,7 +32,6 @@ use crate::{
         agreed::{Agreed, Entry, Form, Kind},
     },
     panel::beside,
-    text,
 };
 
 /// The agreement in the form.
@@ -41,6 +43,8 @@ struct Editing {
     suggested: bool,
     /// Excel's total of the conditions.
     total: Option<Total>,
+    /// Currencies whose rate of last year it needs.
+    missing_rates: Vec<String>,
     /// Its conditions with it; empty while the form is not complete.
     preview: Vec<Calculated>,
 }
@@ -149,6 +153,7 @@ impl CalculatePage {
             id: entry.id,
             suggested,
             total: entry.total,
+            missing_rates: Vec::new(),
             preview: Vec::new(),
         });
         self.preview_agreed(cx);
@@ -175,9 +180,13 @@ impl CalculatePage {
         let form = self.agreed.form(cx);
         let list = &self.table.read(cx).delegate().list;
         if let Some(editing) = &mut self.agreed.editing {
-            editing.preview = list
-                .read(editing.kind, &form)
-                .map_or_else(|_| Vec::new(), |agreed| list.preview(&agreed, editing.id));
+            (editing.missing_rates, editing.preview) = list.read(editing.kind, &form).map_or_else(
+                |_| (Vec::new(), Vec::new()),
+                |agreed| {
+                    let missing = list.missing_rates(&agreed);
+                    (missing, list.preview(&agreed, editing.id))
+                },
+            );
         }
         cx.notify();
     }
@@ -194,6 +203,7 @@ impl CalculatePage {
                     match &agreed {
                         Agreed::Levels(group) => store.save_group(id, group),
                         Agreed::Maximum(maximum) => store.save_maximum(id, maximum),
+                        Agreed::Rate(rate) => store.save_rate(rate),
                     }
                 };
                 self.agreed_changed(saved, cx);
@@ -211,6 +221,7 @@ impl CalculatePage {
             match kind {
                 Kind::Levels => store.remove_group(id),
                 Kind::Maximum => store.remove_maximum(id),
+                Kind::Rate => store.remove_rate(id),
             }
         };
         self.agreed_changed(removed, cx);
@@ -268,7 +279,7 @@ impl CalculatePage {
             return v_flex().p_4().gap_3().text_color(muted).child(
                 "Conditions can share their levels, so that their combined purchases decide, or \
                  pay a maximum together. The app needs to know this once. Select a suggestion to \
-                 check and confirm it, or add one.",
+                 check and confirm it, or add one. A missing rate is asked for in the same list.",
             );
         };
         let (title, help, amounts) = match editing.kind {
@@ -282,6 +293,12 @@ impl CalculatePage {
                 "These conditions together never count more than this in a year.",
                 "Maximum for the year, such as 230,000",
             ),
+            Kind::Rate => (
+                "Last year's rate",
+                "Combined purchases of last year are converted with it, so that a change of the \
+                 exchange rate does not look like growth.",
+                "Units per euro, such as 1.23456",
+            ),
         };
         let field = |id: &'static str, label: &'static str, input: &Entity<InputState>| {
             v_flex()
@@ -291,6 +308,7 @@ impl CalculatePage {
         };
         let agreed = &self.agreed;
         let (kind, id) = (editing.kind, editing.id);
+        let rate = kind == Kind::Rate;
         let save = Button::new("agreed-save")
             .primary()
             .label(if editing.suggested { "Confirm" } else { "Save" })
@@ -303,15 +321,24 @@ impl CalculatePage {
         v_flex()
             .p_4()
             .gap_3()
-            .child(div().text_base().child(title))
+            .child(div().text_base().child(if rate {
+                let currency = agreed.currency.read(cx).value();
+                format!("Rate of {currency} in {}", self.list(cx).last_year())
+            } else {
+                title.to_owned()
+            }))
             .child(div().text_color(muted).child(help))
-            .child(field(
-                "agreed-conditions",
-                "Conditions, with commas between them",
-                &agreed.conditions,
-            ))
+            .when(!rate, |panel| {
+                panel.child(field(
+                    "agreed-conditions",
+                    "Conditions, with commas between them",
+                    &agreed.conditions,
+                ))
+            })
             .child(field("agreed-amounts", amounts, &agreed.amounts))
-            .child(field("agreed-currency", "Currency", &agreed.currency))
+            .when(!rate, |panel| {
+                panel.child(field("agreed-currency", "Currency", &agreed.currency))
+            })
             .children(agreed.problem.clone().map(|problem| {
                 div()
                     .id("agreed-problem")
@@ -329,74 +356,4 @@ impl CalculatePage {
                 panel.child(preview(&editing.preview, cx))
             })
     }
-}
-
-/// What is wrong with Excel's total of the conditions.
-fn warnings(editing: &Editing) -> Vec<String> {
-    let Some(total) = &editing.total else {
-        return Vec::new();
-    };
-    let row = total.row;
-    let mut warnings = Vec::new();
-    if total.counts {
-        warnings.push(format!(
-            "The total in row {row} of \"Combined - Details\" counts on top of its conditions, so \
-             Excel counts them twice."
-        ));
-    }
-    let combined = editing
-        .preview
-        .iter()
-        .find_map(|condition| condition.terms.as_ref()?.combined);
-    if let Some(combined) = combined {
-        for (name, app, excel) in [
-            ("purchases", combined.volume, total.volume),
-            (
-                "purchases of last year",
-                combined.last_year,
-                total.last_year,
-            ),
-        ] {
-            let differs = |excel: Decimal| (app - excel).abs() > Decimal::new(1, 2);
-            if excel.is_some_and(differs) {
-                let (app, excel) = (text::amount(app), text::amount_or_dash(excel));
-                warnings.push(format!(
-                    "The combined {name} are {app}, but Excel's total in row {row} shows {excel}."
-                ));
-            }
-        }
-    }
-    warnings
-}
-
-/// What each condition is worth in Excel and with the agreement.
-fn preview(conditions: &[Calculated], cx: &App) -> impl IntoElement {
-    let line = |name: String, excel: String, app: String| {
-        h_flex()
-            .gap_3()
-            .child(div().w_40().flex_none().truncate().child(name))
-            .child(div().flex_1().min_w_0().text_right().child(excel))
-            .child(div().flex_1().min_w_0().text_right().child(app))
-    };
-    let head = line(
-        "Value in €".to_owned(),
-        "Excel".to_owned(),
-        "With this".to_owned(),
-    );
-    let lines = conditions.iter().map(|condition| {
-        let app = condition.app.as_ref().ok().and_then(|app| app.value);
-        let (excel, app) = (
-            text::amount_or_dash(condition.excel.value),
-            text::amount_or_dash(app),
-        );
-        let differs = excel != app;
-        line(condition.member(), excel, app)
-            .when(differs, |line| line.text_color(cx.theme().warning))
-    });
-    v_flex()
-        .id("agreed-preview")
-        .test_support()
-        .gap_1()
-        .child(head.text_color(cx.theme().muted_foreground))
-        .children(lines)
 }

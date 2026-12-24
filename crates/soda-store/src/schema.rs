@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 6] = [
+pub(crate) const STEPS: [&str; 7] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -145,6 +145,16 @@ pub(crate) const STEPS: [&str; 6] = [
         maximum INTEGER NOT NULL REFERENCES maximum ON DELETE CASCADE,
         condition TEXT NOT NULL,
         PRIMARY KEY (maximum, condition)
+    ) STRICT;
+",
+    "
+    CREATE TABLE year_rate (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        year INTEGER NOT NULL,
+        currency TEXT NOT NULL,
+        -- Units of the currency per euro, as text.
+        rate TEXT NOT NULL,
+        UNIQUE (year, currency)
     ) STRICT;
 ",
 ];

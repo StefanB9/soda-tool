@@ -10,7 +10,8 @@ Excel disagree, the largest difference in euros first. It changes nothing in the
 - **Shared levels:** conditions that share a level all get the percentage of the combined volume,
   interpolated once.
 - **Combined volume:** the app adds up the group's own conditions, converted at the workbook's
-  rates, for this year and last year. Where Excel's total row differs, it shows both figures.
+  rates. Last year's volume is converted at last year's rate, so that a change of the exchange
+  rate does not look like growth. Where Excel's total row differs, it shows both figures.
 - **Overridden figures** are not followed. The app calculates by the normal rule and lists the
   difference with both values.
 - **Maximum amounts** are recorded in the app, for one condition or shared by several.
@@ -47,7 +48,9 @@ calculation step by step. Differences can be accepted.
   is reported.
 - **Maximums:** an amount for one condition or for several together. The quarters use it up in
   order.
-- Both are kept in the local database, not in the workbook.
+- **Last year's rates:** one per currency and year. The app asks for one only where growth levels
+  are shared by conditions in different currencies, and uses this year's rate until it is recorded.
+- All of this is kept in the local database, not in the workbook.
 
 ## Not included
 

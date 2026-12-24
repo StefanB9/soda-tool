@@ -86,6 +86,7 @@ fn test_entries_suggest_what_is_not_recorded() -> Result<()> {
     let recorded = Recorded {
         groups: vec![(7, group(&["W-2", "W-1"], &["1.5"]))],
         maximums: vec![(3, maximum(&["W-4"], "1234567.5"))],
+        ..Recorded::default()
     };
     let entries = list(recorded)?.entries();
     let found: Vec<_> = entries
@@ -173,8 +174,8 @@ fn test_read_says_what_is_wrong() -> Result<()> {
 #[test]
 fn test_preview_applies_an_agreement_in_place_of_the_old_one() -> Result<()> {
     let recorded = Recorded {
-        groups: Vec::new(),
         maximums: vec![(3, maximum(&["W-1"], "5"))],
+        ..Recorded::default()
     };
     let list = list(recorded)?;
     let values = |found: Vec<Calculated>| -> Vec<Option<Decimal>> {
@@ -190,9 +191,110 @@ fn test_preview_applies_an_agreement_in_place_of_the_old_one() -> Result<()> {
     assert_eq!(
         list.recorded.agreements(),
         Agreements {
-            groups: Vec::new(),
             maximums: vec![maximum(&["W-1"], "5")],
+            ..Agreements::default()
         }
     );
+    Ok(())
+}
+
+/// The same with W-2 and W-4 in USD, 2 for a euro.
+fn mixed(recorded: Recorded) -> Result<CalculationList> {
+    let mut list = list(Recorded::default())?;
+    let calculation = &mut list.calculation;
+    calculation.rates.insert("USD".to_owned(), number("2"));
+    for one in calculation.conditions.iter_mut().skip(1).step_by(2) {
+        "USD".clone_into(&mut one.currency);
+        one.rate = Some(number("2"));
+    }
+    list.set_recorded(recorded);
+    Ok(list)
+}
+
+fn rate(year: u16, rate: &str) -> YearRate {
+    YearRate {
+        year,
+        currency: "USD".to_owned(),
+        rate: number(rate),
+    }
+}
+
+#[test]
+fn test_entries_ask_for_last_years_rate_where_growth_needs_it() -> Result<()> {
+    let rates = |list: &CalculationList| -> Vec<(Option<i64>, String, String)> {
+        let entries = list.entries().into_iter();
+        let rates = entries.filter(|entry| entry.kind == Kind::Rate);
+        rates
+            .map(|entry| (entry.id, entry.form.currency, entry.form.amounts))
+            .collect()
+    };
+    assert_eq!(rates(&list(Recorded::default())?), [], "only euros");
+    let usd = |id, rate: &str| vec![(id, "USD".to_owned(), rate.to_owned())];
+    let growth = Agreed::Levels(group(&["W-3", "W-4"], &["0", "0.125"]));
+    let amounts = Agreed::Levels(group(&["W-1", "W-2"], &["0", "2000"]));
+    let before = Recorded {
+        rates: vec![(1, rate(2024, "1.08"))],
+        ..Recorded::default()
+    };
+    let found = mixed(before)?;
+    assert_eq!(rates(&found), usd(None, ""), "that was the year before");
+    assert_eq!(found.missing_rates(&growth), ["USD"]);
+    assert!(
+        found.missing_rates(&amounts).is_empty(),
+        "growth plays no part"
+    );
+    let known = Recorded {
+        rates: vec![(1, rate(2024, "1.08")), (2, rate(2025, "1.23456"))],
+        ..Recorded::default()
+    };
+    let found = mixed(known)?;
+    assert_eq!(rates(&found), usd(Some(2), "1.23456"));
+    assert_eq!(found.missing_rates(&growth), [""; 0]);
+    Ok(())
+}
+
+#[test]
+fn test_read_takes_a_rate_of_last_year() -> Result<()> {
+    let list = mixed(Recorded::default())?;
+    let read = |text: &str| {
+        let form = Form {
+            conditions: String::new(),
+            currency: "USD".to_owned(),
+            amounts: text.to_owned(),
+        };
+        list.read(Kind::Rate, &form)
+    };
+    // Three decimals are no thousands here.
+    for text in ["1.23456", " 1.129 "] {
+        assert_eq!(read(text), Ok(Agreed::Rate(rate(2025, text.trim()))));
+    }
+    for text in ["", "0", "-1", "1,129", "x"] {
+        let problem = read(text)
+            .err()
+            .with_context(|| format!("accepted: {text}"))?;
+        assert!(problem.contains("rate"), "{problem}");
+    }
+    Ok(())
+}
+
+#[test]
+fn test_preview_shows_what_a_rate_changes() -> Result<()> {
+    let recorded = Recorded {
+        groups: vec![(1, group(&["W-3", "W-4"], &["0", "0.125"]))],
+        rates: vec![(2, rate(2025, "4"))],
+        ..Recorded::default()
+    };
+    let list = mixed(recorded)?;
+    let last_year = |text: &str| -> Result<Decimal> {
+        let found = list.preview(&Agreed::Rate(rate(2025, text)), Some(2));
+        let ids: Vec<&str> = found.iter().map(|one| one.id.as_str()).collect();
+        assert_eq!(ids, ["W-3", "W-4"]);
+        let terms = found.first().and_then(|one| one.terms.as_ref());
+        Ok(terms
+            .and_then(|one| one.combined)
+            .context("not combined")?
+            .last_year)
+    };
+    assert!(last_year("1.25")? > last_year("2")?);
     Ok(())
 }

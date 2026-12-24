@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, ensure};
 use rusqlite::params;
 use rust_decimal::Decimal;
-use soda_core::{Agreements, LevelGroup, Maximum};
+use soda_core::{Agreements, LevelGroup, Maximum, YearRate};
 
 use crate::{Store, StoreError};
 
@@ -14,6 +14,8 @@ pub struct Recorded {
     pub groups: Vec<(i64, LevelGroup)>,
     /// Maximum amounts.
     pub maximums: Vec<(i64, Maximum)>,
+    /// Exchange rates of earlier years.
+    pub rates: Vec<(i64, YearRate)>,
 }
 
 impl Recorded {
@@ -22,6 +24,7 @@ impl Recorded {
         Agreements {
             groups: self.groups.iter().map(|(_, group)| group.clone()).collect(),
             maximums: self.maximums.iter().map(|(_, one)| one.clone()).collect(),
+            rates: self.rates.iter().map(|(_, rate)| rate.clone()).collect(),
         }
     }
 }
@@ -73,7 +76,36 @@ impl Store {
             };
             maximums.push((id, maximum));
         }
-        Ok(Recorded { groups, maximums })
+        Ok(Recorded {
+            groups,
+            maximums,
+            rates: self.rates()?,
+        })
+    }
+
+    fn rates(&self) -> Result<Vec<(i64, YearRate)>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT id, year, currency, rate FROM year_rate ORDER BY id")
+            .context(READ)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
+            .context(READ)?;
+        rows.map(|row| {
+            let (id, year, currency, rate): (_, _, _, String) = row.context(READ)?;
+            let rate = amount(&rate)?;
+            Ok((
+                id,
+                YearRate {
+                    year,
+                    currency,
+                    rate,
+                },
+            ))
+        })
+        .collect()
     }
 
     /// The rows of a query for a number and a text.
@@ -162,6 +194,26 @@ impl Store {
         transaction.commit().context(SAVE_MAXIMUM)
     }
 
+    /// Records the rate of a year, in place of an earlier one.
+    pub fn save_rate(&self, rate: &YearRate) -> Result<()> {
+        self.connection
+            .execute(
+                "INSERT INTO year_rate (year, currency, rate) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (year, currency) DO UPDATE SET rate = excluded.rate",
+                params![rate.year, rate.currency, rate.rate.to_string()],
+            )
+            .context("cannot record the exchange rate")?;
+        Ok(())
+    }
+
+    /// Forgets the rate of a year.
+    pub fn remove_rate(&self, id: i64) -> Result<()> {
+        self.connection
+            .execute("DELETE FROM year_rate WHERE id = ?1", [id])
+            .context("cannot remove the exchange rate")?;
+        Ok(())
+    }
+
     /// Forgets shared levels.
     pub fn remove_group(&self, id: i64) -> Result<()> {
         self.connection
@@ -213,6 +265,7 @@ mod tests {
         let expected = Agreements {
             groups: vec![group(&["W-1", "W-2"], &levels)],
             maximums: vec![maximum(&["W-1", "W-3"], 23_000_000)],
+            rates: Vec::new(),
         };
         assert_eq!(recorded.agreements(), expected);
         let (first, _) = recorded.groups.first().context("no group")?;
@@ -229,6 +282,31 @@ mod tests {
         assert_eq!(store.recorded()?, Recorded::default());
         // Nothing is left behind that would block the conditions.
         store.save_group(None, &group(&["W-2", "W-4"], &[7]))
+    }
+
+    #[test]
+    fn test_save_rate_keeps_one_rate_per_year_and_currency() -> Result<()> {
+        let store = Store::in_memory()?;
+        let rate = |year, currency: &str, rate| YearRate {
+            year,
+            currency: currency.to_owned(),
+            rate: Decimal::new(rate, 5),
+        };
+        store.save_rate(&rate(2025, "USD", 5))?;
+        store.save_rate(&rate(2025, "GBP", 87_654))?;
+        store.save_rate(&rate(2024, "USD", 108_000))?;
+        store.save_rate(&rate(2025, "USD", 123_456))?;
+        let expected = [
+            rate(2025, "USD", 123_456),
+            rate(2025, "GBP", 87_654),
+            rate(2024, "USD", 108_000),
+        ];
+        let recorded = store.recorded()?;
+        assert_eq!(recorded.agreements().rates, expected);
+        let (first, _) = recorded.rates.first().context("no rate")?;
+        store.remove_rate(*first)?;
+        assert_eq!(store.recorded()?.agreements().rates, expected[1..]);
+        Ok(())
     }
 
     #[test]

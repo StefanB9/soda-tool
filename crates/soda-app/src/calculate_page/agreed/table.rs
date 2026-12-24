@@ -35,10 +35,12 @@ impl Entries {
             0 => match entry.kind {
                 Kind::Levels => "Shared levels".into(),
                 Kind::Maximum => "Maximum".into(),
+                Kind::Rate => "Last year's rate".into(),
             },
             1 => entry.supplier.clone().into(),
             2 => entry.form.conditions.clone().into(),
             3 => format!("{}  {}", entry.form.currency, entry.form.amounts).into(),
+            _ if entry.id.is_none() && entry.kind == Kind::Rate => "Missing".into(),
             _ if entry.id.is_none() => "Suggested".into(),
             _ => SharedString::default(),
         }

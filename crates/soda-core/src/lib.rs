@@ -32,7 +32,7 @@ pub use crate::{
     calculate::{
         Agreements, Calculated, Calculation, CalculationSheets, Combined, Invoicing, Level,
         LevelGroup, Linked, Maximum, Problem, Results, Step, Taken, Terms, Total, Unit, Worth,
-        calculate,
+        YearRate, calculate,
     },
     calendar::date,
     check::{

@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rust_decimal::Decimal;
 
 pub use self::{
-    agreements::{Agreements, LevelGroup, Maximum},
+    agreements::{Agreements, LevelGroup, Maximum, YearRate},
     terms::{Combined, Invoicing, Level, Terms, Unit, Worth},
 };
 use crate::{
