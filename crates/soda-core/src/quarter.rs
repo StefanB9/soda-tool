@@ -47,6 +47,11 @@ impl Quarter {
         (1..self.number).map(move |number| Self { number, ..self })
     }
 
+    /// All quarters of its year, in order.
+    pub(crate) fn of_year(self) -> impl Iterator<Item = Self> {
+        (1..=4).map(move |number| Self { number, ..self })
+    }
+
     /// Its months, 1 to 12.
     pub fn months(self) -> [u8; 3] {
         let last = self.number * 3;
@@ -105,6 +110,7 @@ mod tests {
         let third = Quarter::new(2026, 3).context("a valid quarter")?;
         let earlier: Vec<_> = third.earlier_in_year().map(|q| q.to_string()).collect();
         assert_eq!(earlier, ["Q1 2026", "Q2 2026"]);
+        assert_eq!(third.of_year().nth(2), Some(third));
         assert!(Quarter::new(2025, 4) < Some(third));
         assert_eq!((third.year(), third.number()), (2026, 3));
         Ok(())

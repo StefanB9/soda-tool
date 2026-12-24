@@ -8,7 +8,9 @@ mod check;
 mod country;
 mod detail;
 mod error;
+mod headers;
 mod layout;
+mod output;
 mod propose;
 mod quarter;
 mod query;
@@ -43,6 +45,11 @@ pub use crate::{
     detail::{DetailColumn, DetailColumns},
     error::CoreError,
     layout::{AutoshipRows, Content, Formula, Grid, Value, read_rows},
+    output::{
+        Before, Billed, Billing, Hold, Layout, OutputBook, OutputCell, OutputCondition, OutputItem,
+        OutputKind, OutputSheet, OutputSheets, PastFile, Period, Progress, Reasons, ServiceCodes,
+        Share, Tidied, items, price_sheet, service_sheets, upload_rows,
+    },
     propose::{ByHand, Drift, NewFigure, Proposal, Status, propose},
     quarter::Quarter,
     query::QueryResult,

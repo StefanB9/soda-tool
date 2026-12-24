@@ -1,18 +1,18 @@
 //! Reads the terms of the conditions.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
-use rust_decimal::{Decimal, prelude::ToPrimitive};
+use rust_decimal::Decimal;
 
 use super::{
     Calculated, Invoicing, Level, Problem, Results, Step, Taken, Terms, Unit, results,
     volumes::{Lookup, Volumes},
 };
 use crate::{
-    check::{EXCEL_TO_1970, head_row, header, is_active, is_condition, number},
+    check::{head_row, is_active, is_condition, number},
     error::CoreError,
+    headers::Headers,
     layout::{Formula, Grid, Value, text},
-    quarter::Quarter,
 };
 
 /// The most levels a condition can have.
@@ -57,32 +57,14 @@ struct Columns {
 
 impl Columns {
     fn find(grid: &impl Grid, head: u32) -> Result<Self, CoreError> {
-        let (_, last_column) = grid.size();
-        let mut headers: HashMap<String, u32> = HashMap::new();
-        for column in 1..=last_column {
-            headers.entry(header(grid, head, column)).or_insert(column);
-        }
-        let named = |name: &str| {
-            let column = headers.get(name).copied();
-            column.ok_or_else(|| CoreError::NoColumn(name.to_owned()))
-        };
-        // The latest year's column of a header that ends with a year.
-        let latest = |start: &str| {
-            headers
-                .iter()
-                .filter_map(|(header, column)| {
-                    let year: u16 = header.strip_prefix(start)?.trim().parse().ok()?;
-                    Some((year, *column))
-                })
-                .max()
-                .map(|(_, column)| column)
-                .ok_or_else(|| CoreError::NoColumn(format!("{start} with a year")))
-        };
+        let headers = Headers::read(grid, head);
+        let named = |name: &str| headers.named(name);
+        let latest = |start: &str| headers.latest(start);
         let levels: Vec<(u32, u32)> = (1..=LEVELS)
             .map_while(|level| {
-                let from = headers.get(&format!("Growth level {level}"))?;
-                let discount = headers.get(&format!("Discount level {level}"))?;
-                Some((*from, *discount))
+                let from = headers.find(&format!("Growth level {level}"))?;
+                let discount = headers.find(&format!("Discount level {level}"))?;
+                Some((from, discount))
             })
             .collect();
         if levels.is_empty() {
@@ -206,20 +188,11 @@ impl<G: Grid> Line<'_, G> {
     }
 
     fn invoicing(&self) -> Result<Invoicing, Problem> {
-        let date = self.number(self.columns.date).and_then(|serial| {
-            let day = serial.to_u32()?.checked_sub(EXCEL_TO_1970)?;
-            Some(Quarter::of_day(day)?.number())
-        });
-        self.choice(
-            INVOICING,
-            self.columns.invoicing,
-            &[
-                ("quarterly", Invoicing::Quarterly),
-                ("bi-annually", Invoicing::BiAnnually),
-                ("annually", Invoicing::Annually),
-                ("one-off", Invoicing::OneOff(date)),
-            ],
-        )
+        let columns = self.columns;
+        Invoicing::read(&self.text(columns.invoicing), self.number(columns.date)).ok_or_else(|| {
+            let shows = self.grid.content(self.row, columns.invoicing).value;
+            unclear(INVOICING, shows)
+        })
     }
 
     fn terms(&self, lookup: &Lookup, taken: &mut BTreeSet<Taken>) -> Result<Terms, Problem> {

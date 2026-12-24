@@ -33,6 +33,14 @@ pub enum CoreError {
         /// What is wrong with it.
         reason: &'static str,
     },
+    /// A line of a file for accounting cannot be read.
+    #[error("row {row} of the file has {reason}")]
+    BadOutput {
+        /// The row, counted from 1.
+        row: u32,
+        /// What is wrong with it.
+        reason: &'static str,
+    },
 }
 
 #[cfg(test)]
@@ -68,6 +76,13 @@ mod tests {
                     reason: "no month",
                 },
                 "row 4 of the report has no month",
+            ),
+            (
+                CoreError::BadOutput {
+                    row: 5,
+                    reason: "no amount",
+                },
+                "row 5 of the file has no amount",
             ),
         ] {
             assert_eq!(error.to_string(), message);

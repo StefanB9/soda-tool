@@ -3,7 +3,9 @@
 #[cfg(test)]
 mod tests;
 
-use rust_decimal::{Decimal, RoundingStrategy};
+use rust_decimal::{Decimal, RoundingStrategy, prelude::ToPrimitive};
+
+use crate::{check::EXCEL_TO_1970, quarter::Quarter};
 
 /// The digits Excel rounds a base and a percentage to.
 const DIGITS: u32 = 4;
@@ -28,6 +30,23 @@ pub enum Invoicing {
     Annually,
     /// Once, in the quarter with this number; `None` without a date.
     OneOff(Option<u8>),
+}
+
+impl Invoicing {
+    /// Reads the word in the workbook and the date of a one-off.
+    pub(crate) fn read(word: &str, date: Option<Decimal>) -> Option<Self> {
+        let quarter = date.and_then(|serial| {
+            let day = serial.to_u32()?.checked_sub(EXCEL_TO_1970)?;
+            Some(Quarter::of_day(day)?.number())
+        });
+        match word {
+            "quarterly" => Some(Self::Quarterly),
+            "bi-annually" => Some(Self::BiAnnually),
+            "annually" => Some(Self::Annually),
+            "one-off" => Some(Self::OneOff(quarter)),
+            _ => None,
+        }
+    }
 }
 
 /// A level and the discount it gives.

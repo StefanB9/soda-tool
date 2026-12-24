@@ -159,7 +159,7 @@ pub(crate) mod test_support {
                     if let Some(formula) = text.strip_prefix('=') {
                         content.formula = Some(Formula::Own(formula.to_owned()));
                         content.value = Value::Number(1.into());
-                    } else if text.starts_with('#') {
+                    } else if text.starts_with('#') && !text.contains(char::is_lowercase) {
                         content.value = Value::Error((*text).to_owned());
                     } else if let Ok(number) = text.parse() {
                         content.value = Value::Number(number);
