@@ -35,13 +35,15 @@ pub(crate) fn percent(change: Decimal) -> String {
 
 /// The header of a VAT column as Excel shows it: "8%" for 0.08.
 pub(crate) fn vat_header(header: &str) -> String {
-    header.parse::<Decimal>().map_or_else(
-        |_| header.to_owned(),
-        |share| {
-            let percent = (share.round_dp(4) * Decimal::ONE_HUNDRED).normalize();
-            format!("{percent}%")
-        },
-    )
+    header
+        .parse::<Decimal>()
+        .map_or_else(|_| header.to_owned(), share)
+}
+
+/// A share in percent: "2.25%" for 0.0225.
+pub(crate) fn share(share: Decimal) -> String {
+    let percent = (share.round_dp(4) * Decimal::ONE_HUNDRED).normalize();
+    format!("{percent}%")
 }
 
 /// A quarter, such as "Q3 2026".

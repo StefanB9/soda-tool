@@ -1,12 +1,14 @@
 //! The check page: what is wrong with a workbook copy.
 
+mod changes;
 mod table;
 
-use std::path::PathBuf;
+use std::{mem, path::PathBuf};
 
+use anyhow::Result;
 use gpui_kit::{
-    AppContext, Context, Div, Entity, EventEmitter, InteractiveElement, IntoElement, ParentElement,
-    Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
+    App, AppContext, Context, Div, Entity, EventEmitter, InteractiveElement, IntoElement,
+    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
     base::TestSupportExt,
     component::{
         ActiveTheme, Disableable, Selectable,
@@ -21,13 +23,14 @@ use gpui_kit::{
     prelude::FluentBuilder,
     px,
 };
-use soda_core::{Finding, Place};
-use soda_store::Accepted;
+use soda_core::{Finding, Place, Snapshot};
+use soda_store::{Accepted, CheckedCopy};
 use tracing::error;
 
-use self::table::Findings;
+use self::{changes::ChangesView, table::Findings};
 use crate::{
     app::{SharedStore, Today},
+    changes::Changes,
     files::{self, Checked},
     findings::{FindingList, FindingTab, Standing, words::words},
     review::Closed,
@@ -46,9 +49,12 @@ pub(crate) struct CheckPage {
     table: Entity<TableState<Findings>>,
     /// Why the user accepts the selected finding.
     reason: Entity<InputState>,
+    changes: Entity<ChangesView>,
+    /// True if the changes are shown instead of the findings.
+    shows_changes: bool,
     selected: Option<usize>,
     error: Option<SharedString>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl EventEmitter<Closed> for CheckPage {}
@@ -56,16 +62,27 @@ impl EventEmitter<Closed> for CheckPage {}
 impl CheckPage {
     /// The findings of a workbook.
     pub(crate) fn new(
-        checked: Checked,
+        mut checked: Checked,
         store: &SharedStore,
         today: Today,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (accepted, error) = match store.borrow().accepted() {
+        let (accepted, mut error) = match store.borrow().accepted() {
             Ok(accepted) => (accepted, None),
             Err(error) => (Vec::new(), Some(format!("{error:#}").into())),
         };
+        let snapshot = mem::take(&mut checked.check.snapshot);
+        let name = files::file_name(&checked.path);
+        let changes = match remember(store, &name, today, &snapshot) {
+            Ok((own, copies)) => Changes::new(snapshot, copies, Some(own)),
+            Err(problem) => {
+                error!(error = format!("{problem:#}"), "cannot remember the copy");
+                error = Some(format!("{problem:#}").into());
+                Changes::new(snapshot, Vec::new(), None)
+            }
+        };
+        let changes = cx.new(|cx| ChangesView::new(changes, store, window, cx));
         let list = FindingList::new(checked.check, today.quarter, accepted);
         let table = cx.new(|cx| {
             TableState::new(Findings::new(list), window, cx)
@@ -88,6 +105,8 @@ impl CheckPage {
                     cx.notify();
                 }
             }),
+            // The tab shows their number.
+            cx.observe(&changes, |_, _, cx| cx.notify()),
         ];
         Self {
             path: checked.path,
@@ -95,6 +114,8 @@ impl CheckPage {
             today,
             table,
             reason,
+            changes,
+            shows_changes: false,
             selected: None,
             error,
             _subscriptions: subscriptions,
@@ -118,6 +139,7 @@ impl CheckPage {
 
     fn show_tab(&mut self, tab: FindingTab, cx: &mut Context<Self>) {
         self.selected = None;
+        self.shows_changes = false;
         self.table.update(cx, |table, cx| {
             table.delegate_mut().set_tab(tab);
             table.clear_selection(cx);
@@ -146,7 +168,7 @@ impl CheckPage {
     }
 
     /// Shows what the database has after a change.
-    fn changed(&mut self, result: anyhow::Result<()>, cx: &mut Context<Self>) {
+    fn changed(&mut self, result: Result<()>, cx: &mut Context<Self>) {
         match result.and_then(|()| self.store.borrow().accepted()) {
             Ok(accepted) => {
                 self.error = None;
@@ -184,10 +206,18 @@ impl CheckPage {
                 Button::new(("check-tab", index))
                     .ghost()
                     .label(format!("{name}  {count}"))
-                    .selected(tab == shown)
+                    .selected(tab == shown && !self.shows_changes)
                     .on_click(cx.listener(move |this, _, _, cx| this.show_tab(tab, cx)))
             })
             .collect();
+        let changes = Button::new("check-changes")
+            .ghost()
+            .label(format!("Changes  {}", self.changes.read(cx).count(cx)))
+            .selected(self.shows_changes)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.shows_changes = true;
+                cx.notify();
+            }));
         h_flex()
             .gap_4()
             .child(
@@ -196,7 +226,7 @@ impl CheckPage {
                     .label("← Files")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Closed))),
             )
-            .child(h_flex().gap_1().children(tabs))
+            .child(h_flex().gap_1().children(tabs).child(changes))
             .child(
                 div()
                     .flex_1()
@@ -329,31 +359,45 @@ impl Render for CheckPage {
             .gap_3()
             .child(self.header(cx))
             .children(error)
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .gap_3()
-                    .items_start()
-                    .child(
-                        div()
-                            .h_full()
-                            .flex_1()
-                            .min_w_0()
-                            .child(DataTable::new(&self.table).accessibility_label("Findings")),
-                    )
-                    .child(
-                        div()
-                            .id("check-panel")
-                            .h_full()
-                            .w(px(480.))
-                            .flex_none()
-                            .overflow_y_scroll()
-                            .border_1()
-                            .border_color(cx.theme().border)
-                            .rounded(cx.theme().radius)
-                            .child(self.panel(cx)),
-                    ),
-            )
+            .child(if self.shows_changes {
+                self.changes.clone().into_any_element()
+            } else {
+                let table = DataTable::new(&self.table).accessibility_label("Findings");
+                beside(table, "check-panel", self.panel(cx), cx).into_any_element()
+            })
     }
+}
+
+/// Remembers a checked copy; returns its number and all copies.
+fn remember(
+    store: &SharedStore,
+    name: &str,
+    today: Today,
+    snapshot: &Snapshot,
+) -> Result<(i64, Vec<CheckedCopy>)> {
+    let mut store = store.borrow_mut();
+    let own = store.save_copy(name, today.day, snapshot)?;
+    Ok((own, store.copies()?))
+}
+
+/// A table with a panel about the selected row next to it.
+fn beside(table: impl IntoElement, id: &'static str, panel: Div, cx: &App) -> Div {
+    h_flex()
+        .flex_1()
+        .min_h_0()
+        .gap_3()
+        .items_start()
+        .child(div().h_full().flex_1().min_w_0().child(table))
+        .child(
+            div()
+                .id(id)
+                .h_full()
+                .w(px(480.))
+                .flex_none()
+                .overflow_y_scroll()
+                .border_1()
+                .border_color(cx.theme().border)
+                .rounded(cx.theme().radius)
+                .child(panel),
+        )
 }

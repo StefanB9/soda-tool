@@ -260,6 +260,27 @@ fn check_accepts_a_finding_until_it_gets_worse(cx: &mut TestAppContext) -> Resul
     Ok(())
 }
 
+fn changes_compare_with_the_last_copy(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("changes", cx)?;
+    app.check(&["W-2"])?;
+    app.click("check-changes")?;
+    assert!(app.shows("changes-first")?, "there is no earlier copy");
+    for _ in 0..2 {
+        app.click("check-back")?;
+        app.check(&["W-2", "W-3"])?;
+        assert!(!app.shows("changes-copy")?, "findings come first");
+        app.click("check-changes")?;
+        assert!(app.shows("changes-copy")?);
+        assert!(!app.shows("changes-empty")?, "W-3 is new");
+        assert!(!app.shows("change-fields")?);
+        app.click(("change-row", 0_usize))?;
+        assert!(app.shows("change-fields")?);
+    }
+    app.click(("check-tab", 0_usize))?;
+    assert!(!app.shows("changes-copy")?);
+    Ok(())
+}
+
 fn check_says_why_a_workbook_is_refused(cx: &mut TestAppContext) -> Result<()> {
     let mut app = Harness::new("refused", cx)?;
     let book = app.dir.file("book.xlsx", &report_book()?)?;
@@ -487,4 +508,9 @@ fn test_check_accepts_a_finding_until_it_gets_worse(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn test_check_says_why_a_workbook_is_refused(cx: &mut TestAppContext) {
     check(&check_says_why_a_workbook_is_refused(cx));
+}
+
+#[gpui_kit::test]
+fn test_changes_compare_with_the_last_copy(cx: &mut TestAppContext) {
+    check(&changes_compare_with_the_last_copy(cx));
 }

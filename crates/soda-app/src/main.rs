@@ -3,6 +3,7 @@
 
 mod app;
 mod book;
+mod changes;
 mod check_page;
 mod checking;
 mod files;
