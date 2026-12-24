@@ -24,7 +24,7 @@ recalculates the conditions and builds the SAP output. It does not replace the w
 | 2. Fill | App window, file loading, supplier matching, review, filled copy | One past quarter's manual figures match what was entered by hand, or each difference is explained |
 | 3. Check | Errors, missing matches, query data compared with its sources, changes since the last copy | It finds the known error cells; a finding can be accepted with a reason |
 | 4. Calculate | Each condition calculated separately and compared with Excel | Every condition matches, has an explained difference, or is marked "not supported yet" |
-| 5. Outputs | SAP upload sheet, purchase price reduction file, service file | They match a past closing and their totals agree |
+| 5. Outputs | SAP upload sheet, purchase price reduction file, service file, accruals | They match a past closing and their totals agree |
 
 If stage 1 fails, work stops until the approach is agreed again: every other stage depends on it.
 Each stage gets its own approved plan before it is built, and ends with exact manual test steps.
