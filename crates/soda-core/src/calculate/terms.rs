@@ -39,6 +39,16 @@ pub struct Level {
     pub discount: Decimal,
 }
 
+/// The purchases of all conditions that share their levels, in the currency
+/// of the levels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Combined {
+    /// The volume that counts.
+    pub volume: Decimal,
+    /// Last year's volume, or the one agreed as last year's.
+    pub last_year: Decimal,
+}
+
 /// What a condition says, with the volumes it applies to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Terms {
@@ -62,6 +72,8 @@ pub struct Terms {
     pub discount_in: Unit,
     /// The percentage rises evenly between two levels.
     pub interpolated: bool,
+    /// The purchases that decide the level, if other conditions share it.
+    pub combined: Option<Combined>,
     /// When it is invoiced.
     pub invoicing: Invoicing,
     /// Only signed conditions are invoiced.
@@ -93,13 +105,15 @@ impl Terms {
         } else {
             self.estimate
         };
+        // Shared levels are reached together.
+        let volume = self.combined.map_or(base, |combined| combined.volume);
         let growth = match self.levels_in {
-            Unit::Percent => self.growth.or_else(|| self.growth_of(base)),
+            Unit::Percent => self.growth.or_else(|| self.growth_of(volume)),
             Unit::Amount => None,
         };
         let measured = match self.levels_in {
             Unit::Percent => growth,
-            Unit::Amount => Some(base),
+            Unit::Amount => Some(volume),
         };
         let reached = measured.and_then(|measured| {
             // Excel rounds an amount up first, so that a last digit cannot
@@ -145,14 +159,16 @@ impl Terms {
         }
     }
 
-    /// The growth of the base; `None` if there is nothing to compare it with.
-    fn growth_of(&self, base: Decimal) -> Option<Decimal> {
-        let before = if self.incremental {
+    /// The growth of a volume; `None` if there is nothing to compare it with.
+    fn growth_of(&self, volume: Decimal) -> Option<Decimal> {
+        let before = if let Some(combined) = self.combined {
+            combined.last_year
+        } else if self.incremental {
             self.agreed?
         } else {
             self.agreed.unwrap_or(self.last_year)
         };
-        let ratio = base.checked_div(before)?;
+        let ratio = volume.checked_div(before)?;
         Some(if self.incremental {
             ratio
         } else {

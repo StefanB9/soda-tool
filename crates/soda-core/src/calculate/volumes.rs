@@ -1,6 +1,6 @@
 //! The purchase volumes and exchange rates of the workbook.
 
-use std::collections::{HashMap, hash_map::Entry};
+use std::collections::{BTreeMap, HashMap, hash_map::Entry};
 
 use rust_decimal::Decimal;
 
@@ -73,7 +73,7 @@ pub(super) struct Lookup {
     /// Figures entered by hand, by supplier and description.
     figures: HashMap<FigureKey, Volumes>,
     /// Units of a currency per euro.
-    rates: HashMap<String, Decimal>,
+    rates: BTreeMap<String, Decimal>,
 }
 
 impl Lookup {
@@ -97,6 +97,11 @@ impl Lookup {
             .get(&figure_key(supplier, description))
             .copied()
             .unwrap_or(Volumes::NONE)
+    }
+
+    /// Units of each currency per euro.
+    pub(super) fn into_rates(self) -> BTreeMap<String, Decimal> {
+        self.rates
     }
 
     /// Units of a currency per euro.
@@ -182,7 +187,7 @@ fn by_hand(grid: &impl Grid) -> Result<HashMap<FigureKey, Volumes>, CoreError> {
     Ok(found)
 }
 
-fn rates(grid: &impl Grid) -> Result<HashMap<String, Decimal>, CoreError> {
+fn rates(grid: &impl Grid) -> Result<BTreeMap<String, Decimal>, CoreError> {
     let (last_row, last_column) = grid.size();
     let (head, column) = (1..=last_row.min(HEADER_ROWS))
         .flat_map(|row| (1..=last_column).map(move |column| (row, column)))

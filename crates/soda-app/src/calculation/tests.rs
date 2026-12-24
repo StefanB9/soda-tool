@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
 use rust_decimal::Decimal;
-use soda_core::{Invoicing, Level, Problem, Results, Step, Taken, Terms, Unit};
+use soda_core::{Combined, Invoicing, Level, Problem, Results, Step, Taken, Terms, Unit};
 
 use super::{
     words::{explanation, reason, steps, taken, terms},
@@ -46,6 +46,7 @@ fn rules() -> Terms {
         ],
         discount_in: Unit::Percent,
         interpolated: false,
+        combined: None,
         invoicing: Invoicing::Quarterly,
         signed: true,
     }
@@ -64,6 +65,7 @@ fn condition(id: &str, excel: &str) -> Calculated {
         app: Ok(results("20")),
         excel: results(excel),
         taken: BTreeSet::new(),
+        capped: false,
         typed: BTreeSet::new(),
     }
 }
@@ -83,6 +85,7 @@ fn list(
     let calculation = Calculation {
         quarter: Quarter::new(2026, quarter),
         conditions,
+        ..Calculation::default()
     };
     let today = Quarter::new(2027, 1).context("a valid quarter")?;
     Ok(CalculationList::new(calculation, today, accepted))
@@ -160,6 +163,10 @@ fn test_reason_names_the_first_step() {
     typed.typed.insert(Step::Base);
     assert_eq!(reason(&typed), "Base typed in by hand");
     assert!(explanation(&typed).contains("Base"));
+    let mut capped = condition("W-1", "30");
+    capped.capped = true;
+    assert_eq!(reason(&capped), "Maximum reached");
+    assert!(explanation(&capped).contains("maximum"));
     let mut error = condition("W-1", "0");
     error.excel.value = None;
     assert_eq!(reason(&error), "Excel shows an error");
@@ -174,6 +181,11 @@ fn test_reason_names_the_first_step() {
             },
             "Unclear entry",
         ),
+        (
+            Problem::Partner("W-7".to_owned()),
+            "Another condition is missing",
+        ),
+        (Problem::LevelCount, "Shared levels do not fit"),
     ] {
         let found = unclear(problem);
         assert_eq!(reason(&found), words);
@@ -243,6 +255,15 @@ fn test_terms_say_what_was_agreed() {
             "500.00 from 5% growth",
         ]
     );
+    let shared = Terms {
+        combined: Some(Combined {
+            volume: number("5000"),
+            last_year: number("4000"),
+        }),
+        ..rules()
+    };
+    let combined = "Combined purchases: 5,000.00, last year 4,000.00".to_owned();
+    assert!(terms(&shared).contains(&combined));
     let growing = Terms {
         agreed: Some(number("900")),
         levels_in: Unit::Percent,

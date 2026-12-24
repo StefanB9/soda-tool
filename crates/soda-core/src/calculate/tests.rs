@@ -85,6 +85,20 @@ fn line(changes: &[(&'static str, &'static str)]) -> Result<Vec<&'static str>> {
     Ok(line)
 }
 
+/// A conditions sheet with one line per set of changes to `GOOD`, from row 4
+/// on, and what finds a column by its header.
+pub(super) fn sheet(
+    lines: &[&[(&'static str, &'static str)]],
+) -> Result<(Cells, impl Fn(&str) -> Option<u32>)> {
+    let lines = lines
+        .iter()
+        .map(|changes| line(changes))
+        .collect::<Result<Vec<_>>>()?;
+    let [conditions, ..] = sheets(&lines);
+    let find = |header: &str| u32::try_from(column(header).ok()?).ok()?.checked_add(1);
+    Ok((conditions, find))
+}
+
 fn sheets(lines: &[Vec<&'static str>]) -> [Cells; 4] {
     let mut rows = vec![HEAD.as_slice()];
     rows.extend(lines.iter().map(Vec::as_slice));

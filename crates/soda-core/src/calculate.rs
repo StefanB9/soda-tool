@@ -1,16 +1,21 @@
 //! Calculates every condition again, to compare it with Excel's results.
 
+mod agreements;
+mod links;
 mod read;
 mod terms;
 #[cfg(test)]
 mod tests;
 mod volumes;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rust_decimal::Decimal;
 
-pub use self::terms::{Invoicing, Level, Terms, Unit, Worth};
+pub use self::{
+    agreements::{Agreements, LevelGroup, Maximum},
+    terms::{Combined, Invoicing, Level, Terms, Unit, Worth},
+};
 use crate::{
     check::{Acceptance, quarter_of},
     error::CoreError,
@@ -41,6 +46,11 @@ pub enum Problem {
     NoVolumes,
     /// Its volumes show an error.
     VolumeError,
+    /// A condition it shares a level or a maximum with is not in the workbook,
+    /// does not count or cannot be calculated.
+    Partner(String),
+    /// Its shared levels are not as many as its discounts.
+    LevelCount,
     /// A column of its line has something unexpected.
     Unclear {
         /// The column's header.
@@ -124,6 +134,8 @@ pub struct Calculated {
     pub excel: Results,
     /// What was taken from Excel.
     pub taken: BTreeSet<Taken>,
+    /// True if a maximum lowered its value or an amount to be invoiced.
+    pub capped: bool,
     /// The steps whose results are typed into Excel, not calculated there.
     pub typed: BTreeSet<Step>,
 }
@@ -135,17 +147,48 @@ pub struct Calculation {
     pub quarter: Option<Quarter>,
     /// The conditions, from top to bottom.
     pub conditions: Vec<Calculated>,
+    /// Units of each currency per euro.
+    pub rates: BTreeMap<String, Decimal>,
+    /// The conditions that share levels by their formulas.
+    pub linked: Vec<Linked>,
+}
+
+/// Conditions whose level formulas refer to each other.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Linked {
+    /// What the formulas seem to say.
+    pub group: LevelGroup,
+    /// The row with their total, if there is one.
+    pub total: Option<Total>,
+}
+
+/// Excel's total of conditions that share levels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Total {
+    /// Its row in the conditions sheet.
+    pub row: u32,
+    /// True if it counts towards the results, on top of its conditions.
+    pub counts: bool,
+    /// Its volume.
+    pub volume: Option<Decimal>,
+    /// Its volume last year.
+    pub last_year: Option<Decimal>,
 }
 
 impl Calculated {
-    /// What to keep when the user accepts the difference. A difference in the
-    /// other direction is another one.
-    pub fn acceptance(&self) -> Acceptance {
-        let member = if self.id.is_empty() {
+    /// What identifies it: its number, or else its supplier and description.
+    pub fn member(&self) -> String {
+        if self.id.is_empty() {
             format!("{}: {}", self.supplier, self.description)
         } else {
             self.id.clone()
-        };
+        }
+    }
+
+    /// What to keep when the user accepts the difference. A difference in the
+    /// other direction is another one.
+    pub fn acceptance(&self) -> Acceptance {
+        let member = self.member();
         let effect = self.effect();
         let kind = match (&self.app, effect) {
             (Err(_), _) => "unclear",
@@ -226,11 +269,27 @@ fn same_quarters(app: &Results, excel: &Results) -> bool {
         .all(|(app, excel)| same(app, excel))
 }
 
+/// The app's results, in the form Excel shows them.
+fn results(terms: &Terms, rate: Decimal) -> Results {
+    let worth = terms.worth();
+    Results {
+        estimate: Some(terms.estimate),
+        base: Some(worth.base),
+        growth: worth.growth,
+        level: worth.level.map(Decimal::from),
+        percent: worth.percent,
+        value: worth.value.checked_div(rate),
+        quarters: worth.quarters.map(Some),
+    }
+}
+
 /// Calculates every condition that counts, from top to bottom.
 pub fn calculate<G: Grid>(sheets: &CalculationSheets<'_, G>) -> Result<Calculation, CoreError> {
     let lookup = volumes::Lookup::new(sheets.figures, sheets.base, sheets.info)?;
     Ok(Calculation {
         quarter: quarter_of(sheets.conditions, sheets.info),
         conditions: read::conditions(sheets.conditions, &lookup)?,
+        rates: lookup.into_rates(),
+        linked: links::linked(sheets.conditions)?,
     })
 }

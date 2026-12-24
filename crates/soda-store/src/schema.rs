@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 5] = [
+pub(crate) const STEPS: [&str; 6] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -117,6 +117,34 @@ pub(crate) const STEPS: [&str; 5] = [
     CREATE TABLE source_file (
         sheet TEXT PRIMARY KEY,
         path TEXT NOT NULL
+    ) STRICT;
+",
+    "
+    CREATE TABLE level_group (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        currency TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE level_group_member (
+        -- The levels of a condition can be shared only once.
+        condition TEXT PRIMARY KEY,
+        level_group INTEGER NOT NULL REFERENCES level_group ON DELETE CASCADE
+    ) STRICT;
+    CREATE TABLE level_group_level (
+        level_group INTEGER NOT NULL REFERENCES level_group ON DELETE CASCADE,
+        number INTEGER NOT NULL,
+        -- A volume or a growth such as 0.05, as text.
+        start TEXT NOT NULL,
+        PRIMARY KEY (level_group, number)
+    ) STRICT;
+    CREATE TABLE maximum (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        currency TEXT NOT NULL,
+        amount TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE maximum_member (
+        maximum INTEGER NOT NULL REFERENCES maximum ON DELETE CASCADE,
+        condition TEXT NOT NULL,
+        PRIMARY KEY (maximum, condition)
     ) STRICT;
 ",
 ];

@@ -1,7 +1,7 @@
 //! A calculation in words.
 
 use rust_decimal::Decimal;
-use soda_core::{Calculated, Invoicing, Problem, Step, Taken, Terms, Unit};
+use soda_core::{Calculated, Combined, Invoicing, Problem, Step, Taken, Terms, Unit};
 
 use crate::text;
 
@@ -23,8 +23,11 @@ pub(crate) fn reason(condition: &Calculated) -> String {
         Err(Problem::NoVolumes) => "Supplier not in Base Data".to_owned(),
         Err(Problem::VolumeError) => "Its purchases show an error".to_owned(),
         Err(Problem::Unclear { .. }) => "Unclear entry".to_owned(),
+        Err(Problem::Partner(_)) => "Another condition is missing".to_owned(),
+        Err(Problem::LevelCount) => "Shared levels do not fit".to_owned(),
         Ok(_) if !condition.differs() => String::new(),
         Ok(_) if condition.effect().is_none() => "Excel shows an error".to_owned(),
+        Ok(_) if condition.capped => "Maximum reached".to_owned(),
         Ok(_) => condition
             .first_difference()
             .map_or_else(String::new, |step| {
@@ -83,11 +86,21 @@ pub(crate) fn explanation(condition: &Calculated) -> String {
             "The column \"{column}\" in row {row} of \"Combined - Details\" shows \"{shows}\", \
              which the app does not understand."
         ),
+        Err(Problem::Partner(partner)) => format!(
+            "It shares its levels or a maximum with {partner}, which does not count in this \
+             workbook or cannot be calculated."
+        ),
+        Err(Problem::LevelCount) => "The recorded levels are not as many as the discounts in the \
+                                     workbook. Correct them under \"Groups and maximums\"."
+            .to_owned(),
         Ok(_) if !condition.differs() => "The app and Excel agree.".to_owned(),
         Ok(_) if condition.effect().is_none() => format!(
             "Excel shows no amount in row {row} of \"Combined - Details\", but the app can \
              calculate one."
         ),
+        Ok(_) if condition.capped => "The recorded maximum is used up, so the app counts less \
+                                      than the terms alone would give."
+            .to_owned(),
         Ok(_) => condition
             .first_difference()
             .map_or_else(String::new, |step| {
@@ -162,6 +175,12 @@ pub(crate) fn terms(terms: &Terms) -> Vec<String> {
         } else if terms.levels_in == Unit::Percent {
             lines.push(format!("Growth is measured on {agreed}"));
         }
+    }
+    if let Some(Combined { volume, last_year }) = terms.combined {
+        let (volume, last_year) = (text::amount(volume), text::amount(last_year));
+        lines.push(format!(
+            "Combined purchases: {volume}, last year {last_year}"
+        ));
     }
     lines.extend(terms.levels.iter().map(|level| {
         let discount = match terms.discount_in {

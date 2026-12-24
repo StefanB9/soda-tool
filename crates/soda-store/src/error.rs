@@ -20,6 +20,9 @@ pub enum StoreError {
     /// A figure of a checked copy makes no sense.
     #[error("the saved figure \"{0}\" of a checked copy cannot be read")]
     BadFigure(String),
+    /// A recorded level or maximum makes no sense.
+    #[error("the recorded amount \"{0}\" cannot be read")]
+    BadAmount(String),
 }
 
 #[cfg(test)]
@@ -47,6 +50,10 @@ mod tests {
         assert_eq!(
             StoreError::BadFigure("much".to_owned()).to_string(),
             "the saved figure \"much\" of a checked copy cannot be read"
+        );
+        assert_eq!(
+            StoreError::BadAmount("much".to_owned()).to_string(),
+            "the recorded amount \"much\" cannot be read"
         );
     }
 }

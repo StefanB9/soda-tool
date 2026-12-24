@@ -29,6 +29,7 @@ fn flat() -> Terms {
         levels: levels(&[("0", "0.02")]),
         discount_in: Unit::Percent,
         interpolated: false,
+        combined: None,
         invoicing: Invoicing::Quarterly,
         signed: true,
     }
@@ -149,6 +150,34 @@ fn test_worth_interpolates_between_two_levels() {
         ..terms
     };
     assert_eq!(growing.worth().percent, Some(number("0.015")));
+}
+
+#[test]
+fn test_worth_takes_the_level_from_the_combined_volume() {
+    let shared = Terms {
+        levels: levels(&[("1000", "0.01"), ("3000", "0.03")]),
+        interpolated: true,
+        combined: Some(Combined {
+            volume: number("2000"),
+            last_year: number("1600"),
+        }),
+        estimate: number("100"),
+        ..flat()
+    };
+    let worth = shared.worth();
+    assert_eq!((worth.base, worth.level), (number("100"), Some(1)));
+    assert_eq!(worth.percent, Some(number("0.02")), "interpolated once");
+    assert_eq!(worth.value, number("2"));
+    let growing = Terms {
+        levels_in: Unit::Percent,
+        levels: levels(&[("0.25", "0.05")]),
+        // The combined volumes already use what was agreed.
+        agreed: Some(number("9")),
+        ..shared
+    };
+    let worth = growing.worth();
+    assert_eq!(worth.growth, Some(number("0.25")));
+    assert_eq!(worth.value, number("5"));
 }
 
 #[test]

@@ -2,6 +2,7 @@
 //! stays the master: the figures of checked copies
 //! are kept only to show what changed.
 
+mod agreements;
 mod copies;
 mod error;
 mod findings;
@@ -15,7 +16,7 @@ use std::{fs, path::Path};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension};
 
-pub use crate::{copies::CheckedCopy, error::StoreError, findings::Accepted};
+pub use crate::{agreements::Recorded, copies::CheckedCopy, error::StoreError, findings::Accepted};
 
 /// The setting that holds the autoshipment query.
 const QUERY: &str = "autoship-query";

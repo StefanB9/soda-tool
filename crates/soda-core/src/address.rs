@@ -1,5 +1,8 @@
 //! Cell addresses as text.
 
+/// The most rows taken from one range; whole columns are no links.
+const MOST_ROWS: usize = 50;
+
 /// A column's letters: 1 is A, 27 is AA.
 pub(crate) fn column_letters(mut column: u32) -> String {
     let mut letters = Vec::with_capacity(3);
@@ -8,6 +11,27 @@ pub(crate) fn column_letters(mut column: u32) -> String {
         column = (column - 1) / 26;
     }
     letters.iter().rev().collect()
+}
+
+/// The rows a formula refers to on its own sheet, with all rows of a range.
+pub(crate) fn own_rows(formula: &str) -> Vec<u32> {
+    let is_part = |c: char| c.is_alphanumeric() || matches!(c, '$' | '_' | '.' | '!' | ':' | '\'');
+    let mut rows = Vec::new();
+    // Texts in quotes and names with spaces stand at odd positions.
+    for plain in formula.split('"').step_by(2) {
+        for part in plain.split_inclusive(|c| !is_part(c)) {
+            // A name before a bracket is a function, such as LOG10.
+            if part.contains(['!', '\'', '(']) {
+                continue;
+            }
+            let part = part.trim_end_matches(|c| !is_part(c));
+            let (first, last) = part.split_once(':').unwrap_or((part, part));
+            if let (Some((_, top)), Some((_, bottom))) = (cell(first), cell(last)) {
+                rows.extend((top..=bottom).take(MOST_ROWS));
+            }
+        }
+    }
+    rows
 }
 
 /// Reads `T4`, `$T$4` and the like as column and row.
@@ -68,6 +92,23 @@ pub(crate) fn sheet_name(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_own_rows_leaves_out_other_sheets_and_texts() {
+        for (formula, rows) in [
+            ("CN466", vec![466]),
+            (
+                "IF(SUM($BO331:$BO333)>13000000,1,13000000)",
+                vec![331, 332, 333],
+            ),
+            ("IF(BO526+(BO527*Info!J4)>1,1,1)", vec![526, 527]),
+            ("AVERAGE(Info!$N$5:$P$5)*A1", vec![1]),
+            ("'My sheet'!A1+IF(B2=\"C3\",0,ROUND(D4,2))", vec![2, 4]),
+            ("SUM(A:A)+LOG10(2)", vec![]),
+        ] {
+            assert_eq!(own_rows(formula), rows, "{formula}");
+        }
+    }
 
     #[test]
     fn test_column_letters_match_excel() {

@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 
 use super::{
-    Calculated, Invoicing, Level, Problem, Results, Step, Taken, Terms, Unit,
+    Calculated, Invoicing, Level, Problem, Results, Step, Taken, Terms, Unit, results,
     volumes::{Lookup, Volumes},
 };
 use crate::{
@@ -268,6 +268,7 @@ impl<G: Grid> Line<'_, G> {
             levels: self.levels(taken)?,
             discount_in,
             interpolated: self.choice(INTERPOLATION, columns.interpolation, &answers)?,
+            combined: None,
             invoicing,
             signed: self.text(columns.signed) == "yes",
         })
@@ -336,22 +337,9 @@ impl<G: Grid> Line<'_, G> {
             app,
             excel: self.excel(),
             taken,
+            capped: false,
             typed: self.typed(),
         })
-    }
-}
-
-/// The app's results, in the form Excel shows them.
-fn results(terms: &Terms, rate: Decimal) -> Results {
-    let worth = terms.worth();
-    Results {
-        estimate: Some(terms.estimate),
-        base: Some(worth.base),
-        growth: worth.growth,
-        level: worth.level.map(Decimal::from),
-        percent: worth.percent,
-        value: worth.value.checked_div(rate),
-        quarters: worth.quarters.map(Some),
     }
 }
 

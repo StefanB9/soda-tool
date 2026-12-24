@@ -30,8 +30,9 @@ use rust_decimal::Decimal;
 pub use crate::{
     amount::{AmountFormula, amount_text},
     calculate::{
-        Calculated, Calculation, CalculationSheets, Invoicing, Level, Problem, Results, Step,
-        Taken, Terms, Unit, Worth, calculate,
+        Agreements, Calculated, Calculation, CalculationSheets, Combined, Invoicing, Level,
+        LevelGroup, Linked, Maximum, Problem, Results, Step, Taken, Terms, Total, Unit, Worth,
+        calculate,
     },
     calendar::date,
     check::{
