@@ -1,6 +1,6 @@
 # Stage 4: calculate and compare
 
-Approved 2026-12-24. Part of the [roadmap](00-roadmap.md).
+Approved 2026-12-24, built 2026-12-24; the manual tests are open. Part of the [roadmap](00-roadmap.md).
 
 The user opens a workbook copy. A new **Calculate** page lists every condition where the app and
 Excel disagree, the largest difference in euros first. It changes nothing in the workbook.
@@ -43,6 +43,8 @@ calculation step by step. Differences can be accepted.
 
 - **Groups:** the user records once which conditions share a level, and the real levels. The app
   suggests groups from the formulas; the user confirms or corrects them.
+- **Excel's total row** is only compared, never used. A total that counts on top of its conditions
+  is reported.
 - **Maximums:** an amount for one condition or for several together. The quarters use it up in
   order.
 - Both are kept in the local database, not in the workbook.
