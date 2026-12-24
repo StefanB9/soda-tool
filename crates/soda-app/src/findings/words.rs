@@ -156,11 +156,10 @@ pub(crate) fn data_name(data: Data) -> &'static str {
 /// What, why and advice for a sheet that differs from its file.
 fn outdated(data: Data, running: bool, places: usize) -> (String, String, String) {
     let name = data_name(data);
-    let figures = text::count(places, "figure");
     if running {
         return (
             format!("{name}: months after the quarter differ"),
-            format!("{figures} of months that are still running differ from the file."),
+            format!("Figures of months still running that are different in the file: {places}."),
             "Nothing needs to be done for this quarter. The next refresh takes them over."
                 .to_owned(),
         );
@@ -180,8 +179,8 @@ fn outdated(data: Data, running: bool, places: usize) -> (String, String, String
         }
     };
     (
-        format!("{name}: older than the file"),
-        format!("{figures} differ from the file that the sheet takes them from."),
+        format!("{name}: not as in the file"),
+        format!("Figures that are different in the file the sheet is read from: {places}."),
         advice.to_owned(),
     )
 }

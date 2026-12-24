@@ -1,6 +1,6 @@
 # Stage 3: check page
 
-Approved 2026-12-24. Part of the [roadmap](00-roadmap.md).
+Approved 2026-12-24, built 2026-12-24; the manual tests are open. Part of the [roadmap](00-roadmap.md).
 
 The user opens a workbook copy that Excel has recalculated and clicks **Check workbook**. The page
 lists what is wrong, sorted by its effect on money. It changes nothing in the workbook.

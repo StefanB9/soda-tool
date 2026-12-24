@@ -12,6 +12,8 @@ use soda_store::Accepted;
 pub(crate) enum FindingTab {
     /// A condition's amount is or may be wrong.
     Affects,
+    /// A sheet is older than its source.
+    Outdated,
     /// No condition depends on it.
     Harmless,
     /// The user accepted it for this quarter.
@@ -20,7 +22,12 @@ pub(crate) enum FindingTab {
 
 impl FindingTab {
     /// All of them, in order.
-    pub(crate) const ALL: [Self; 3] = [Self::Affects, Self::Harmless, Self::Accepted];
+    pub(crate) const ALL: [Self; 4] = [
+        Self::Affects,
+        Self::Outdated,
+        Self::Harmless,
+        Self::Accepted,
+    ];
 }
 
 /// Where a finding stands.
@@ -103,7 +110,8 @@ impl FindingList {
         match (self.standing(finding), finding.group()) {
             (Standing::Accepted(_), _) => FindingTab::Accepted,
             (_, Group::Harmless) => FindingTab::Harmless,
-            (_, Group::Affects | Group::Outdated) => FindingTab::Affects,
+            (_, Group::Outdated) => FindingTab::Outdated,
+            (_, Group::Affects) => FindingTab::Affects,
         }
     }
 

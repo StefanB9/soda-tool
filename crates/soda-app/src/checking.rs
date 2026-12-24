@@ -7,10 +7,18 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow};
-use soda_core::{CONDITIONS, Check, CheckSheets, ErrorCell, INFO, SPLIT, Split, check};
+use soda_core::{
+    CONDITIONS, Cause, Check, CheckSheets, Data, ErrorCell, INFO, SPLIT, Split, check, has_weights,
+    wrong_years,
+};
 use soda_excel::{StoredValue, Workbook};
+use tracing::warn;
 
-use crate::{book::FIGURES, sheet::Sheet};
+use crate::{
+    book::FIGURES,
+    sheet::Sheet,
+    sources::{SourceLine, SourcePaths, SourceSheets},
+};
 
 /// The sheet with the purchase volumes.
 const BASE: &str = "Base Data";
@@ -21,10 +29,19 @@ const NEEDED: [&str; 6] = [CONDITIONS, FIGURES, BASE, ESTIMATES, INFO, SPLIT];
 /// Large sheets take much memory while they are read.
 const MOST_THREADS: usize = 6;
 
-/// Reads every sheet and applies all rules.
-pub(crate) fn check_workbook(bytes: Vec<u8>) -> Result<Check> {
+/// Reads every sheet, applies all rules and compares the workbook with the
+/// files it takes its data from.
+pub(crate) fn check_workbook(
+    bytes: Vec<u8>,
+    paths: &SourcePaths,
+) -> Result<(Check, Vec<SourceLine>)> {
     let workbook = Workbook::open(bytes)?;
-    let (sheets, errors) = read_all(&workbook)?;
+    let (contents, sources) = thread::scope(|scope| {
+        let sources = scope.spawn(|| SourceSheets::read(paths));
+        (read_all(&workbook), sources.join())
+    });
+    let (sheets, errors) = contents?;
+    let sources = sources.map_err(|_| anyhow!("reading a source file failed unexpectedly"))?;
     let sheet = |name: &str| {
         sheets
             .iter()
@@ -36,7 +53,7 @@ pub(crate) fn check_workbook(bytes: Vec<u8>) -> Result<Check> {
     let split = Split::read(sheet(SPLIT)?)
         .with_context(|| format!("cannot use the sheet \"{SPLIT}\""))?
         .quarter();
-    check(&CheckSheets {
+    let mut check = check(&CheckSheets {
         conditions: sheet(CONDITIONS)?,
         figures: sheet(FIGURES)?,
         base: sheet(BASE)?,
@@ -45,7 +62,22 @@ pub(crate) fn check_workbook(bytes: Vec<u8>) -> Result<Check> {
         split,
         errors: &errors,
     })
-    .context("cannot check the workbook")
+    .context("cannot check the workbook")?;
+    let lines = sources.compare(&sheets, check.quarter, &mut check.findings);
+    if let Some(quarter) = check.quarter {
+        match workbook.queries() {
+            Ok(queries) => check
+                .findings
+                .extend(wrong_years(&queries.unwrap_or_default(), quarter.year())),
+            // All other checks still count.
+            Err(error) => warn!(error = format!("{error:#}"), "the queries are not checked"),
+        }
+    }
+    // Months that are still running are only a note.
+    check
+        .findings
+        .sort_by_key(|finding| matches!(finding.cause, Cause::Outdated { running: true, .. }));
+    Ok((check, lines))
 }
 
 /// The needed sheets by name, and every cell with an error.
@@ -73,8 +105,10 @@ fn read_all(workbook: &Workbook) -> Result<Contents<'_>> {
                 }),
                 _ => None,
             }));
-            if NEEDED.contains(&name) {
-                sheets.push((name, Sheet::new(cells)));
+            let sheet = Sheet::new(cells);
+            let has_data = Data::ALL.iter().any(|data| data.sheet() == Some(name));
+            if NEEDED.contains(&name) || has_data || has_weights(&sheet) {
+                sheets.push((name, sheet));
             }
         }
         Ok((sheets, errors))
@@ -152,7 +186,15 @@ pub(crate) mod test_support {
             ),
             (
                 "Base Data",
-                &[&["Match Supplier & Contractor"], &["Acme-X"]],
+                &[
+                    &[
+                        "Match Supplier & Contractor",
+                        "Supplier (manual)",
+                        "Contractor",
+                        "Sum of PV Sep 26",
+                    ],
+                    &["Acme-X", "Acme", "X", "100"],
+                ],
             ),
             (
                 "Quarter Estimation",
@@ -181,13 +223,13 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
-    use soda_core::{Cause, Quarter};
+    use soda_core::Quarter;
 
     use super::{test_support::check_book, *};
 
     #[test]
     fn test_check_workbook_reads_every_sheet() -> Result<()> {
-        let check = check_workbook(check_book(&["W-2"])?)?;
+        let (check, _) = check_workbook(check_book(&["W-2"])?, &SourcePaths::new())?;
         assert_eq!(check.quarter, Quarter::new(2026, 3));
         let [lost, pivot] = check.findings.as_slice() else {
             anyhow::bail!("other findings: {:?}", check.findings);
@@ -208,7 +250,7 @@ mod tests {
     fn test_check_workbook_names_a_missing_sheet() -> Result<()> {
         let mut writer = rust_xlsxwriter::Workbook::new();
         writer.add_worksheet().set_name("Info")?;
-        let error = check_workbook(writer.save_to_buffer()?).err();
+        let error = check_workbook(writer.save_to_buffer()?, &SourcePaths::new()).err();
         let error = error.map(|error| format!("{error:#}"));
         assert_eq!(
             error.as_deref(),

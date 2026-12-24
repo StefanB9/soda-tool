@@ -16,6 +16,7 @@ use crate::{
     reports::EntryState,
     review::{AutoshipPage, ReportsPage},
     session::{State, Tab},
+    sources::test_support::volume_file,
 };
 
 const SALES: &str = "Autoship - Sales Price";
@@ -236,7 +237,7 @@ fn check_accepts_a_finding_until_it_gets_worse(cx: &mut TestAppContext) -> Resul
     app.check(&["W-2"])?;
     app.select_finding(0)?;
     app.click("check-accept")?;
-    app.click(("check-tab", 2_usize))?;
+    app.click(("check-tab", 3_usize))?;
     assert!(app.shows("check-empty")?, "a reason is needed");
     app.select_finding(0)?;
     app.click("check-reason")?;
@@ -278,6 +279,26 @@ fn changes_compare_with_the_last_copy(cx: &mut TestAppContext) -> Result<()> {
     }
     app.click(("check-tab", 0_usize))?;
     assert!(!app.shows("changes-copy")?);
+    Ok(())
+}
+
+fn check_remembers_source_files(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("source-files", cx)?;
+    app.check(&[])?;
+    app.click(("check-tab", 1_usize))?;
+    assert!(app.shows("check-empty")?, "no file was chosen");
+    let wrong = app.dir.file("wrong.xlsx", &report_book()?)?;
+    app.choose("sources-choose", wrong)?;
+    assert!(app.shows("check-error")?, "it has no data for the workbook");
+    let volumes = app.dir.file("volumes.xlsx", &volume_file("120")?)?;
+    app.choose("sources-choose", volumes)?;
+    assert!(!app.shows("check-error")?);
+    assert!(!app.shows("check-empty")?, "September differs");
+    app.click("check-back")?;
+    app.check(&[])?;
+    assert!(!app.shows("sources-choose")?, "findings come first");
+    app.click(("check-tab", 1_usize))?;
+    assert!(!app.shows("check-empty")?, "the file is remembered");
     Ok(())
 }
 
@@ -513,4 +534,9 @@ fn test_check_says_why_a_workbook_is_refused(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn test_changes_compare_with_the_last_copy(cx: &mut TestAppContext) {
     check(&changes_compare_with_the_last_copy(cx));
+}
+
+#[gpui_kit::test]
+fn test_check_remembers_source_files(cx: &mut TestAppContext) {
+    check(&check_remembers_source_files(cx));
 }

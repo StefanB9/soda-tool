@@ -14,6 +14,7 @@ mod reports;
 mod review;
 mod session;
 mod sheet;
+mod sources;
 mod text;
 
 use std::{

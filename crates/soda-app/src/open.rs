@@ -204,8 +204,13 @@ impl OpenScreen {
 
     fn check(&mut self, cx: &mut Context<Self>) {
         if let Some(workbook) = self.workbook.clone() {
+            let sources = self.store.borrow().sources();
+            let sources = match sources {
+                Ok(sources) => sources,
+                Err(error) => return self.report(Err(error), cx),
+            };
             self.start(Work::Check, cx, move || {
-                files::check(workbook).map(Ready::Check)
+                files::check(workbook, &sources).map(Ready::Check)
             });
         }
     }

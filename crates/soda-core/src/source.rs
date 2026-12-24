@@ -104,6 +104,14 @@ impl Entries {
         self.add_as(entry.about.to_lowercase(), entry);
     }
 
+    /// Adds a figure with a supplier's name in front, which can be written
+    /// differently on the other side.
+    fn add_named(&mut self, supplier: &str, entry: Entry) {
+        let key = entry.about.to_lowercase();
+        let about = format!("{supplier}{}", entry.about);
+        self.add_as(key, Entry { about, ..entry });
+    }
+
     fn add_as(&mut self, key: String, entry: Entry) {
         let known = self.0.entry(key).or_default();
         if let (Value::Number(sum), Value::Number(more)) = (&mut known.value, &entry.value) {

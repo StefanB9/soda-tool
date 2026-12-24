@@ -1,6 +1,7 @@
 //! The check page: what is wrong with a workbook copy.
 
 mod changes;
+mod sources;
 mod table;
 
 use std::{mem, path::PathBuf};
@@ -27,6 +28,7 @@ use soda_core::{Finding, Place, Snapshot};
 use soda_store::{Accepted, CheckedCopy};
 use tracing::error;
 
+pub(crate) use self::sources::Rechecked;
 use self::{changes::ChangesView, table::Findings};
 use crate::{
     app::{SharedStore, Today},
@@ -34,6 +36,7 @@ use crate::{
     files::{self, Checked},
     findings::{FindingList, FindingTab, Standing, words::words},
     review::Closed,
+    sources::SourceLine,
     text,
 };
 
@@ -54,6 +57,11 @@ pub(crate) struct CheckPage {
     shows_changes: bool,
     selected: Option<usize>,
     error: Option<SharedString>,
+    /// How the comparison with the source files went.
+    sources: Vec<SourceLine>,
+    /// True while the workbook is checked again.
+    checking: bool,
+    rechecked: Option<Checked>,
     _subscriptions: [Subscription; 3],
 }
 
@@ -118,6 +126,9 @@ impl CheckPage {
             shows_changes: false,
             selected: None,
             error,
+            sources: checked.sources,
+            checking: false,
+            rechecked: None,
             _subscriptions: subscriptions,
         }
     }
@@ -137,7 +148,8 @@ impl CheckPage {
         cx.notify();
     }
 
-    fn show_tab(&mut self, tab: FindingTab, cx: &mut Context<Self>) {
+    /// Shows a list of findings.
+    pub(crate) fn show_tab(&mut self, tab: FindingTab, cx: &mut Context<Self>) {
         self.selected = None;
         self.shows_changes = false;
         self.table.update(cx, |table, cx| {
@@ -199,6 +211,7 @@ impl CheckPage {
             .map(|(index, tab)| {
                 let name = match tab {
                     FindingTab::Affects => "Affects a condition",
+                    FindingTab::Outdated => "Data out of date",
                     FindingTab::Harmless => "Harmless",
                     FindingTab::Accepted => "Accepted",
                 };
@@ -359,6 +372,7 @@ impl Render for CheckPage {
             .gap_3()
             .child(self.header(cx))
             .children(error)
+            .children(self.shows_sources(cx).then(|| self.source_section(cx)))
             .child(if self.shows_changes {
                 self.changes.clone().into_any_element()
             } else {

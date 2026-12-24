@@ -96,6 +96,7 @@ fn test_currency_figures_are_added_up_per_month() -> Result<()> {
         &[
             "Company code",
             "Vendor",
+            "Supplier (manual)",
             "Document foreign currency",
             "8",
             "9",
@@ -103,7 +104,7 @@ fn test_currency_figures_are_added_up_per_month() -> Result<()> {
             "Q1",
             "Vendor",
         ],
-        &["1000", "200", "USD", "30", "5", "", "3", "200"],
+        &["1000", "200", "Acme", "USD", "30", "5", "", "3", "200"],
     ];
     let source: Rows<'_> = &[
         &[
@@ -126,16 +127,16 @@ fn test_currency_figures_are_added_up_per_month() -> Result<()> {
             (
                 false,
                 vec![place(
-                    "E3",
-                    "1000, 200, USD, month 9",
+                    "F3",
+                    "Acme: 1000, 200, USD, month 9",
                     "5.00 here, 6.00 in the file"
                 )]
             ),
             (
                 true,
                 vec![place(
-                    "F3",
-                    "1000, 200, USD, month 10",
+                    "G3",
+                    "Acme: 1000, 200, USD, month 10",
                     "nothing here, 9.00 in the file"
                 )]
             ),

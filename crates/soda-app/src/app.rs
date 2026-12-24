@@ -13,7 +13,9 @@ use soda_core::Quarter;
 use soda_store::Store;
 
 use crate::{
-    check_page::CheckPage,
+    check_page::{CheckPage, Rechecked},
+    files::Checked,
+    findings::FindingTab,
     open::{OpenScreen, Opened, Ready},
     review::{Closed, Review},
 };
@@ -48,7 +50,7 @@ enum Screen {
     ),
     Check(
         Entity<CheckPage>,
-        #[expect(dead_code, reason = "listens while it is kept")] Subscription,
+        #[expect(dead_code, reason = "listen while they are kept")] [Subscription; 2],
     ),
 }
 
@@ -75,11 +77,7 @@ impl Soda {
                     let closed = cx.subscribe(&review, |this, _, _: &Closed, cx| this.back(cx));
                     Screen::Review(review, closed)
                 }
-                Ready::Check(checked) => {
-                    let page = cx.new(|cx| CheckPage::new(checked, &store, today, window, cx));
-                    let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
-                    Screen::Check(page, closed)
-                }
+                Ready::Check(checked) => this.check_screen(checked, window, cx),
             };
             cx.notify();
         });
@@ -90,6 +88,30 @@ impl Soda {
             screen: Screen::Open,
             _opened: opened,
         }
+    }
+
+    fn check_screen(
+        &self,
+        checked: Checked,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Screen {
+        let page = cx.new(|cx| CheckPage::new(checked, &self.store, self.today, window, cx));
+        let subscriptions = [
+            cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx)),
+            cx.subscribe_in(&page, window, |this, page, _: &Rechecked, window, cx| {
+                let Some(checked) = page.update(cx, |page, _| page.take_rechecked()) else {
+                    return;
+                };
+                this.screen = this.check_screen(checked, window, cx);
+                // The user has just chosen files there.
+                if let Screen::Check(page, _) = &this.screen {
+                    page.update(cx, |page, cx| page.show_tab(FindingTab::Outdated, cx));
+                }
+                cx.notify();
+            }),
+        ];
+        Screen::Check(page, subscriptions)
     }
 
     /// Shows the choice of files again.

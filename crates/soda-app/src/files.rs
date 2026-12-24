@@ -14,6 +14,7 @@ use crate::{
     checking::check_workbook,
     reports::{ReportFile, ReportReview},
     session::Session,
+    sources::{SourceLine, SourcePaths},
 };
 
 /// The files the user chose.
@@ -138,14 +139,20 @@ pub(crate) struct Checked {
     pub(crate) path: PathBuf,
     /// What was found.
     pub(crate) check: Check,
+    /// How the comparison with the source files went.
+    pub(crate) sources: Vec<SourceLine>,
 }
 
 /// Checks the workbook in a file.
-pub(crate) fn check(path: PathBuf) -> Result<Checked> {
-    let check = read(&path)
-        .and_then(check_workbook)
+pub(crate) fn check(path: PathBuf, sources: &SourcePaths) -> Result<Checked> {
+    let (check, sources) = read(&path)
+        .and_then(|bytes| check_workbook(bytes, sources))
         .with_context(|| format!("cannot use {}", path.display()))?;
-    Ok(Checked { path, check })
+    Ok(Checked {
+        path,
+        check,
+        sources,
+    })
 }
 
 /// A file's name without its folder.

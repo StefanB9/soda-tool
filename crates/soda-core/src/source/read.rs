@@ -1,9 +1,15 @@
 //! Reads the figures of both sides.
 
-use std::collections::{BTreeMap, BTreeSet};
+mod lists;
+mod shares;
 
-use rust_decimal::Decimal;
+use std::collections::BTreeSet;
 
+pub(super) use self::lists::{has_weights, lost_growth};
+use self::{
+    lists::{growth, talks, weights_here, weights_there},
+    shares::{ShareTable, bookings},
+};
 use super::{Data, Entries, Entry};
 use crate::{
     calendar::MONTHS,
@@ -21,9 +27,6 @@ const COMPANY_NAME: &str = "company Code Name";
 const VENDOR: &str = "Vendor";
 const CURRENCY: &str = "Document foreign currency";
 const YEAR: &str = "Calendar year";
-const NET_SALES: &str = "Sum of Net Sales";
-/// Accounts have six digits; other numbers above a table are periods.
-const FIRST_ACCOUNT: u32 = 100_000;
 
 /// The figures of the workbook and of the source.
 pub(super) fn both<G: Grid>(
@@ -92,6 +95,23 @@ fn columns<const N: usize>(
         }
     }
     Err(CoreError::NoColumn(missing.to_owned()))
+}
+
+/// The suppliers' names next to figures that are known by vendor numbers.
+struct Names(Option<u32>);
+
+impl Names {
+    fn find(grid: &impl Grid, head: u32) -> Self {
+        Self((1..=grid.size().1).find(|&column| text(grid, head, column) == SUPPLIER))
+    }
+
+    /// "Acme: " for a row of Acme's.
+    fn prefix(&self, grid: &impl Grid, row: u32) -> String {
+        self.0
+            .map(|column| text(grid, row, column))
+            .filter(|name| !name.is_empty())
+            .map_or_else(String::new, |name| format!("{name}: "))
+    }
 }
 
 /// The columns to compare, with their month.
@@ -169,19 +189,24 @@ fn currency_here(grid: &impl Grid) -> Result<Entries, CoreError> {
         .take_while(|(_, header)| header.is_empty() || month(header).is_some())
         .filter_map(|(column, header)| Some((column, month(&header)?)))
         .collect();
+    let suppliers = Names::find(grid, head);
     let mut entries = Entries::default();
     for row in head + 1..=last_row {
         let names = [company, vendor, currency].map(|column| text(grid, row, column));
         if names.iter().any(String::is_empty) {
             continue;
         }
+        let supplier = suppliers.prefix(grid, row);
         for &(column, month) in &months {
-            entries.add(Entry {
-                about: format!("{}, month {month}", names.join(", ")),
-                month: Some(month),
-                value: grid.content(row, column).value,
-                cell: (row, column),
-            });
+            entries.add_named(
+                &supplier,
+                Entry {
+                    about: format!("{}, month {month}", names.join(", ")),
+                    month: Some(month),
+                    value: grid.content(row, column).value,
+                    cell: (row, column),
+                },
+            );
         }
     }
     Ok(entries)
@@ -200,6 +225,7 @@ fn currency_there(grid: &impl Grid, year: u16) -> Result<Entries, CoreError> {
         ],
     )?;
     let year = year.to_string();
+    let suppliers = Names::find(grid, head);
     let mut entries = Entries::default();
     for row in head + 1..=grid.size().0 {
         if text(grid, row, years) != year {
@@ -209,12 +235,15 @@ fn currency_there(grid: &impl Grid, year: u16) -> Result<Entries, CoreError> {
             continue;
         };
         let names = [company, vendor, currency].map(|column| text(grid, row, column));
-        entries.add(Entry {
-            about: format!("{}, month {month}", names.join(", ")),
-            month: Some(month),
-            value: grid.content(row, amount).value,
-            cell: (row, amount),
-        });
+        entries.add_named(
+            &suppliers.prefix(grid, row),
+            Entry {
+                about: format!("{}, month {month}", names.join(", ")),
+                month: Some(month),
+                value: grid.content(row, amount).value,
+                cell: (row, amount),
+            },
+        );
     }
     Ok(entries)
 }
@@ -261,273 +290,6 @@ fn rates_there(grid: &impl Grid, year: u16, here: &Entries) -> Result<Entries, C
         }
     }
     Ok(entries)
-}
-
-/// The workbook's table with shares per vendor and account.
-struct ShareTable {
-    head: u32,
-    /// Company, vendor and currency.
-    names: [u32; 3],
-    accounts: Vec<(u32, String)>,
-}
-
-impl ShareTable {
-    fn find(grid: &impl Grid) -> Result<Self, CoreError> {
-        let (head, names) = columns(grid, [COMPANY_NAME, VENDOR, CURRENCY])?;
-        let accounts = |row: u32| -> Vec<(u32, String)> {
-            (names[2] + 1..=grid.size().1)
-                .filter_map(|column| match grid.content(row, column).value {
-                    Value::Number(number)
-                        if number.is_integer() && number >= Decimal::from(FIRST_ACCOUNT) =>
-                    {
-                        Some((column, text(grid, row, column)))
-                    }
-                    _ => None,
-                })
-                .collect()
-        };
-        // With a period per column, the accounts stand one row higher.
-        let accounts = [head, head - 1]
-            .into_iter()
-            .map(accounts)
-            .find(|accounts| !accounts.is_empty())
-            .ok_or(CoreError::MissingHeader("list of accounts"))?;
-        Ok(Self {
-            head,
-            names,
-            accounts,
-        })
-    }
-
-    fn entries(&self, grid: &impl Grid) -> Entries {
-        let mut entries = Entries::default();
-        for row in self.head + 1..=grid.size().0 {
-            let names = self.names.map(|column| text(grid, row, column));
-            if names.iter().any(String::is_empty) {
-                continue;
-            }
-            for (column, account) in &self.accounts {
-                entries.add(share(
-                    &names.join(", "),
-                    account,
-                    grid.content(row, *column).value,
-                    (row, *column),
-                ));
-            }
-        }
-        entries
-    }
-}
-
-fn share(names: &str, account: &str, value: Value, cell: (u32, u32)) -> Entry {
-    Entry {
-        about: format!("{names}, account {account}"),
-        month: None,
-        value,
-        cell,
-    }
-}
-
-/// The shares of the accounts that the workbook's table lists.
-fn bookings(
-    grid: &impl Grid,
-    table: &ShareTable,
-    quarter: Quarter,
-    since_january: bool,
-) -> Result<Entries, CoreError> {
-    let (head, [company, vendor, currency, quarters, account, years, amount]) = columns(
-        grid,
-        [
-            COMPANY_NAME,
-            VENDOR,
-            CURRENCY,
-            "Quarter",
-            "G/L Account",
-            YEAR,
-            "Amount in document currency",
-        ],
-    )?;
-    let listed: BTreeSet<&str> = table
-        .accounts
-        .iter()
-        .map(|(_, account)| account.as_str())
-        .collect();
-    let year = quarter.year().to_string();
-    let mut sums: BTreeMap<String, BTreeMap<String, Decimal>> = BTreeMap::new();
-    for row in head + 1..=grid.size().0 {
-        let of: Option<u8> = text(grid, row, quarters).parse().ok();
-        let counts =
-            of.is_some_and(|of| of == quarter.number() || (since_january && of < quarter.number()));
-        if !counts || text(grid, row, years) != year {
-            continue;
-        }
-        let account = text(grid, row, account);
-        if !listed.contains(account.as_str()) {
-            continue;
-        }
-        if let Value::Number(amount) = grid.content(row, amount).value {
-            let names = [company, vendor, currency].map(|column| text(grid, row, column));
-            *sums
-                .entry(names.join(", "))
-                .or_default()
-                .entry(account)
-                .or_default() += amount;
-        }
-    }
-    let mut entries = Entries::default();
-    for (names, accounts) in sums {
-        let total: Decimal = accounts.values().sum();
-        for (account, amount) in accounts {
-            if let Some(part) = amount.checked_div(total) {
-                entries.add(share(&names, &account, Value::Number(part), (0, 0)));
-            }
-        }
-    }
-    Ok(entries)
-}
-
-fn talks<G: Grid>(workbook: &G, source: &G, year: u16) -> Result<(Entries, Entries), CoreError> {
-    let here = Talks::find(workbook)?;
-    let there = Talks::find(source)?;
-    let shared: BTreeSet<&String> = here
-        .fields
-        .keys()
-        .filter(|name| there.fields.contains_key(*name))
-        .collect();
-    Ok((
-        here.entries(workbook, year, &shared),
-        there.entries(source, year, &shared),
-    ))
-}
-
-/// The columns of a sheet with the yearly agreements.
-struct Talks {
-    head: u32,
-    /// Organisation, supplier and year.
-    names: [u32; 3],
-    fields: BTreeMap<String, u32>,
-}
-
-impl Talks {
-    fn find(grid: &impl Grid) -> Result<Self, CoreError> {
-        let (head, names) = columns(grid, [ORGANISATION, SUPPLIER, "Year"])?;
-        let fields = (1..=grid.size().1)
-            .filter(|column| !names.contains(column))
-            .map(|column| (text(grid, head, column), column))
-            .filter(|(name, _)| !name.is_empty())
-            .collect();
-        Ok(Self {
-            head,
-            names,
-            fields,
-        })
-    }
-
-    fn entries(&self, grid: &impl Grid, year: u16, shared: &BTreeSet<&String>) -> Entries {
-        let year = year.to_string();
-        let mut entries = Entries::default();
-        for row in self.head + 1..=grid.size().0 {
-            let [organisation, supplier, of] = self.names.map(|column| text(grid, row, column));
-            if of != year || supplier.is_empty() {
-                continue;
-            }
-            for (name, &column) in &self.fields {
-                if shared.contains(name) {
-                    entries.add(Entry {
-                        about: format!("{supplier}, {organisation}, {name}"),
-                        month: None,
-                        value: grid.content(row, column).value,
-                        cell: (row, column),
-                    });
-                }
-            }
-        }
-        entries
-    }
-}
-
-/// True if the sheet has the names of the growth table but no figures.
-pub(super) fn lost_growth(grid: &impl Grid) -> Result<bool, CoreError> {
-    let (head, _) = columns(grid, [SUPPLIER, ORGANISATION])?;
-    Ok(!(1..=grid.size().1).any(|column| text(grid, head, column).starts_with(NET_SALES)))
-}
-
-fn growth(grid: &impl Grid) -> Result<Entries, CoreError> {
-    let (head, [supplier, organisation]) = columns(grid, [SUPPLIER, ORGANISATION])?;
-    let (last_row, last_column) = grid.size();
-    let sales: Vec<(u32, String)> = (1..=last_column)
-        .map(|column| (column, text(grid, head, column)))
-        .filter(|(_, header)| header.starts_with(NET_SALES))
-        .collect();
-    let mut entries = Entries::default();
-    for row in head + 1..=last_row {
-        let (supplier, organisation) = (text(grid, row, supplier), text(grid, row, organisation));
-        if supplier.is_empty() {
-            continue;
-        }
-        for (column, header) in &sales {
-            entries.add(Entry {
-                about: format!("{supplier}, {organisation}, {header}"),
-                month: None,
-                value: grid.content(row, *column).value,
-                cell: (row, *column),
-            });
-        }
-    }
-    Ok(entries)
-}
-
-/// True for a sheet with the weights sold.
-pub(super) fn has_weights(grid: &impl Grid) -> bool {
-    columns(grid, ["ap_id", "article", "article_weight"]).is_ok()
-}
-
-fn weights_here(grid: &impl Grid, year: u16) -> Result<Entries, CoreError> {
-    let headers = [year - 1, year].map(|year| format!("total_weight_{year}_ytd"));
-    let (head, [id, name, last, this]) =
-        columns(grid, ["ap_id", "article", &headers[0], &headers[1]])?;
-    Ok(weights(
-        grid,
-        head,
-        [id, name],
-        [(year - 1, last), (year, this)],
-    ))
-}
-
-fn weights_there(grid: &impl Grid, year: u16) -> Result<Entries, CoreError> {
-    let headers = [year - 1, year].map(|year| format!("{year} kg"));
-    let (head, [last, this]) = columns(grid, [&headers[0], &headers[1]])?;
-    // The articles have a header of their own, further down.
-    let (_, [id]) = columns(grid, ["PhyA - Physical Article"])?;
-    Ok(weights(
-        grid,
-        head,
-        [id, id + 1],
-        [(year - 1, last), (year, this)],
-    ))
-}
-
-fn weights(grid: &impl Grid, head: u32, [id, name]: [u32; 2], years: [(u16, u32); 2]) -> Entries {
-    let mut entries = Entries::default();
-    for row in head + 1..=grid.size().0 {
-        let id = text(grid, row, id);
-        // Totals and further headers are no articles.
-        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
-            continue;
-        }
-        for (year, column) in years {
-            let about = format!("{id} {}, {year}", text(grid, row, name));
-            let entry = Entry {
-                about,
-                month: None,
-                value: grid.content(row, column).value,
-                cell: (row, column),
-            };
-            // An article's name can be written differently.
-            entries.add_as(format!("{id}, {year}"), entry);
-        }
-    }
-    entries
 }
 
 /// True for the figure of a month after the quarter.

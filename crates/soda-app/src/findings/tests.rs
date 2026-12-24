@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
-use soda_core::{Cause, Elsewhere, ErrorReason, Place};
+use soda_core::{Cause, Data, Elsewhere, ErrorReason, Place};
 
 use super::{words::words, *};
 
@@ -26,6 +26,13 @@ fn list(members: &[&str], quarter: u8, accepted: Vec<Accepted>) -> Result<Findin
         findings: vec![
             finding(Cause::NoBase, members),
             finding(Cause::BrokenChecks, &["Sum"]),
+            finding(
+                Cause::Outdated {
+                    data: Data::Rates,
+                    running: false,
+                },
+                &["USD"],
+            ),
         ],
     };
     let today = Quarter::new(2027, 1).context("a valid quarter")?;
@@ -36,12 +43,12 @@ fn list(members: &[&str], quarter: u8, accepted: Vec<Accepted>) -> Result<Findin
 fn test_list_sorts_findings_into_tabs() -> Result<()> {
     let mut list = list(&["W-1"], 3, Vec::new())?;
     let shown = |list: &FindingList| FindingTab::ALL.map(|tab| list.shown(tab));
-    assert_eq!(shown(&list), [vec![0], vec![1], vec![]]);
+    assert_eq!(shown(&list), [vec![0], vec![2], vec![1], vec![]]);
     assert_eq!(list.acceptance(0, "  ", 5), None, "a reason is needed");
     let accepted = list.acceptance(0, " no sales ", 5).context("no reason")?;
     assert_eq!((accepted.reason.as_str(), accepted.day), ("no sales", 5));
     list.set_accepted(vec![accepted]);
-    assert_eq!(shown(&list), [vec![], vec![1], vec![0]]);
+    assert_eq!(shown(&list), [vec![], vec![2], vec![1], vec![0]]);
     Ok(())
 }
 
@@ -129,4 +136,19 @@ fn test_words_are_different_for_every_cause() {
         &["W-1"],
     ));
     assert!(hint.why.contains("Row 12") && hint.why.contains("Bolt"));
+}
+
+#[test]
+fn test_words_tell_running_months_from_closed_ones() {
+    let words = |running| {
+        let data = Data::Rates;
+        words(&finding(Cause::Outdated { data, running }, &["USD"]))
+    };
+    assert_eq!(words(false).title, "Exchange rates: not as in the file");
+    let running = words(true);
+    assert_eq!(
+        running.title,
+        "Exchange rates: months after the quarter differ"
+    );
+    assert!(running.advice.starts_with("Nothing needs to be done"));
 }
