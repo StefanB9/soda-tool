@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 7] = [
+pub(crate) const STEPS: [&str; 8] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -155,6 +155,55 @@ pub(crate) const STEPS: [&str; 7] = [
         -- Units of the currency per euro, as text.
         rate TEXT NOT NULL,
         UNIQUE (year, currency)
+    ) STRICT;
+",
+    "
+    CREATE TABLE output_layout (
+        kind TEXT PRIMARY KEY CHECK (kind IN ('price', 'service')),
+        sheet TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE output_header (
+        kind TEXT NOT NULL REFERENCES output_layout ON DELETE CASCADE,
+        row INTEGER NOT NULL,
+        position INTEGER NOT NULL,
+        header TEXT NOT NULL,
+        PRIMARY KEY (kind, row, position)
+    ) STRICT;
+    CREATE TABLE output_file (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('price', 'service')),
+        -- The quarter it was written for; it can have earlier ones, too.
+        year INTEGER NOT NULL,
+        quarter INTEGER NOT NULL CHECK (quarter BETWEEN 1 AND 4),
+        -- Days from 1970-01-01.
+        saved_on INTEGER NOT NULL,
+        -- 0 if it never went to accounting.
+        used INTEGER NOT NULL DEFAULT 1 CHECK (used IN (0, 1)),
+        UNIQUE (kind, name)
+    ) STRICT;
+    -- Amounts and shares are decimal numbers as text.
+    CREATE TABLE output_line (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        file INTEGER NOT NULL REFERENCES output_file ON DELETE CASCADE,
+        condition TEXT NOT NULL,
+        year INTEGER NOT NULL,
+        quarter INTEGER NOT NULL CHECK (quarter BETWEEN 1 AND 4),
+        amount TEXT NOT NULL,
+        -- 1 if it cancels what was billed before.
+        replaces INTEGER NOT NULL CHECK (replaces IN (0, 1)),
+        -- What counted as invoiced and what SAP showed; NULL for older files.
+        invoiced_before TEXT,
+        sap_before TEXT,
+        CHECK ((invoiced_before IS NULL) = (sap_before IS NULL)),
+        UNIQUE (file, condition, year, quarter)
+    ) STRICT;
+    CREATE TABLE output_share (
+        line INTEGER NOT NULL REFERENCES output_line ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        account TEXT NOT NULL,
+        share TEXT NOT NULL,
+        PRIMARY KEY (line, position)
     ) STRICT;
 ",
 ];

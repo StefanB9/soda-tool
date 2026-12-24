@@ -6,6 +6,7 @@ mod agreements;
 mod copies;
 mod error;
 mod findings;
+mod outputs;
 mod rules;
 mod schema;
 mod sources;
@@ -16,7 +17,13 @@ use std::{fs, path::Path};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension};
 
-pub use crate::{agreements::Recorded, copies::CheckedCopy, error::StoreError, findings::Accepted};
+pub use crate::{
+    agreements::Recorded,
+    copies::CheckedCopy,
+    error::StoreError,
+    findings::Accepted,
+    outputs::{NewOutput, Output},
+};
 
 /// The setting that holds the autoshipment query.
 const QUERY: &str = "autoship-query";
@@ -52,25 +59,32 @@ impl Store {
 
     /// The saved autoshipment query.
     pub fn query(&self) -> Result<Option<String>> {
-        self.connection
-            .query_row(
-                "SELECT value FROM setting WHERE name = ?1",
-                [QUERY],
-                |row| row.get(0),
-            )
-            .optional()
-            .context("cannot read the saved query")
+        self.setting(QUERY).context("cannot read the saved query")
     }
 
     /// Saves the autoshipment query in place of the one before.
     pub fn save_query(&self, text: &str) -> Result<()> {
+        self.save_setting(QUERY, text)
+            .context("cannot save the query")
+    }
+
+    fn setting(&self, name: &str) -> Result<Option<String>> {
+        self.connection
+            .query_row("SELECT value FROM setting WHERE name = ?1", [name], |row| {
+                row.get(0)
+            })
+            .optional()
+            .context("cannot read a setting")
+    }
+
+    fn save_setting(&self, name: &str, value: &str) -> Result<()> {
         self.connection
             .execute(
                 "INSERT INTO setting (name, value) VALUES (?1, ?2)
                  ON CONFLICT (name) DO UPDATE SET value = excluded.value",
-                [QUERY, text],
+                [name, value],
             )
-            .context("cannot save the query")?;
+            .context("cannot save a setting")?;
         Ok(())
     }
 }
