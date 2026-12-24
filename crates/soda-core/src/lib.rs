@@ -15,6 +15,7 @@ mod rates;
 mod report;
 mod row;
 mod rule;
+mod snapshot;
 mod split;
 mod suggest;
 mod supplier;
@@ -42,6 +43,9 @@ pub use crate::{
     report::{Report, ReportFormat, ReportKey, ReportLine, ReportedVat},
     row::{AutoshipRow, Figure, RowKey},
     rule::{Decision, MatchKey, PriceBasis, Rule},
+    snapshot::{
+        ChangeKind, ConditionFigures, Difference, Field, FigureName, Shown, Snapshot, Subject,
+    },
     split::Split,
     suggest::{Evidence, NameMatch, Suggestion, suggest},
     supplier::{

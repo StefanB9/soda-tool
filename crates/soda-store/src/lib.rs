@@ -1,6 +1,8 @@
 //! Remembers the user's decisions in a local SQLite database. The workbook
-//! stays the master: no figure is kept here.
+//! stays the master: the figures of checked copies
+//! are kept only to show what changed.
 
+mod copies;
 mod error;
 mod findings;
 mod rules;
@@ -12,7 +14,7 @@ use std::{fs, path::Path};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension};
 
-pub use crate::{error::StoreError, findings::Accepted};
+pub use crate::{copies::CheckedCopy, error::StoreError, findings::Accepted};
 
 /// The setting that holds the autoshipment query.
 const QUERY: &str = "autoship-query";

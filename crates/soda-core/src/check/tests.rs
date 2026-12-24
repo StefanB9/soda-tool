@@ -437,6 +437,42 @@ fn test_check_puts_other_errors_together_by_sheet() -> Result<()> {
 }
 
 #[test]
+fn test_check_keeps_the_key_figures() -> Result<()> {
+    let old = line(&[
+        ("status of agreement (categorisation)", "old"),
+        ("Base 2026", "#N/A"),
+    ])?;
+    let mut fixture = Fixture::new(vec![GOOD.to_vec(), old]);
+    fixture
+        .figures
+        .push(["Acme", "Total", "7", "", "", "", "EUR"]);
+    let snapshot = fixture.check()?.snapshot;
+    assert_eq!(snapshot.quarter, Quarter::new(2026, 3));
+    let conditions: Vec<_> = snapshot
+        .conditions
+        .iter()
+        .map(|(id, figures)| (id.as_str(), figures.status.as_str(), figures.base))
+        .collect();
+    assert_eq!(
+        conditions,
+        [
+            ("W-1", "certain", Some(100.into())),
+            ("W-1 (2)", "old, not considered", None)
+        ]
+    );
+    let figures: Vec<_> = snapshot
+        .figures
+        .iter()
+        .map(|(name, figures)| (name.description.as_str(), figures[0]))
+        .collect();
+    assert_eq!(
+        figures,
+        [("Total", Some(25.into())), ("Total (2)", Some(7.into()))]
+    );
+    Ok(())
+}
+
+#[test]
 fn test_check_names_a_missing_column() -> Result<()> {
     let empty = Cells::default();
     let sheets = CheckSheets {

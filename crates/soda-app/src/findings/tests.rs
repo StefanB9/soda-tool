@@ -22,6 +22,7 @@ fn finding(cause: Cause, members: &[&str]) -> Finding {
 fn list(members: &[&str], quarter: u8, accepted: Vec<Accepted>) -> Result<FindingList> {
     let check = Check {
         quarter: Quarter::new(2026, quarter),
+        snapshot: soda_core::Snapshot::default(),
         findings: vec![
             finding(Cause::NoBase, members),
             finding(Cause::BrokenChecks, &["Sum"]),

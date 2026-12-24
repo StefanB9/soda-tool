@@ -13,6 +13,7 @@ use crate::{
     error::CoreError,
     layout::{Grid, HEADER_ROWS, Value, quarter_header, text},
     same_amount,
+    snapshot::{FigureName, unique},
 };
 
 /// A supplier and a description, as the workbook matches them: without
@@ -23,8 +24,15 @@ type FigureKey = (String, String);
 struct FigureRow {
     row: u32,
     supplier: String,
+    description: String,
+    quarters: [Option<Decimal>; 4],
+}
+
+impl FigureRow {
     /// The sum of its quarters.
-    total: Decimal,
+    fn total(&self) -> Decimal {
+        self.quarters.iter().flatten().sum()
+    }
 }
 
 /// What the rules look up in other sheets.
@@ -57,14 +65,15 @@ impl<'a, G: Grid> Lookup<'a, G> {
             if name.is_empty() {
                 continue;
             }
-            let quarters =
-                (first..first + 4).filter_map(|column| number(&figures.content(row, column).value));
-            rows.entry(figure_key(&name, &text(figures, row, description)))
+            let description = text(figures, row, description);
+            rows.entry(figure_key(&name, &description))
                 .or_default()
                 .push(FigureRow {
                     row,
-                    total: quarters.sum(),
                     supplier: name,
+                    description,
+                    quarters: [0, 1, 2, 3]
+                        .map(|quarter| number(&figures.content(row, first + quarter).value)),
                 });
         }
         Ok(Self {
@@ -73,6 +82,25 @@ impl<'a, G: Grid> Lookup<'a, G> {
             base: keys(sheets.base)?,
             estimates: keys(sheets.estimates)?,
         })
+    }
+
+    /// The figures of every row, to compare them with another copy.
+    pub(super) fn snapshot(&self) -> BTreeMap<FigureName, [Option<Decimal>; 4]> {
+        let mut rows: Vec<&FigureRow> = self.rows.values().flatten().collect();
+        rows.sort_by_key(|row| row.row);
+        unique(
+            rows.into_iter().map(|row| {
+                let name = FigureName {
+                    supplier: row.supplier.clone(),
+                    description: row.description.clone(),
+                };
+                (name, row.quarters)
+            }),
+            |name, number| FigureName {
+                supplier: name.supplier.clone(),
+                description: format!("{} ({number})", name.description),
+            },
+        )
     }
 
     fn rows_of(&self, condition: &Condition) -> &[FigureRow] {
@@ -206,7 +234,7 @@ pub(super) fn without_figures<G: Grid>(
             Some([row]) => Some(*row),
             _ => None,
         };
-        let effect = row.and_then(|row| Some(row.total * condition.percent? / condition.rate?));
+        let effect = row.and_then(|row| Some(row.total() * condition.percent? / condition.rate?));
         let cause = Cause::NoRow {
             supplier: condition.supplier.clone(),
             identifier: condition.identifier.clone(),
@@ -260,16 +288,10 @@ pub(super) fn own_checks<G: Grid>(
             );
         }
         if says(columns.status_check, "check") {
-            let agreement = &condition.agreement;
-            let shows = if condition.active {
-                agreement.clone()
-            } else {
-                format!("{agreement}, not considered")
-            };
             findings.add(
                 Cause::Status,
                 condition.member(),
-                place(condition, columns.status_check, shows),
+                place(condition, columns.status_check, condition.status()),
                 None,
             );
         }

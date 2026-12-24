@@ -17,6 +17,9 @@ pub enum StoreError {
     /// An accepted finding makes no sense.
     #[error("the accepted finding \"{0}\" cannot be read")]
     BadFinding(String),
+    /// A figure of a checked copy makes no sense.
+    #[error("the saved figure \"{0}\" of a checked copy cannot be read")]
+    BadFigure(String),
 }
 
 #[cfg(test)]
@@ -40,6 +43,10 @@ mod tests {
         assert_eq!(
             StoreError::BadFinding("period".to_owned()).to_string(),
             "the accepted finding \"period\" cannot be read"
+        );
+        assert_eq!(
+            StoreError::BadFigure("much".to_owned()).to_string(),
+            "the saved figure \"much\" of a checked copy cannot be read"
         );
     }
 }

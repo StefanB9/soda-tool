@@ -5,6 +5,7 @@ use rust_decimal::Decimal;
 use crate::{
     error::CoreError,
     layout::{Grid, HEADER_ROWS, Value, text},
+    snapshot::ConditionFigures,
 };
 
 /// The first column's header, which marks the header row.
@@ -72,6 +73,28 @@ impl Condition {
             format!("{}: {}", self.supplier, self.description)
         } else {
             self.id.clone()
+        }
+    }
+
+    /// Its name and key figures, to compare them with another copy.
+    pub(super) fn figures(&self) -> (String, ConditionFigures) {
+        let figures = ConditionFigures {
+            supplier: self.supplier.clone(),
+            description: self.description.clone(),
+            status: self.status(),
+            percent: self.percent,
+            base: number(&self.base),
+            value: number(&self.value),
+        };
+        (self.member(), figures)
+    }
+
+    /// The agreement's status, and whether the condition counts.
+    pub(super) fn status(&self) -> String {
+        if self.active {
+            self.agreement.clone()
+        } else {
+            format!("{}, not considered", self.agreement)
         }
     }
 

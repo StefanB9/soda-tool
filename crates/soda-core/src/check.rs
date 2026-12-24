@@ -11,10 +11,16 @@ use std::{cmp::Reverse, collections::BTreeSet};
 use rust_decimal::Decimal;
 
 use self::{
+    conditions::Condition,
     errors::Sorted,
     rules::{Findings, Lookup},
 };
-use crate::{error::CoreError, layout::Grid, quarter::Quarter};
+use crate::{
+    error::CoreError,
+    layout::Grid,
+    quarter::Quarter,
+    snapshot::{Snapshot, unique},
+};
 
 /// The sheet with the conditions.
 pub const CONDITIONS: &str = "Combined - Details";
@@ -177,6 +183,8 @@ pub struct Check {
     pub quarter: Option<Quarter>,
     /// The findings: the most important group first, then by effect.
     pub findings: Vec<Finding>,
+    /// The key figures, to compare them with another copy.
+    pub snapshot: Snapshot,
 }
 
 impl Finding {
@@ -267,5 +275,16 @@ pub fn check<G: Grid>(sheets: &CheckSheets<'_, G>) -> Result<Check, CoreError> {
             Reverse(finding.effect),
         )
     });
-    Ok(Check { quarter, findings })
+    let snapshot = Snapshot {
+        quarter,
+        conditions: unique(conditions.iter().map(Condition::figures), |id, number| {
+            format!("{id} ({number})")
+        }),
+        figures: lookup.snapshot(),
+    };
+    Ok(Check {
+        quarter,
+        findings,
+        snapshot,
+    })
 }

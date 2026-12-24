@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 3] = [
+pub(crate) const STEPS: [&str; 4] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -78,6 +78,39 @@ pub(crate) const STEPS: [&str; 3] = [
         member TEXT NOT NULL,
         PRIMARY KEY (year, quarter, finding, member),
         FOREIGN KEY (year, quarter, finding) REFERENCES accepted_finding ON DELETE CASCADE
+    ) STRICT;
+",
+    "
+    CREATE TABLE checked_copy (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        file_name TEXT NOT NULL,
+        -- Days from 1970-01-01.
+        checked_on INTEGER NOT NULL,
+        year INTEGER,
+        quarter INTEGER CHECK (quarter BETWEEN 1 AND 4),
+        CHECK ((year IS NULL) = (quarter IS NULL))
+    ) STRICT;
+    -- Amounts and shares are decimal numbers as text.
+    CREATE TABLE copy_condition (
+        copy INTEGER NOT NULL REFERENCES checked_copy ON DELETE CASCADE,
+        condition TEXT NOT NULL,
+        supplier TEXT NOT NULL,
+        description TEXT NOT NULL,
+        status TEXT NOT NULL,
+        percent TEXT,
+        base TEXT,
+        value TEXT,
+        PRIMARY KEY (copy, condition)
+    ) STRICT;
+    CREATE TABLE copy_figure (
+        copy INTEGER NOT NULL REFERENCES checked_copy ON DELETE CASCADE,
+        supplier TEXT NOT NULL,
+        description TEXT NOT NULL,
+        q1 TEXT,
+        q2 TEXT,
+        q3 TEXT,
+        q4 TEXT,
+        PRIMARY KEY (copy, supplier, description)
     ) STRICT;
 ",
 ];
