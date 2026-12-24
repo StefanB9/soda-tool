@@ -8,24 +8,23 @@ use std::{mem, path::PathBuf};
 
 use anyhow::Result;
 use gpui_kit::{
-    App, AppContext, Context, Div, Entity, EventEmitter, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
+    AppContext, Context, Div, Entity, EventEmitter, InteractiveElement, IntoElement, ParentElement,
+    Render, SharedString, Styled, Subscription, Window,
     base::TestSupportExt,
     component::{
-        ActiveTheme, Disableable, Selectable,
+        ActiveTheme, Selectable,
         alert::Alert,
         button::{Button, ButtonVariants},
         h_flex,
-        input::{Input, InputEvent, InputState},
+        input::{InputEvent, InputState},
         table::{DataTable, TableEvent, TableState},
         v_flex,
     },
     div,
     prelude::FluentBuilder,
-    px,
 };
 use soda_core::{Finding, Place, Snapshot};
-use soda_store::{Accepted, CheckedCopy};
+use soda_store::CheckedCopy;
 use tracing::error;
 
 pub(crate) use self::sources::Rechecked;
@@ -35,6 +34,7 @@ use crate::{
     changes::Changes,
     files::{self, Checked},
     findings::{FindingList, FindingTab, Standing, words::words},
+    panel::{beside, decision},
     review::Closed,
     sources::SourceLine,
     text,
@@ -262,8 +262,6 @@ impl CheckPage {
                 .child("Select a finding to see where it shows and what to do.");
         };
         let words = words(finding);
-        let standing = list.standing(finding);
-        let quarter = text::quarter(list.quarter());
         let more = finding.places.len().saturating_sub(MOST_PLACES);
         let places: Vec<_> = finding.places.iter().take(MOST_PLACES).map(place).collect();
         v_flex()
@@ -272,69 +270,16 @@ impl CheckPage {
             .child(div().text_base().child(words.title))
             .child(words.why)
             .child(div().text_color(muted).child(words.advice))
-            .child(self.decision(index, standing, &quarter, cx))
+            .child(decision(
+                list.standing(finding),
+                list.quarter(),
+                &self.reason,
+                cx.listener(move |this, _, _, cx| this.accept(index, cx)),
+                cx.listener(move |this, _, _, cx| this.undo(index, cx)),
+                cx,
+            ))
             .child(v_flex().gap_2().children(places))
             .when(more > 0, |panel| panel.child(format!("… and {more} more")))
-    }
-
-    /// The part of the panel where a finding is accepted or taken back.
-    fn decision(
-        &self,
-        index: usize,
-        standing: Standing<'_>,
-        quarter: &str,
-        cx: &Context<Self>,
-    ) -> Div {
-        let muted = cx.theme().muted_foreground;
-        let on = |old: &Accepted| {
-            let (quarter, day) = (text::quarter(old.quarter), text::day(old.day));
-            format!("Accepted for {quarter} on {day}")
-        };
-        let note = match standing {
-            Standing::Accepted(old) => {
-                return v_flex()
-                    .gap_2()
-                    .child(div().text_color(muted).child(on(old)))
-                    .child(old.reason.clone())
-                    .child(
-                        h_flex().child(
-                            Button::new("check-undo")
-                                .label("Take back")
-                                .on_click(cx.listener(move |this, _, _, cx| this.undo(index, cx))),
-                        ),
-                    );
-            }
-            Standing::New => None,
-            Standing::Before(old) => Some(on(old)),
-            Standing::Worse(old) => Some(format!("{}, but it got worse since", on(old))),
-        };
-        let empty = self.reason.read(cx).value().trim().is_empty();
-        v_flex()
-            .gap_2()
-            .children(note.map(|note| {
-                div()
-                    .id("check-returned")
-                    .test_support()
-                    .text_color(cx.theme().warning)
-                    .child(note)
-            }))
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .id("check-reason")
-                            .test_support()
-                            .flex_1()
-                            .child(Input::new(&self.reason)),
-                    )
-                    .child(
-                        Button::new("check-accept")
-                            .label(format!("Accept for {quarter}"))
-                            .disabled(empty)
-                            .on_click(cx.listener(move |this, _, _, cx| this.accept(index, cx))),
-                    ),
-            )
     }
 }
 
@@ -392,26 +337,4 @@ fn remember(
     let mut store = store.borrow_mut();
     let own = store.save_copy(name, today.day, snapshot)?;
     Ok((own, store.copies()?))
-}
-
-/// A table with a panel about the selected row next to it.
-fn beside(table: impl IntoElement, id: &'static str, panel: Div, cx: &App) -> Div {
-    h_flex()
-        .flex_1()
-        .min_h_0()
-        .gap_3()
-        .items_start()
-        .child(div().h_full().flex_1().min_w_0().child(table))
-        .child(
-            div()
-                .id(id)
-                .h_full()
-                .w(px(480.))
-                .flex_none()
-                .overflow_y_scroll()
-                .border_1()
-                .border_color(cx.theme().border)
-                .rounded(cx.theme().radius)
-                .child(panel),
-        )
 }

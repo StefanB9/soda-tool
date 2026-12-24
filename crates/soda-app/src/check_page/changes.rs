@@ -23,10 +23,10 @@ use soda_store::CheckedCopy;
 use tracing::error;
 
 use self::table::Differences;
-use super::beside;
 use crate::{
     app::SharedStore,
     changes::{Changes, copy_name, shown, summary, title},
+    panel::beside,
 };
 
 /// A copy to compare with.

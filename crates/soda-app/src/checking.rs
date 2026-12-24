@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// The sheet with the purchase volumes.
-const BASE: &str = "Base Data";
+pub(crate) const BASE: &str = "Base Data";
 /// The sheet with the estimates per quarter.
 const ESTIMATES: &str = "Quarter Estimation";
 /// The sheets the rules read; of all others only the errors matter.

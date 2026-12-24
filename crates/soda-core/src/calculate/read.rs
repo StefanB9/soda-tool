@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 
 use super::{
-    Calculated, Invoicing, Level, Problem, Results, Taken, Terms, Unit,
+    Calculated, Invoicing, Level, Problem, Results, Step, Taken, Terms, Unit,
     volumes::{Lookup, Volumes},
 };
 use crate::{
@@ -287,6 +287,26 @@ impl<G: Grid> Line<'_, G> {
         }
     }
 
+    /// The steps whose cells hold a number instead of a formula.
+    fn typed(&self) -> BTreeSet<Step> {
+        let columns = self.columns;
+        [
+            (Step::Estimate, columns.estimate),
+            (Step::Base, columns.base),
+            (Step::Growth, columns.growth),
+            (Step::Level, columns.level),
+            (Step::Percent, columns.percent),
+            (Step::Value, columns.value),
+        ]
+        .into_iter()
+        .filter(|&(_, column)| {
+            let content = self.grid.content(self.row, column);
+            content.formula.is_none() && number(&content.value).is_some()
+        })
+        .map(|(step, _)| step)
+        .collect()
+    }
+
     fn calculated(&self, lookup: &Lookup) -> Option<Calculated> {
         let columns = self.columns;
         let id = self.text(columns.id);
@@ -316,6 +336,7 @@ impl<G: Grid> Line<'_, G> {
             app,
             excel: self.excel(),
             taken,
+            typed: self.typed(),
         })
     }
 }

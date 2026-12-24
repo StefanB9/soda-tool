@@ -133,6 +133,8 @@ fn sheets(lines: &[Vec<&'static str>]) -> [Cells; 4] {
             &["", "EUR", "1"],
             &["", "", ""],
             &["", "PLN", "4"],
+            // 2026-07-31
+            &["", "Reporting Month", "46234"],
         ],
     );
     [conditions, figures, base, info]
@@ -144,7 +146,8 @@ fn run([conditions, figures, base, info]: &[Cells; 4]) -> Result<Vec<Calculated>
         figures,
         base,
         info,
-    })?)
+    })?
+    .conditions)
 }
 
 /// The one condition with some columns changed.
@@ -382,5 +385,61 @@ fn test_calculate_names_a_missing_column() -> Result<()> {
         error.to_string(),
         "the sheet has no column \"Interpolation\""
     );
+    Ok(())
+}
+
+#[test]
+fn test_calculate_knows_the_workbooks_quarter() -> Result<()> {
+    let mut sheets = sheets(&[line(&[])?]);
+    let quarter = |[conditions, figures, base, info]: &[Cells; 4]| {
+        let sheets = CalculationSheets {
+            conditions,
+            figures,
+            base,
+            info,
+        };
+        calculate(&sheets).map(|found| found.quarter)
+    };
+    assert_eq!(quarter(&sheets)?, None);
+    for (column, text) in [(1, "reporting Quarter"), (2, "Q3")] {
+        let content = Content {
+            value: Value::Text(text.to_owned()),
+            formula: None,
+        };
+        sheets[0].0.insert((1, column), content);
+    }
+    assert_eq!(quarter(&sheets)?, Quarter::new(2026, 3));
+    Ok(())
+}
+
+#[test]
+fn test_calculate_tells_typed_results_from_calculated_ones() -> Result<()> {
+    let mut sheets = sheets(&[line(&[])?]);
+    let at = u32::try_from(column("Base 2026")?)? + 1;
+    if let Some(cell) = sheets[0].0.get_mut(&(4, at)) {
+        cell.formula = Some(Formula::Shared);
+    }
+    let found = run(&sheets)?.into_iter().next().context("no condition")?;
+    let typed = [Step::Estimate, Step::Level, Step::Percent, Step::Value];
+    assert_eq!(found.typed, BTreeSet::from(typed), "the growth is empty");
+    Ok(())
+}
+
+#[test]
+fn test_calculated_acceptance_covers_no_other_difference() -> Result<()> {
+    let excel = |value| one(&[("value considered (€)", value)]);
+    let accepted = excel("7")?.acceptance();
+    assert_eq!(accepted.effect, number("3"), "without its sign");
+    assert_eq!(accepted.members, BTreeSet::from(["W-1".to_owned()]));
+    assert!(accepted.covers(&excel("7.5")?.acceptance()));
+    assert!(!accepted.covers(&excel("6")?.acceptance()), "it grew");
+    assert!(!accepted.covers(&excel("12")?.acceptance()), "it turned");
+    assert!(!accepted.covers(&excel("#REF!")?.acceptance()));
+    let unclear = one(&[("Invoicing", "weekly")])?.acceptance();
+    assert_eq!(unclear.effect, None);
+    assert!(!accepted.covers(&unclear) && unclear.covers(&unclear));
+    let unnamed = one(&[("Condition ID", ""), ("value considered (€)", "7")])?;
+    let member = "Acme: Bonus".to_owned();
+    assert_eq!(unnamed.acceptance().members, BTreeSet::from([member]));
     Ok(())
 }

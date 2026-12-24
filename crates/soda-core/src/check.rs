@@ -17,7 +17,7 @@ use self::{
 };
 pub(crate) use self::{
     conditions::{head_row, header, is_active, is_condition, number},
-    errors::EXCEL_TO_1970,
+    errors::{EXCEL_TO_1970, quarter_of},
     rules::{FigureKey, figure_key, key_header},
 };
 use crate::{
@@ -196,6 +196,17 @@ pub struct Acceptance {
     pub effect: Option<Decimal>,
 }
 
+impl Acceptance {
+    /// True if `now` is no worse than what was accepted.
+    pub fn covers(&self, now: &Self) -> bool {
+        // Less than a cent more is rounding.
+        let limit = self.effect.unwrap_or_default() + Decimal::new(1, 2);
+        now.key == self.key
+            && now.members.is_subset(&self.members)
+            && now.effect.is_none_or(|effect| effect < limit)
+    }
+}
+
 /// The result of a check.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Check {
@@ -266,11 +277,7 @@ impl Finding {
 
     /// True if it is no worse than when it was accepted.
     pub fn is_covered_by(&self, accepted: &Acceptance) -> bool {
-        // Less than a cent more is rounding.
-        let limit = accepted.effect.unwrap_or_default() + Decimal::new(1, 2);
-        self.key() == accepted.key
-            && self.members.is_subset(&accepted.members)
-            && self.effect.is_none_or(|effect| effect < limit)
+        accepted.covers(&self.acceptance())
     }
 }
 

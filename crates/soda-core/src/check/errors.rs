@@ -126,22 +126,36 @@ fn beside(grid: &impl Grid, label: &str) -> Option<(u32, u32)> {
         .map(|(row, column)| (row, column + 1))
 }
 
+/// The quarter the conditions sheet is set to, without its year, and its cell.
+fn conditions_quarter(grid: &impl Grid) -> Option<(u8, (u32, u32))> {
+    let at = beside(grid, "reporting Quarter")?;
+    let quarter = text(grid, at.0, at.1);
+    Some((quarter.strip_prefix('Q')?.trim().parse().ok()?, at))
+}
+
+/// The quarter of the month in the general settings, and its cell.
+fn info_quarter(grid: &impl Grid) -> Option<(Quarter, (u32, u32))> {
+    let at = beside(grid, "Reporting Month")?;
+    let serial = number(&grid.content(at.0, at.1).value)?.to_u32()?;
+    Some((Quarter::of_day(serial.checked_sub(EXCEL_TO_1970)?)?, at))
+}
+
+/// The quarter the conditions are set to, in the year of the settings.
+pub(crate) fn quarter_of<G: Grid>(conditions: &G, info: &G) -> Option<Quarter> {
+    Quarter::new(
+        info_quarter(info)?.0.year(),
+        conditions_quarter(conditions)?.0,
+    )
+}
+
 /// Compares the quarters the sheets are set to; returns the conditions'.
 pub(super) fn quarters<G: Grid>(
     sheets: &CheckSheets<'_, G>,
     findings: &mut Findings,
 ) -> Option<Quarter> {
     let cell = |(row, column)| format!("{}{row}", column_letters(column));
-    let conditions = beside(sheets.conditions, "reporting Quarter").and_then(|at| {
-        let quarter = text(sheets.conditions, at.0, at.1);
-        let number: u8 = quarter.strip_prefix('Q')?.trim().parse().ok()?;
-        Some((number, cell(at)))
-    });
-    let info = beside(sheets.info, "Reporting Month").and_then(|at| {
-        let serial = number(&sheets.info.content(at.0, at.1).value)?.to_u32()?;
-        let quarter = Quarter::of_day(serial.checked_sub(EXCEL_TO_1970)?)?;
-        Some((quarter, cell(at)))
-    });
+    let conditions = conditions_quarter(sheets.conditions).map(|(number, at)| (number, cell(at)));
+    let info = info_quarter(sheets.info).map(|(quarter, at)| (quarter, cell(at)));
     let set: Vec<(u8, Place)> = [
         conditions.as_ref().map(|(number, cell)| {
             (

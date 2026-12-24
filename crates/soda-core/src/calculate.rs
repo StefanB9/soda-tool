@@ -11,7 +11,13 @@ use std::collections::BTreeSet;
 use rust_decimal::Decimal;
 
 pub use self::terms::{Invoicing, Level, Terms, Unit, Worth};
-use crate::{error::CoreError, layout::Grid, same_amount};
+use crate::{
+    check::{Acceptance, quarter_of},
+    error::CoreError,
+    layout::Grid,
+    quarter::Quarter,
+    same_amount,
+};
 
 /// The sheets a calculation needs.
 #[derive(Debug, Clone, Copy)]
@@ -118,9 +124,42 @@ pub struct Calculated {
     pub excel: Results,
     /// What was taken from Excel.
     pub taken: BTreeSet<Taken>,
+    /// The steps whose results are typed into Excel, not calculated there.
+    pub typed: BTreeSet<Step>,
+}
+
+/// Every condition that counts, calculated again.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Calculation {
+    /// The quarter the workbook is set to.
+    pub quarter: Option<Quarter>,
+    /// The conditions, from top to bottom.
+    pub conditions: Vec<Calculated>,
 }
 
 impl Calculated {
+    /// What to keep when the user accepts the difference. A difference in the
+    /// other direction is another one.
+    pub fn acceptance(&self) -> Acceptance {
+        let member = if self.id.is_empty() {
+            format!("{}: {}", self.supplier, self.description)
+        } else {
+            self.id.clone()
+        };
+        let effect = self.effect();
+        let kind = match (&self.app, effect) {
+            (Err(_), _) => "unclear",
+            (Ok(_), None) => "error",
+            (Ok(_), Some(effect)) if effect.is_sign_negative() => "less",
+            (Ok(_), Some(_)) => "more",
+        };
+        Acceptance {
+            key: format!("calculation|{kind}|{member}"),
+            members: BTreeSet::from([member]),
+            effect: effect.map(|effect| effect.abs()),
+        }
+    }
+
     /// True if the app's yearly value or an amount to be invoiced is not
     /// Excel's, or if there is no result.
     pub fn differs(&self) -> bool {
@@ -188,7 +227,10 @@ fn same_quarters(app: &Results, excel: &Results) -> bool {
 }
 
 /// Calculates every condition that counts, from top to bottom.
-pub fn calculate<G: Grid>(sheets: &CalculationSheets<'_, G>) -> Result<Vec<Calculated>, CoreError> {
+pub fn calculate<G: Grid>(sheets: &CalculationSheets<'_, G>) -> Result<Calculation, CoreError> {
     let lookup = volumes::Lookup::new(sheets.figures, sheets.base, sheets.info)?;
-    read::conditions(sheets.conditions, &lookup)
+    Ok(Calculation {
+        quarter: quarter_of(sheets.conditions, sheets.info),
+        conditions: read::conditions(sheets.conditions, &lookup)?,
+    })
 }

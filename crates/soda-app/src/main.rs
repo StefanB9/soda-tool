@@ -3,6 +3,9 @@
 
 mod app;
 mod book;
+mod calculate_page;
+mod calculating;
+mod calculation;
 mod changes;
 mod check_page;
 mod checking;
@@ -10,6 +13,7 @@ mod files;
 mod findings;
 mod log;
 mod open;
+mod panel;
 mod reports;
 mod review;
 mod session;

@@ -4,7 +4,7 @@
 mod tests;
 pub(crate) mod words;
 
-use soda_core::{Check, Finding, Group, Quarter};
+use soda_core::{Acceptance, Check, Finding, Group, Quarter};
 use soda_store::Accepted;
 
 /// The lists of findings.
@@ -41,6 +41,23 @@ pub(crate) enum Standing<'a> {
     Worse(&'a Accepted),
     /// Accepted for this quarter.
     Accepted(&'a Accepted),
+}
+
+impl<'a> Standing<'a> {
+    /// Where something stands in a quarter; `accepted` has the latest quarter
+    /// first.
+    pub(crate) fn of(accepted: &'a [Accepted], quarter: Quarter, now: &Acceptance) -> Self {
+        // The workbook can be an older copy than the last one accepted.
+        let latest = accepted
+            .iter()
+            .find(|accepted| accepted.finding.key == now.key && accepted.quarter <= quarter);
+        match latest {
+            None => Self::New,
+            Some(accepted) if accepted.quarter < quarter => Self::Before(accepted),
+            Some(accepted) if accepted.finding.covers(now) => Self::Accepted(accepted),
+            Some(accepted) => Self::Worse(accepted),
+        }
+    }
 }
 
 /// The findings of one check.
@@ -80,20 +97,7 @@ impl FindingList {
 
     /// Where a finding stands.
     pub(crate) fn standing(&self, finding: &Finding) -> Standing<'_> {
-        let key = finding.key();
-        // The workbook can be an older copy than the last one accepted.
-        let latest = self
-            .accepted
-            .iter()
-            .find(|accepted| accepted.finding.key == key && accepted.quarter <= self.quarter);
-        match latest {
-            None => Standing::New,
-            Some(accepted) if accepted.quarter < self.quarter => Standing::Before(accepted),
-            Some(accepted) if finding.is_covered_by(&accepted.finding) => {
-                Standing::Accepted(accepted)
-            }
-            Some(accepted) => Standing::Worse(accepted),
-        }
+        Standing::of(&self.accepted, self.quarter, &finding.acceptance())
     }
 
     /// The positions of a list's findings.

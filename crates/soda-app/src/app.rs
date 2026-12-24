@@ -13,6 +13,7 @@ use soda_core::Quarter;
 use soda_store::Store;
 
 use crate::{
+    calculate_page::CalculatePage,
     check_page::{CheckPage, Rechecked},
     files::Checked,
     findings::FindingTab,
@@ -52,6 +53,10 @@ enum Screen {
         Entity<CheckPage>,
         #[expect(dead_code, reason = "listen while they are kept")] [Subscription; 2],
     ),
+    Calculate(
+        Entity<CalculatePage>,
+        #[expect(dead_code, reason = "listens while it is kept")] Subscription,
+    ),
 }
 
 impl Soda {
@@ -78,6 +83,11 @@ impl Soda {
                     Screen::Review(review, closed)
                 }
                 Ready::Check(checked) => this.check_screen(checked, window, cx),
+                Ready::Calculate(book) => {
+                    let page = cx.new(|cx| CalculatePage::new(book, &store, today, window, cx));
+                    let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
+                    Screen::Calculate(page, closed)
+                }
             };
             cx.notify();
         });
@@ -125,6 +135,7 @@ impl Soda {
             Screen::Open => self.open.clone().into_any_element(),
             Screen::Review(review, _) => review.clone().into_any_element(),
             Screen::Check(page, _) => page.clone().into_any_element(),
+            Screen::Calculate(page, _) => page.clone().into_any_element(),
         }
     }
 }

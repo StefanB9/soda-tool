@@ -24,7 +24,7 @@ use tracing::{error, info};
 
 use crate::{
     app::SharedStore,
-    files::{self, Checked, Chosen, Loaded, Saved},
+    files::{self, CalculatedBook, Checked, Chosen, Loaded, Saved},
 };
 
 /// The files were read; [`OpenScreen::take_ready`] has them.
@@ -38,6 +38,8 @@ pub(crate) enum Ready {
     Review(Box<Loaded>),
     /// A checked workbook.
     Check(Checked),
+    /// A calculated workbook.
+    Calculate(CalculatedBook),
 }
 
 /// What the user started.
@@ -45,6 +47,7 @@ pub(crate) enum Ready {
 enum Work {
     Review,
     Check,
+    Calculate,
 }
 
 /// Which file is being chosen.
@@ -215,6 +218,19 @@ impl OpenScreen {
         }
     }
 
+    fn calculate(&mut self, cx: &mut Context<Self>) {
+        if let Some(workbook) = self.workbook.clone() {
+            self.start(Work::Calculate, cx, move || {
+                files::calculate(workbook).map(Ready::Calculate)
+            });
+        }
+    }
+
+    /// True if other work than `work` is being done.
+    fn is_busy_with_other(&self, work: Work) -> bool {
+        self.working.is_some_and(|working| working != work)
+    }
+
     /// Reads files in the background.
     fn start(
         &mut self,
@@ -304,7 +320,7 @@ impl OpenScreen {
                 "4",
                 "Workbook copy",
                 "A copy of the master file. It stays unchanged: filling writes a new copy, and \
-                 checking only reads it.",
+                 checking and calculating only read it.",
                 "open-workbook",
                 self.workbook.as_slice(),
             ),
@@ -410,14 +426,19 @@ impl Render for OpenScreen {
         let review = Button::new("open-review")
             .primary()
             .label("Review figures")
-            .disabled(!ready || self.working == Some(Work::Check))
+            .disabled(!ready || self.is_busy_with_other(Work::Review))
             .loading(self.working == Some(Work::Review))
             .on_click(cx.listener(|this, _, _, cx| this.load(cx)));
         let check = Button::new("open-check")
             .label("Check workbook")
-            .disabled(self.workbook.is_none() || self.working == Some(Work::Review))
+            .disabled(self.workbook.is_none() || self.is_busy_with_other(Work::Check))
             .loading(self.working == Some(Work::Check))
             .on_click(cx.listener(|this, _, _, cx| this.check(cx)));
+        let calculate = Button::new("open-calculate")
+            .label("Calculate")
+            .disabled(self.workbook.is_none() || self.is_busy_with_other(Work::Calculate))
+            .loading(self.working == Some(Work::Calculate))
+            .on_click(cx.listener(|this, _, _, cx| this.calculate(cx)));
         // Scrolls once many reports are chosen.
         v_flex()
             .id("open")
@@ -445,7 +466,14 @@ impl Render for OpenScreen {
                             message("open-note", Alert::success("open-note-text", note))
                         }),
                     )
-                    .child(h_flex().justify_end().gap_2().child(check).child(review)),
+                    .child(
+                        h_flex()
+                            .justify_end()
+                            .gap_2()
+                            .child(check)
+                            .child(calculate)
+                            .child(review),
+                    ),
             )
     }
 }

@@ -1,3 +1,5 @@
+mod calculate;
+
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
@@ -116,7 +118,7 @@ impl<'a> Harness<'a> {
     fn review(&mut self) -> Result<Entity<Review>> {
         self.cx.update(|cx| match &self.soda.read(cx).screen {
             Screen::Review(review, _) => Ok(review.clone()),
-            Screen::Open | Screen::Check(..) => bail!("not in the review"),
+            _ => bail!("not in the review"),
         })
     }
 
@@ -180,7 +182,7 @@ impl<'a> Harness<'a> {
     fn select_finding(&mut self, index: usize) -> Result<()> {
         let page = self.cx.update(|cx| match &self.soda.read(cx).screen {
             Screen::Check(page, _) => Ok(page.clone()),
-            Screen::Open | Screen::Review(..) => bail!("not on the check page"),
+            _ => bail!("not on the check page"),
         })?;
         self.cx.update_window(self.window, |_, window, cx| {
             page.update(cx, |page, cx| page.select(index, window, cx));
@@ -236,27 +238,27 @@ fn check_accepts_a_finding_until_it_gets_worse(cx: &mut TestAppContext) -> Resul
     let mut app = Harness::new("check", cx)?;
     app.check(&["W-2"])?;
     app.select_finding(0)?;
-    app.click("check-accept")?;
+    app.click("accept-save")?;
     app.click(("check-tab", 3_usize))?;
     assert!(app.shows("check-empty")?, "a reason is needed");
     app.select_finding(0)?;
-    app.click("check-reason")?;
+    app.click("accept-reason")?;
     app.type_text("no sales")?;
-    app.click("check-accept")?;
+    app.click("accept-save")?;
     assert!(!app.shows("check-empty")?, "it is accepted");
     app.click("check-back")?;
     app.check(&["W-2"])?;
     assert!(app.shows("check-empty")?, "still accepted");
     app.select_finding(0)?;
-    assert!(app.shows("check-undo")?);
+    assert!(app.shows("accept-undo")?);
     app.click("check-back")?;
     app.check(&["W-2", "W-3"])?;
     app.select_finding(0)?;
-    assert!(app.shows("check-returned")?, "another condition joined it");
-    app.click("check-accept")?;
+    assert!(app.shows("accept-returned")?, "another condition joined it");
+    app.click("accept-save")?;
     assert!(app.shows("check-empty")?, "the old reason was filled in");
     app.select_finding(0)?;
-    app.click("check-undo")?;
+    app.click("accept-undo")?;
     assert!(!app.shows("check-empty")?, "it is open again");
     Ok(())
 }
