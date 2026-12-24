@@ -7,10 +7,11 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use soda_core::{Decision, NewFigure, Quarter, QueryResult, RowKey, SupplierChoices};
+use soda_core::{Check, Decision, NewFigure, Quarter, QueryResult, RowKey, SupplierChoices};
 
 use crate::{
     book::{Book, read_report},
+    checking::check_workbook,
     reports::{ReportFile, ReportReview},
     session::Session,
 };
@@ -128,6 +129,23 @@ pub(crate) fn load(chosen: &Chosen, saved: Saved) -> Result<Loaded> {
         quarters,
         quarter: last,
     })
+}
+
+/// A checked workbook.
+#[derive(Debug, Clone)]
+pub(crate) struct Checked {
+    /// The workbook's file.
+    pub(crate) path: PathBuf,
+    /// What was found.
+    pub(crate) check: Check,
+}
+
+/// Checks the workbook in a file.
+pub(crate) fn check(path: PathBuf) -> Result<Checked> {
+    let check = read(&path)
+        .and_then(check_workbook)
+        .with_context(|| format!("cannot use {}", path.display()))?;
+    Ok(Checked { path, check })
 }
 
 /// A file's name without its folder.

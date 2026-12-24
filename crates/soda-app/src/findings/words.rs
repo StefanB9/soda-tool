@@ -1,0 +1,167 @@
+//! Findings in words: what is wrong, why, and what to do.
+
+use soda_core::{Cause, Elsewhere, ErrorReason, Finding};
+
+use crate::text;
+
+/// A finding's texts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Words {
+    /// What is wrong, on one line.
+    pub(crate) title: String,
+    /// Why, and what it leads to.
+    pub(crate) why: String,
+    /// What to do about it.
+    pub(crate) advice: String,
+}
+
+/// Puts a finding into words.
+pub(crate) fn words(finding: &Finding) -> Words {
+    let conditions = text::count(finding.members.len(), "condition");
+    let (title, why, advice) = match &finding.cause {
+        Cause::NoRow {
+            supplier,
+            identifier,
+            elsewhere,
+        } => no_row(supplier, identifier, elsewhere.as_ref()),
+        Cause::NoBase => (
+            format!("{conditions} with a base of 0"),
+            "Their supplier or row was found, but it has no purchase volume or figure.".to_owned(),
+            "Look for conditions where you expect purchases. If there were none, accept this \
+             finding; it returns when another condition joins it."
+                .to_owned(),
+        ),
+        Cause::Error { supplier, reason } => error(supplier, *reason),
+        Cause::Service {
+            supplier,
+            no_country,
+        } => {
+            let title = format!("{supplier}: service without the full net amount");
+            if *no_country {
+                (
+                    title,
+                    "The supplier's country is missing, because Base Data has no such supplier. \
+                     Without a country there is no tax rate and no net amount."
+                        .to_owned(),
+                    "Check that the supplier has the same name in Base Data.".to_owned(),
+                )
+            } else {
+                (
+                    title,
+                    "The net amounts of the quarters don't add up to the amount to be invoiced."
+                        .to_owned(),
+                    "Compare the \"Nettowert\" columns with the \"Δ Invoiced\" columns.".to_owned(),
+                )
+            }
+        }
+        Cause::Status => (
+            format!("Status Check: {conditions}"),
+            "The workbook's own check reports that signature, status and \"not considered\" don't \
+             fit together."
+                .to_owned(),
+            "Check the status of the agreement. Old conditions that aren't considered can be \
+             accepted."
+                .to_owned(),
+        ),
+        Cause::Marker => (
+            format!("Check Marker PV Share: {conditions}"),
+            "The figures come from a supplier report, but the mark that uses the report's share \
+             per country isn't set."
+                .to_owned(),
+            "Set \"Marker PV Share from Manual Entries\" to \"yes\", or accept that the quarterly \
+             split is used."
+                .to_owned(),
+        ),
+        Cause::Period => (
+            "The sheets are set to different quarters".to_owned(),
+            "Conditions, settings and tax split must be for the same quarter. While the reporting \
+             month in Info is in an earlier quarter, the \"value Q…\" columns of later quarters \
+             stay 0."
+                .to_owned(),
+            "Set the same quarter everywhere and let Excel recalculate.".to_owned(),
+        ),
+        Cause::BrokenChecks => (
+            format!(
+                "{} no longer work",
+                text::count(finding.members.len(), "check")
+            ),
+            "These checks refer to cells that were deleted, so they can't warn you any more."
+                .to_owned(),
+            "Repair their formulas above the header, or delete them.".to_owned(),
+        ),
+        Cause::Errors { sheet } => (
+            format!("{sheet}: errors"),
+            "The bases and values of the conditions that count show no error from here.".to_owned(),
+            "Nothing needs to be done for the conditions.".to_owned(),
+        ),
+    };
+    Words { title, why, advice }
+}
+
+/// What, why and advice for figures without a row.
+fn no_row(
+    supplier: &str,
+    identifier: &str,
+    elsewhere: Option<&Elsewhere>,
+) -> (String, String, String) {
+    let title = format!("{supplier}: no figures for \"{identifier}\"");
+    if let Some(Elsewhere {
+        row,
+        supplier: other,
+    }) = elsewhere
+    {
+        return (
+            title,
+            format!(
+                "Row {row} of Manual Entries has this description, but for {other}. No condition \
+                 uses that row, so the base stays 0."
+            ),
+            format!(
+                "Make the supplier the same in row {row} and in the condition. The effect shown \
+                 is the reached percentage of that row's figures."
+            ),
+        );
+    }
+    (
+        title,
+        "Manual Entries has no row with this supplier and description, so the base stays 0."
+            .to_owned(),
+        "Add the row to Manual Entries, or correct the condition's identifier.".to_owned(),
+    )
+}
+
+/// What, why and advice for errors in conditions.
+fn error(supplier: &str, reason: ErrorReason) -> (String, String, String) {
+    let same_name = "Check that supplier and contractor have the same names there.".to_owned();
+    match reason {
+        ErrorReason::NotInBase => (
+            format!("{supplier}: not in Base Data"),
+            "The conditions take their volume from Base Data, which has no such supplier."
+                .to_owned(),
+            same_name,
+        ),
+        ErrorReason::NotInEstimates => (
+            format!("{supplier}: not in Quarter Estimation"),
+            "The conditions take their estimates from Quarter Estimation, which has no such \
+             supplier."
+                .to_owned(),
+            same_name,
+        ),
+        ErrorReason::Figures(row) => (
+            format!("{supplier}: error in Manual Entries"),
+            format!("Row {row} of Manual Entries shows an error, and the conditions take it over."),
+            format!("Correct the formula in row {row}."),
+        ),
+        ErrorReason::NoCountry => (
+            format!("{supplier}: no country"),
+            "Base Data has no country for this supplier. Services need it for their tax rate."
+                .to_owned(),
+            "Check that the supplier has the same name in Base Data.".to_owned(),
+        ),
+        ErrorReason::Unknown => (
+            format!("{supplier}: conditions with errors"),
+            "The app can't tell where the error comes from, so it may change an amount.".to_owned(),
+            "Follow the formula of the cells below.".to_owned(),
+        ),
+    }
+}

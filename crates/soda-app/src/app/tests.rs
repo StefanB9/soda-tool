@@ -12,6 +12,7 @@ use crate::{
         Book,
         test_support::{TempDir, report_book, report_file, workbook},
     },
+    checking::test_support::check_book,
     reports::EntryState,
     review::{AutoshipPage, ReportsPage},
     session::{State, Tab},
@@ -38,7 +39,10 @@ impl<'a> Harness<'a> {
     fn new(name: &str, cx: &'a mut TestAppContext) -> Result<Self> {
         cx.update(gpui_kit::init);
         let store = Store::in_memory()?;
-        let today = Quarter::new(2026, 3).context("Q3")?;
+        let today = Today {
+            day: 20_700,
+            quarter: Quarter::new(2026, 3).context("Q3")?,
+        };
         let mut soda = None;
         let window = cx.open_window(size(px(1280.), px(800.)), |window, cx| {
             let view = cx.new(|cx| Soda::new(store, today, None, window, cx));
@@ -111,7 +115,7 @@ impl<'a> Harness<'a> {
     fn review(&mut self) -> Result<Entity<Review>> {
         self.cx.update(|cx| match &self.soda.read(cx).screen {
             Screen::Review(review, _) => Ok(review.clone()),
-            Screen::Open => bail!("still choosing files"),
+            Screen::Open | Screen::Check(..) => bail!("not in the review"),
         })
     }
 
@@ -164,6 +168,33 @@ impl<'a> Harness<'a> {
         Book::open(std::fs::read(&target)?)
     }
 
+    /// Checks a workbook where these conditions have no figures.
+    fn check(&mut self, lost: &[&str]) -> Result<()> {
+        let book = self.dir.file("check.xlsx", &check_book(lost)?)?;
+        self.choose("open-workbook", book)?;
+        self.click("open-check")
+    }
+
+    /// Selects a finding by its position.
+    fn select_finding(&mut self, index: usize) -> Result<()> {
+        let page = self.cx.update(|cx| match &self.soda.read(cx).screen {
+            Screen::Check(page, _) => Ok(page.clone()),
+            Screen::Open | Screen::Review(..) => bail!("not on the check page"),
+        })?;
+        self.cx.update_window(self.window, |_, window, cx| {
+            page.update(cx, |page, cx| page.select(index, window, cx));
+        })?;
+        self.cx.run_until_parked();
+        Ok(())
+    }
+
+    fn type_text(&mut self, text: &str) -> Result<()> {
+        self.cx
+            .update_window(self.window, |_, window, cx| window.input(text, cx))?;
+        self.cx.run_until_parked();
+        Ok(())
+    }
+
     fn states(&mut self) -> Result<Vec<State>> {
         let review = self.autoship()?;
         Ok(self.cx.update(|cx| {
@@ -197,6 +228,44 @@ fn open_keeps_the_query_and_copies_it_for_the_year(cx: &mut TestAppContext) -> R
     app.click("open-copy-2026")?;
     let copied = app.cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(copied.as_deref(), Some("where day >= '2026-01-01'"));
+    Ok(())
+}
+
+fn check_accepts_a_finding_until_it_gets_worse(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("check", cx)?;
+    app.check(&["W-2"])?;
+    app.select_finding(0)?;
+    app.click("check-accept")?;
+    app.click(("check-tab", 2_usize))?;
+    assert!(app.shows("check-empty")?, "a reason is needed");
+    app.select_finding(0)?;
+    app.click("check-reason")?;
+    app.type_text("no sales")?;
+    app.click("check-accept")?;
+    assert!(!app.shows("check-empty")?, "it is accepted");
+    app.click("check-back")?;
+    app.check(&["W-2"])?;
+    assert!(app.shows("check-empty")?, "still accepted");
+    app.select_finding(0)?;
+    assert!(app.shows("check-undo")?);
+    app.click("check-back")?;
+    app.check(&["W-2", "W-3"])?;
+    app.select_finding(0)?;
+    assert!(app.shows("check-returned")?, "another condition joined it");
+    app.click("check-accept")?;
+    assert!(app.shows("check-empty")?, "the old reason was filled in");
+    app.select_finding(0)?;
+    app.click("check-undo")?;
+    assert!(!app.shows("check-empty")?, "it is open again");
+    Ok(())
+}
+
+fn check_says_why_a_workbook_is_refused(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("refused", cx)?;
+    let book = app.dir.file("book.xlsx", &report_book()?)?;
+    app.choose("open-workbook", book)?;
+    app.click("open-check")?;
+    assert!(app.shows("open-error")?);
     Ok(())
 }
 
@@ -408,4 +477,14 @@ fn test_reports_let_the_user_choose_the_vat_column(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn test_reports_and_autoshipments_share_a_review(cx: &mut TestAppContext) {
     check(&reports_and_autoshipments_share_a_review(cx));
+}
+
+#[gpui_kit::test]
+fn test_check_accepts_a_finding_until_it_gets_worse(cx: &mut TestAppContext) {
+    check(&check_accepts_a_finding_until_it_gets_worse(cx));
+}
+
+#[gpui_kit::test]
+fn test_check_says_why_a_workbook_is_refused(cx: &mut TestAppContext) {
+    check(&check_says_why_a_workbook_is_refused(cx));
 }

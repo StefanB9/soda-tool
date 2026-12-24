@@ -24,12 +24,28 @@ use tracing::{error, info};
 
 use crate::{
     app::SharedStore,
-    files::{self, Chosen, Loaded, Saved},
+    files::{self, Checked, Chosen, Loaded, Saved},
 };
 
-/// The files were read; [`OpenScreen::take_loaded`] has them.
+/// The files were read; [`OpenScreen::take_ready`] has them.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Opened;
+
+/// What was read from the files.
+#[derive(Debug, Clone)]
+pub(crate) enum Ready {
+    /// Figures to review.
+    Review(Box<Loaded>),
+    /// A checked workbook.
+    Check(Checked),
+}
+
+/// What the user started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Work {
+    Review,
+    Check,
+}
 
 /// Which file is being chosen.
 #[derive(Debug, Clone, Copy)]
@@ -47,8 +63,8 @@ pub(crate) struct OpenScreen {
     workbook: Option<PathBuf>,
     result: Option<PathBuf>,
     reports: Vec<PathBuf>,
-    loading: bool,
-    loaded: Option<Loaded>,
+    working: Option<Work>,
+    ready: Option<Ready>,
     /// What went wrong last.
     error: Option<SharedString>,
     /// What went well last.
@@ -73,16 +89,16 @@ impl OpenScreen {
             workbook: None,
             result: None,
             reports: Vec::new(),
-            loading: false,
-            loaded: None,
+            working: None,
+            ready: None,
             error,
             note: None,
         }
     }
 
-    /// The files that were read, once.
-    pub(crate) fn take_loaded(&mut self) -> Option<Loaded> {
-        self.loaded.take()
+    /// What was read, once.
+    pub(crate) fn take_ready(&mut self) -> Option<Ready> {
+        self.ready.take()
     }
 
     /// Shows how something went: a note, or the error.
@@ -181,19 +197,39 @@ impl OpenScreen {
             Ok(saved) => saved,
             Err(error) => return self.report(Err(error), cx),
         };
-        self.loading = true;
+        self.start(Work::Review, cx, move || {
+            files::load(&chosen, saved).map(|loaded| Ready::Review(Box::new(loaded)))
+        });
+    }
+
+    fn check(&mut self, cx: &mut Context<Self>) {
+        if let Some(workbook) = self.workbook.clone() {
+            self.start(Work::Check, cx, move || {
+                files::check(workbook).map(Ready::Check)
+            });
+        }
+    }
+
+    /// Reads files in the background.
+    fn start(
+        &mut self,
+        work: Work,
+        cx: &mut Context<Self>,
+        read: impl FnOnce() -> Result<Ready> + Send + 'static,
+    ) {
+        self.working = Some(work);
         self.error = None;
         self.note = None;
         cx.notify();
-        let read = cx.background_spawn(async move { files::load(&chosen, saved) });
+        let read = cx.background_spawn(async move { read() });
         cx.spawn(async move |this, cx| {
-            let loaded = read.await;
+            let ready = read.await;
             this.update(cx, |this, cx| {
-                this.loading = false;
-                match loaded {
-                    Ok(loaded) => {
-                        info!(quarters = loaded.quarters.len(), "opened the files");
-                        this.loaded = Some(loaded);
+                this.working = None;
+                match ready {
+                    Ok(ready) => {
+                        info!(?work, "read the files");
+                        this.ready = Some(ready);
                         cx.emit(Opened);
                         cx.notify();
                     }
@@ -262,7 +298,8 @@ impl OpenScreen {
             Choice::Workbook => (
                 "4",
                 "Workbook copy",
-                "A copy of the master file. It stays unchanged: you get a new, filled copy.",
+                "A copy of the master file. It stays unchanged: filling writes a new copy, and \
+                 checking only reads it.",
                 "open-workbook",
                 self.workbook.as_slice(),
             ),
@@ -368,9 +405,14 @@ impl Render for OpenScreen {
         let review = Button::new("open-review")
             .primary()
             .label("Review figures")
-            .disabled(!ready)
-            .loading(self.loading)
+            .disabled(!ready || self.working == Some(Work::Check))
+            .loading(self.working == Some(Work::Review))
             .on_click(cx.listener(|this, _, _, cx| this.load(cx)));
+        let check = Button::new("open-check")
+            .label("Check workbook")
+            .disabled(self.workbook.is_none() || self.working == Some(Work::Review))
+            .loading(self.working == Some(Work::Check))
+            .on_click(cx.listener(|this, _, _, cx| this.check(cx)));
         // Scrolls once many reports are chosen.
         v_flex()
             .id("open")
@@ -398,7 +440,7 @@ impl Render for OpenScreen {
                             message("open-note", Alert::success("open-note-text", note))
                         }),
                     )
-                    .child(h_flex().justify_end().child(review)),
+                    .child(h_flex().justify_end().gap_2().child(check).child(review)),
             )
     }
 }

@@ -1,0 +1,359 @@
+//! The check page: what is wrong with a workbook copy.
+
+mod table;
+
+use std::path::PathBuf;
+
+use gpui_kit::{
+    AppContext, Context, Div, Entity, EventEmitter, InteractiveElement, IntoElement, ParentElement,
+    Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
+    base::TestSupportExt,
+    component::{
+        ActiveTheme, Disableable, Selectable,
+        alert::Alert,
+        button::{Button, ButtonVariants},
+        h_flex,
+        input::{Input, InputEvent, InputState},
+        table::{DataTable, TableEvent, TableState},
+        v_flex,
+    },
+    div,
+    prelude::FluentBuilder,
+    px,
+};
+use soda_core::{Finding, Place};
+use soda_store::Accepted;
+use tracing::error;
+
+use self::table::Findings;
+use crate::{
+    app::{SharedStore, Today},
+    files::{self, Checked},
+    findings::{FindingList, FindingTab, Standing, words::words},
+    review::Closed,
+    text,
+};
+
+/// The most places listed; more help nobody.
+const MOST_PLACES: usize = 200;
+
+/// The page.
+pub(crate) struct CheckPage {
+    path: PathBuf,
+    store: SharedStore,
+    today: Today,
+    /// Holds the findings as its data source.
+    table: Entity<TableState<Findings>>,
+    /// Why the user accepts the selected finding.
+    reason: Entity<InputState>,
+    selected: Option<usize>,
+    error: Option<SharedString>,
+    _subscriptions: [Subscription; 2],
+}
+
+impl EventEmitter<Closed> for CheckPage {}
+
+impl CheckPage {
+    /// The findings of a workbook.
+    pub(crate) fn new(
+        checked: Checked,
+        store: &SharedStore,
+        today: Today,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let (accepted, error) = match store.borrow().accepted() {
+            Ok(accepted) => (accepted, None),
+            Err(error) => (Vec::new(), Some(format!("{error:#}").into())),
+        };
+        let list = FindingList::new(checked.check, today.quarter, accepted);
+        let table = cx.new(|cx| {
+            TableState::new(Findings::new(list), window, cx)
+                .col_movable(false)
+                .col_selectable(false)
+                .sortable(false)
+        });
+        let reason = cx.new(|cx| InputState::new(window, cx).placeholder("Why is this fine?"));
+        let subscriptions = [
+            cx.subscribe_in(&table, window, |this, table, event, window, cx| {
+                if let TableEvent::SelectRow(place) = event
+                    && let Some(index) = table.read(cx).delegate().at(*place)
+                {
+                    this.select(index, window, cx);
+                }
+            }),
+            // The button depends on the text.
+            cx.subscribe(&reason, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            }),
+        ];
+        Self {
+            path: checked.path,
+            store: store.clone(),
+            today,
+            table,
+            reason,
+            selected: None,
+            error,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// Shows a finding, with the reason it was accepted for before.
+    pub(crate) fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.selected = Some(index);
+        let list = &self.table.read(cx).delegate().list;
+        let reason = match list.get(index).map(|finding| list.standing(finding)) {
+            Some(Standing::Before(old) | Standing::Worse(old) | Standing::Accepted(old)) => {
+                old.reason.clone()
+            }
+            Some(Standing::New) | None => String::new(),
+        };
+        self.reason
+            .update(cx, |input, cx| input.set_value(reason, window, cx));
+        cx.notify();
+    }
+
+    fn show_tab(&mut self, tab: FindingTab, cx: &mut Context<Self>) {
+        self.selected = None;
+        self.table.update(cx, |table, cx| {
+            table.delegate_mut().set_tab(tab);
+            table.clear_selection(cx);
+            table.refresh(cx);
+        });
+        cx.notify();
+    }
+
+    fn accept(&mut self, index: usize, cx: &mut Context<Self>) {
+        let reason = self.reason.read(cx).value();
+        let list = &self.table.read(cx).delegate().list;
+        let Some(accepted) = list.acceptance(index, &reason, self.today.day) else {
+            return;
+        };
+        let saved = self.store.borrow_mut().accept(&accepted);
+        self.changed(saved, cx);
+    }
+
+    fn undo(&mut self, index: usize, cx: &mut Context<Self>) {
+        let list = &self.table.read(cx).delegate().list;
+        let Some(key) = list.get(index).map(Finding::key) else {
+            return;
+        };
+        let undone = self.store.borrow().undo_accepted(list.quarter(), &key);
+        self.changed(undone, cx);
+    }
+
+    /// Shows what the database has after a change.
+    fn changed(&mut self, result: anyhow::Result<()>, cx: &mut Context<Self>) {
+        match result.and_then(|()| self.store.borrow().accepted()) {
+            Ok(accepted) => {
+                self.error = None;
+                self.selected = None;
+                self.table.update(cx, |table, cx| {
+                    let findings = table.delegate_mut();
+                    findings.list.set_accepted(accepted);
+                    findings.refresh();
+                    table.clear_selection(cx);
+                    table.refresh(cx);
+                });
+            }
+            Err(error) => {
+                error!(error = format!("{error:#}"), "the check page failed");
+                self.error = Some(format!("{error:#}").into());
+            }
+        }
+        cx.notify();
+    }
+
+    fn header(&self, cx: &mut Context<Self>) -> Div {
+        let findings = self.table.read(cx).delegate();
+        let shown = findings.tab();
+        let quarter = text::quarter(findings.list.quarter());
+        let tabs: Vec<_> = FindingTab::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(index, tab)| {
+                let name = match tab {
+                    FindingTab::Affects => "Affects a condition",
+                    FindingTab::Harmless => "Harmless",
+                    FindingTab::Accepted => "Accepted",
+                };
+                let count = findings.list.shown(tab).len();
+                Button::new(("check-tab", index))
+                    .ghost()
+                    .label(format!("{name}  {count}"))
+                    .selected(tab == shown)
+                    .on_click(cx.listener(move |this, _, _, cx| this.show_tab(tab, cx)))
+            })
+            .collect();
+        h_flex()
+            .gap_4()
+            .child(
+                Button::new("check-back")
+                    .ghost()
+                    .label("← Files")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Closed))),
+            )
+            .child(h_flex().gap_1().children(tabs))
+            .child(
+                div()
+                    .flex_1()
+                    .truncate()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format!("{quarter} · {}", files::file_name(&self.path))),
+            )
+    }
+
+    fn panel(&self, cx: &Context<Self>) -> Div {
+        let muted = cx.theme().muted_foreground;
+        let list = &self.table.read(cx).delegate().list;
+        let Some((index, finding)) = self
+            .selected
+            .and_then(|index| Some((index, list.get(index)?)))
+        else {
+            return v_flex()
+                .p_4()
+                .text_color(muted)
+                .child("Select a finding to see where it shows and what to do.");
+        };
+        let words = words(finding);
+        let standing = list.standing(finding);
+        let quarter = text::quarter(list.quarter());
+        let more = finding.places.len().saturating_sub(MOST_PLACES);
+        let places: Vec<_> = finding.places.iter().take(MOST_PLACES).map(place).collect();
+        v_flex()
+            .p_4()
+            .gap_3()
+            .child(div().text_base().child(words.title))
+            .child(words.why)
+            .child(div().text_color(muted).child(words.advice))
+            .child(self.decision(index, standing, &quarter, cx))
+            .child(v_flex().gap_2().children(places))
+            .when(more > 0, |panel| panel.child(format!("… and {more} more")))
+    }
+
+    /// The part of the panel where a finding is accepted or taken back.
+    fn decision(
+        &self,
+        index: usize,
+        standing: Standing<'_>,
+        quarter: &str,
+        cx: &Context<Self>,
+    ) -> Div {
+        let muted = cx.theme().muted_foreground;
+        let on = |old: &Accepted| {
+            let (quarter, day) = (text::quarter(old.quarter), text::day(old.day));
+            format!("Accepted for {quarter} on {day}")
+        };
+        let note = match standing {
+            Standing::Accepted(old) => {
+                return v_flex()
+                    .gap_2()
+                    .child(div().text_color(muted).child(on(old)))
+                    .child(old.reason.clone())
+                    .child(
+                        h_flex().child(
+                            Button::new("check-undo")
+                                .label("Take back")
+                                .on_click(cx.listener(move |this, _, _, cx| this.undo(index, cx))),
+                        ),
+                    );
+            }
+            Standing::New => None,
+            Standing::Before(old) => Some(on(old)),
+            Standing::Worse(old) => Some(format!("{}, but it got worse since", on(old))),
+        };
+        let empty = self.reason.read(cx).value().trim().is_empty();
+        v_flex()
+            .gap_2()
+            .children(note.map(|note| {
+                div()
+                    .id("check-returned")
+                    .test_support()
+                    .text_color(cx.theme().warning)
+                    .child(note)
+            }))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("check-reason")
+                            .test_support()
+                            .flex_1()
+                            .child(Input::new(&self.reason)),
+                    )
+                    .child(
+                        Button::new("check-accept")
+                            .label(format!("Accept for {quarter}"))
+                            .disabled(empty)
+                            .on_click(cx.listener(move |this, _, _, cx| this.accept(index, cx))),
+                    ),
+            )
+    }
+}
+
+/// A place: its cell, what it is about and what it shows.
+fn place(place: &Place) -> Div {
+    let cell = if place.cell.is_empty() {
+        place.sheet.clone()
+    } else {
+        format!("{} {}", place.sheet, place.cell)
+    };
+    v_flex()
+        .child(
+            h_flex()
+                .gap_3()
+                .items_start()
+                .child(div().flex_none().child(cell))
+                .child(div().flex_1().min_w_0().child(place.shows.clone())),
+        )
+        .when(!place.about.is_empty(), |line| {
+            line.child(div().opacity(0.7).child(place.about.clone()))
+        })
+}
+
+impl Render for CheckPage {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let error = self.error.clone().map(|error| {
+            div()
+                .id("check-error")
+                .test_support()
+                .child(Alert::error("check-error-text", error))
+        });
+        v_flex()
+            .size_full()
+            .p_4()
+            .gap_3()
+            .child(self.header(cx))
+            .children(error)
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .gap_3()
+                    .items_start()
+                    .child(
+                        div()
+                            .h_full()
+                            .flex_1()
+                            .min_w_0()
+                            .child(DataTable::new(&self.table).accessibility_label("Findings")),
+                    )
+                    .child(
+                        div()
+                            .id("check-panel")
+                            .h_full()
+                            .w(px(480.))
+                            .flex_none()
+                            .overflow_y_scroll()
+                            .border_1()
+                            .border_color(cx.theme().border)
+                            .rounded(cx.theme().radius)
+                            .child(self.panel(cx)),
+                    ),
+            )
+    }
+}

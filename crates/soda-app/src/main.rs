@@ -3,7 +3,10 @@
 
 mod app;
 mod book;
+mod check_page;
+mod checking;
 mod files;
+mod findings;
 mod log;
 mod open;
 mod reports;
@@ -26,7 +29,7 @@ use soda_core::Quarter;
 use soda_store::Store;
 use tracing::{error, info};
 
-use crate::app::Soda;
+use crate::app::{Soda, Today};
 
 fn main() -> Result<()> {
     let dir = log::app_dir(|name| std::env::var(name).ok());
@@ -73,10 +76,14 @@ fn open_store(dir: Option<&Path>) -> Result<Store> {
     Store::open(&dir.join("soda.db"))
 }
 
-/// The quarter of a moment.
-fn today(now: SystemTime) -> Option<Quarter> {
+/// The day and quarter of a moment.
+fn today(now: SystemTime) -> Option<Today> {
     let days = now.duration_since(UNIX_EPOCH).ok()?.as_secs() / 86_400;
-    Quarter::of_day(u32::try_from(days).ok()?)
+    let day = u32::try_from(days).ok()?;
+    Some(Today {
+        day,
+        quarter: Quarter::of_day(day)?,
+    })
 }
 
 #[cfg(test)]
@@ -88,12 +95,16 @@ mod tests {
     #[test]
     fn test_today_finds_the_quarter() {
         let moment = UNIX_EPOCH + Duration::from_secs(20_819 * 86_400 - 1);
-        assert_eq!(today(moment), Quarter::new(2026, 4));
+        let quarter = |moment| today(moment).map(|today| (today.day, today.quarter));
         assert_eq!(
-            today(moment + Duration::from_secs(1)),
-            Quarter::new(2027, 1)
+            quarter(moment),
+            Quarter::new(2026, 4).map(|quarter| (20_818, quarter))
         );
-        assert_eq!(today(UNIX_EPOCH - Duration::from_secs(1)), None);
+        assert_eq!(
+            quarter(moment + Duration::from_secs(1)),
+            Quarter::new(2027, 1).map(|quarter| (20_819, quarter))
+        );
+        assert_eq!(quarter(UNIX_EPOCH - Duration::from_secs(1)), None);
     }
 
     #[test]

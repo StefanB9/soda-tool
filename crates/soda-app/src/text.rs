@@ -1,7 +1,7 @@
 //! Figures in words, as the screens show them.
 
 use rust_decimal::Decimal;
-use soda_core::{NewFigure, Quarter};
+use soda_core::{NewFigure, Quarter, date};
 
 /// An amount with two decimals and thousands separators.
 pub(crate) fn amount(value: Decimal) -> String {
@@ -69,6 +69,13 @@ pub(crate) fn months(months: &[u8]) -> String {
     names.join(", ")
 }
 
+/// A day counted from 1970-01-01, such as "24 Dec 2026".
+pub(crate) fn day(day: u32) -> String {
+    date(day).map_or_else(String::new, |(year, month, day)| {
+        format!("{day} {} {year}", months(&[month]))
+    })
+}
+
 /// A count with its noun: "1 cell", "2 cells".
 pub(crate) fn count(count: usize, noun: &str) -> String {
     let plural = if count == 1 { "" } else { "s" };
@@ -80,6 +87,11 @@ mod tests {
     use anyhow::{Context, Result};
 
     use super::*;
+
+    #[test]
+    fn test_day_names_the_month() {
+        assert_eq!(day(20_811), "24 Dec 2026");
+    }
 
     #[test]
     fn test_amount_groups_thousands() -> Result<()> {

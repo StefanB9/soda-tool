@@ -26,6 +26,7 @@ use rust_decimal::Decimal;
 
 pub use crate::{
     amount::AmountFormula,
+    calendar::date,
     check::{
         Acceptance, CONDITIONS, Cause, Check, CheckSheets, Elsewhere, ErrorCell, ErrorReason,
         Finding, Group, INFO, Place, SPLIT, check,

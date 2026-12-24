@@ -297,7 +297,11 @@ pub(crate) mod test_support {
     }
 
     /// Writes texts and numbers from a row on, counted from 0.
-    fn fill(sheet: &mut rust_xlsxwriter::Worksheet, first: u32, rows: &[&[&str]]) -> Result<()> {
+    pub(crate) fn fill(
+        sheet: &mut rust_xlsxwriter::Worksheet,
+        first: u32,
+        rows: &[&[&str]],
+    ) -> Result<()> {
         for (row, cells) in (first..).zip(rows) {
             for (column, text) in (0..).zip(*cells) {
                 if let Ok(number) = text.parse::<f64>() {

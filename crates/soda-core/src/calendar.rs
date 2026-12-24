@@ -21,7 +21,7 @@ const TO_1970: u32 = 719_468;
 
 /// The year, month and day of a day counted from 1970-01-01; `None` past the
 /// year 9999.
-pub(crate) fn date(day: u32) -> Option<(u16, u8, u8)> {
+pub fn date(day: u32) -> Option<(u16, u8, u8)> {
     // Years start in March here, so that a leap day ends its year.
     let days = day.checked_add(TO_1970)?;
     let era = days / 146_097;
