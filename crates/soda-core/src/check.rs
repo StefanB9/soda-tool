@@ -15,6 +15,11 @@ use self::{
     errors::Sorted,
     rules::{Findings, Lookup},
 };
+pub(crate) use self::{
+    conditions::{head_row, header, is_active, is_condition, number},
+    errors::EXCEL_TO_1970,
+    rules::{FigureKey, figure_key, key_header},
+};
 use crate::{
     error::CoreError,
     layout::Grid,

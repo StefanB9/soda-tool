@@ -18,7 +18,7 @@ use crate::{
 
 /// A supplier and a description, as the workbook matches them: without
 /// regard to capitals.
-type FigureKey = (String, String);
+pub(crate) type FigureKey = (String, String);
 
 /// A row with figures.
 struct FigureRow {
@@ -43,7 +43,7 @@ pub(super) struct Lookup<'a, G> {
     estimates: HashSet<String>,
 }
 
-fn figure_key(supplier: &str, description: &str) -> FigureKey {
+pub(crate) fn figure_key(supplier: &str, description: &str) -> FigureKey {
     (supplier.to_lowercase(), description.to_lowercase())
 }
 
@@ -133,15 +133,21 @@ impl<'a, G: Grid> Lookup<'a, G> {
     }
 }
 
-/// The entries of the column that the conditions look their supplier up in.
-fn keys(grid: &impl Grid) -> Result<HashSet<String>, CoreError> {
+/// The header of the column that the conditions look their supplier up in.
+pub(crate) fn key_header(grid: &impl Grid) -> Result<(u32, u32), CoreError> {
     let (last_row, last_column) = grid.size();
-    let (head, column) = (1..=last_row.min(HEADER_ROWS))
+    (1..=last_row.min(HEADER_ROWS))
         .flat_map(|row| (1..=last_column).map(move |column| (row, column)))
         .find(|&(row, column)| text(grid, row, column).starts_with("Match Supplier & Contractor"))
         .ok_or(CoreError::MissingHeader(
             "column \"Match Supplier & Contractor\"",
-        ))?;
+        ))
+}
+
+/// The entries of that column.
+fn keys(grid: &impl Grid) -> Result<HashSet<String>, CoreError> {
+    let (last_row, _) = grid.size();
+    let (head, column) = key_header(grid)?;
     Ok((head + 1..=last_row)
         .map(|row| text(grid, row, column).to_lowercase())
         .collect())

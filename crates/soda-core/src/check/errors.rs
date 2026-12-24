@@ -16,7 +16,7 @@ use crate::{
 };
 
 /// Days from the first day of Excel's calendar to 1970-01-01.
-const EXCEL_TO_1970: u32 = 25_569;
+pub(crate) const EXCEL_TO_1970: u32 = 25_569;
 
 /// The error cells, sorted.
 pub(super) struct Sorted {

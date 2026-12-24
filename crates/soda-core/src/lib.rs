@@ -2,6 +2,7 @@
 
 mod address;
 mod amount;
+mod calculate;
 mod calendar;
 mod check;
 mod country;
@@ -28,6 +29,10 @@ use rust_decimal::Decimal;
 
 pub use crate::{
     amount::{AmountFormula, amount_text},
+    calculate::{
+        Calculated, CalculationSheets, Invoicing, Level, Problem, Results, Step, Taken, Terms,
+        Unit, Worth, calculate,
+    },
     calendar::date,
     check::{
         Acceptance, CONDITIONS, Cause, Check, CheckSheets, Elsewhere, ErrorCell, ErrorReason,

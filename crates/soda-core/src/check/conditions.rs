@@ -109,19 +109,36 @@ impl Condition {
 }
 
 /// A header with single spaces.
-pub(super) fn header(grid: &impl Grid, row: u32, column: u32) -> String {
+pub(crate) fn header(grid: &impl Grid, row: u32, column: u32) -> String {
     let text = text(grid, row, column);
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The row with the headers of the conditions sheet.
+pub(crate) fn head_row(grid: &impl Grid) -> Result<u32, CoreError> {
+    let (last_row, last_column) = grid.size();
+    (1..=last_row.min(HEADER_ROWS))
+        .find(|&row| (1..=last_column).any(|column| text(grid, row, column) == ID))
+        .ok_or(CoreError::MissingHeader(
+            "row with the column \"Condition ID\"",
+        ))
+}
+
+/// True if a line holds a condition. The last line is a template with a number
+/// such as `_TEMP`.
+pub(crate) fn is_condition(id: &str, supplier: &str) -> bool {
+    !supplier.is_empty() && !id.starts_with('_')
+}
+
+/// True if a condition counts towards the results.
+pub(crate) fn is_active(agreement: &str, excluded: &str) -> bool {
+    !matches!(agreement, "old" | "improbable") && excluded.is_empty()
 }
 
 /// Finds the columns by their headers and reads every condition.
 pub(super) fn read(grid: &impl Grid) -> Result<(Columns, Vec<Condition>), CoreError> {
     let (last_row, last_column) = grid.size();
-    let head = (1..=last_row.min(HEADER_ROWS))
-        .find(|&row| (1..=last_column).any(|column| text(grid, row, column) == ID))
-        .ok_or(CoreError::MissingHeader(
-            "row with the column \"Condition ID\"",
-        ))?;
+    let head = head_row(grid)?;
     let headers: Vec<(u32, String)> = (1..=last_column)
         .map(|column| (column, header(grid, head, column)))
         .collect();
@@ -198,8 +215,7 @@ fn condition(grid: &impl Grid, columns: &Columns, row: u32) -> Option<Condition>
     let text = |column| text(grid, row, column);
     let number = |column| number(&grid.content(row, column).value);
     let (id, supplier) = (text(columns.id), text(columns.supplier));
-    // The last line is a template with a number such as "_TEMP".
-    if supplier.is_empty() || id.starts_with('_') {
+    if !is_condition(&id, &supplier) {
         return None;
     }
     let agreement = text(columns.agreement);
@@ -210,8 +226,7 @@ fn condition(grid: &impl Grid, columns: &Columns, row: u32) -> Option<Condition>
         key: text(columns.key).to_lowercase(),
         description: text(columns.description),
         service: text(columns.considered) == "Service",
-        active: !matches!(agreement.as_str(), "old" | "improbable")
-            && text(columns.excluded).is_empty(),
+        active: is_active(&agreement, &text(columns.excluded)),
         agreement,
         source: text(columns.source),
         identifier: text(columns.identifier),
@@ -225,7 +240,7 @@ fn condition(grid: &impl Grid, columns: &Columns, row: u32) -> Option<Condition>
 }
 
 /// A value's number.
-pub(super) fn number(value: &Value) -> Option<Decimal> {
+pub(crate) fn number(value: &Value) -> Option<Decimal> {
     match value {
         Value::Number(number) => Some(*number),
         _ => None,
