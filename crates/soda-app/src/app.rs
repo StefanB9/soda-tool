@@ -18,6 +18,7 @@ use crate::{
     files::Checked,
     findings::FindingTab,
     open::{OpenScreen, Opened, Ready},
+    outputs_page::OutputsPage,
     review::{Closed, Review},
 };
 
@@ -57,6 +58,10 @@ enum Screen {
         Entity<CalculatePage>,
         #[expect(dead_code, reason = "listens while it is kept")] Subscription,
     ),
+    Outputs(
+        Entity<OutputsPage>,
+        #[expect(dead_code, reason = "listens while it is kept")] Subscription,
+    ),
 }
 
 impl Soda {
@@ -87,6 +92,12 @@ impl Soda {
                     let page = cx.new(|cx| CalculatePage::new(book, &store, today, window, cx));
                     let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
                     Screen::Calculate(page, closed)
+                }
+                Ready::Outputs(path, list) => {
+                    let page =
+                        cx.new(|cx| OutputsPage::new(path, *list, &store, today, window, cx));
+                    let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
+                    Screen::Outputs(page, closed)
                 }
             };
             cx.notify();
@@ -136,6 +147,7 @@ impl Soda {
             Screen::Review(review, _) => review.clone().into_any_element(),
             Screen::Check(page, _) => page.clone().into_any_element(),
             Screen::Calculate(page, _) => page.clone().into_any_element(),
+            Screen::Outputs(page, _) => page.clone().into_any_element(),
         }
     }
 }

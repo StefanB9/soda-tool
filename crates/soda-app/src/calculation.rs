@@ -5,7 +5,7 @@ pub(crate) mod agreed;
 mod tests;
 pub(crate) mod words;
 
-use std::cmp::Reverse;
+use std::{cmp::Reverse, collections::BTreeSet};
 
 use soda_core::{Calculated, Calculation, Quarter};
 use soda_store::{Accepted, Recorded};
@@ -117,6 +117,20 @@ impl CalculationList {
         } else {
             CalculationTab::Different
         }
+    }
+
+    /// The numbers of the conditions with a difference nobody accepted.
+    pub(crate) fn unconfirmed(&self) -> BTreeSet<String> {
+        self.conditions
+            .iter()
+            .filter(|condition| {
+                matches!(
+                    self.tab_of(condition),
+                    CalculationTab::Different | CalculationTab::Unclear
+                )
+            })
+            .map(|condition| condition.id.clone())
+            .collect()
     }
 
     /// What to save when the user accepts a difference.

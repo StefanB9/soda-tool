@@ -15,6 +15,7 @@ use crate::{
     book::{Book, read_report},
     calculating::calculate_workbook,
     checking::check_workbook,
+    outputs::files::{OpenedBook, open_book},
     reports::{ReportFile, ReportReview},
     session::Session,
     sources::{SourceLine, SourcePaths},
@@ -173,6 +174,13 @@ pub(crate) fn calculate(path: PathBuf) -> Result<CalculatedBook> {
         .and_then(calculate_workbook)
         .with_context(|| format!("cannot use {}", path.display()))?;
     Ok(CalculatedBook { path, calculation })
+}
+
+/// Reads what goes to accounting from the workbook in a file.
+pub(crate) fn outputs(path: &Path, today: Quarter) -> Result<OpenedBook> {
+    read(path)
+        .and_then(|bytes| open_book(bytes, today))
+        .with_context(|| format!("cannot use {}", path.display()))
 }
 
 /// A file's name without its folder.

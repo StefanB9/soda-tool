@@ -29,14 +29,15 @@ know what has been invoiced.
 
 A new **Outputs** page:
 
-1. Choose the quarter; load the files of earlier quarters once.
+1. Load the files of earlier quarters once. The quarter is the one the workbook is set to, because
+   its split only fits that one.
 2. Review three groups: ready, changed since invoicing, held back with the reason.
 3. Untick what has to wait, tick the changed amounts to include.
 4. Read the checks: shares add up to 100 %, periods that differ, totals that agree.
 5. Write the two files and the workbook copy.
 
-Codes that belong to the company (order reasons, company code, language) are typed in once and kept
-in the local database, never in the source code.
+Codes that belong to the company (order reasons, language) and the headers of the files are learned
+from the older files, can be corrected, and are kept in the local database, never in the source code.
 
 ## 5b: accruals
 

@@ -25,6 +25,7 @@ use tracing::{error, info};
 use crate::{
     app::SharedStore,
     files::{self, CalculatedBook, Checked, Chosen, Loaded, Saved},
+    outputs::OutputList,
 };
 
 /// The files were read; [`OpenScreen::take_ready`] has them.
@@ -40,6 +41,8 @@ pub(crate) enum Ready {
     Check(Checked),
     /// A calculated workbook.
     Calculate(CalculatedBook),
+    /// The file of a workbook and what goes to accounting from it.
+    Outputs(PathBuf, Box<OutputList>),
 }
 
 /// What the user started.
@@ -48,6 +51,7 @@ enum Work {
     Review,
     Check,
     Calculate,
+    Outputs,
 }
 
 /// Which file is being chosen.
@@ -61,6 +65,7 @@ enum Choice {
 /// The first screen.
 pub(crate) struct OpenScreen {
     store: SharedStore,
+    today: Quarter,
     /// The years the query can be copied for, the likelier one first.
     years: Vec<u16>,
     workbook: Option<PathBuf>,
@@ -88,6 +93,7 @@ impl OpenScreen {
         };
         Self {
             store,
+            today,
             years,
             workbook: None,
             result: None,
@@ -222,6 +228,27 @@ impl OpenScreen {
         if let Some(workbook) = self.workbook.clone() {
             self.start(Work::Calculate, cx, move || {
                 files::calculate(workbook).map(Ready::Calculate)
+            });
+        }
+    }
+
+    fn outputs(&mut self, cx: &mut Context<Self>) {
+        if let Some(workbook) = self.workbook.clone() {
+            let today = self.today;
+            // Without the files, amounts could be billed twice.
+            let remembered = {
+                let store = self.store.borrow();
+                let read = || Ok((store.outputs()?, store.accepted()?, store.recorded()?));
+                read()
+            };
+            let (files, accepted, recorded) = match remembered {
+                Ok(remembered) => remembered,
+                Err(error) => return self.report(Err(error), cx),
+            };
+            self.start(Work::Outputs, cx, move || {
+                let opened = files::outputs(&workbook, today)?;
+                let list = OutputList::new(opened, files, accepted, recorded);
+                Ok(Ready::Outputs(workbook, Box::new(list)))
             });
         }
     }
@@ -439,6 +466,11 @@ impl Render for OpenScreen {
             .disabled(self.workbook.is_none() || self.is_busy_with_other(Work::Calculate))
             .loading(self.working == Some(Work::Calculate))
             .on_click(cx.listener(|this, _, _, cx| this.calculate(cx)));
+        let outputs = Button::new("open-outputs")
+            .label("Files for accounting")
+            .disabled(self.workbook.is_none() || self.is_busy_with_other(Work::Outputs))
+            .loading(self.working == Some(Work::Outputs))
+            .on_click(cx.listener(|this, _, _, cx| this.outputs(cx)));
         // Scrolls once many reports are chosen.
         v_flex()
             .id("open")
@@ -472,6 +504,7 @@ impl Render for OpenScreen {
                             .gap_2()
                             .child(check)
                             .child(calculate)
+                            .child(outputs)
                             .child(review),
                     ),
             )

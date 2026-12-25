@@ -13,6 +13,8 @@ mod files;
 mod findings;
 mod log;
 mod open;
+mod outputs;
+mod outputs_page;
 mod panel;
 mod reports;
 mod review;

@@ -1,4 +1,5 @@
 mod calculate;
+mod outputs;
 
 use std::path::PathBuf;
 

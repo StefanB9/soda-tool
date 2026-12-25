@@ -10,11 +10,12 @@ use crate::{book::FIGURES, checking::BASE, sheet::sheet};
 
 /// Calculates the conditions of a workbook.
 pub(crate) fn calculate_workbook(bytes: Vec<u8>) -> Result<Calculation> {
-    let workbook = Workbook::open(bytes)?;
-    let read = |name| {
-        let workbook = &workbook;
-        move || sheet(workbook, name)
-    };
+    calculate_opened(&Workbook::open(bytes)?)
+}
+
+/// Calculates the conditions of an opened workbook.
+pub(crate) fn calculate_opened(workbook: &Workbook) -> Result<Calculation> {
+    let read = |name| move || sheet(workbook, name);
     let [conditions, figures, base, info] = thread::scope(|scope| {
         [CONDITIONS, FIGURES, BASE, INFO]
             .map(|name| scope.spawn(read(name)))
@@ -40,40 +41,142 @@ pub(crate) mod test_support {
 
     use crate::book::test_support::fill;
 
+    /// The columns a calculation needs.
+    const HEAD: [&str; 29] = [
+        "Condition ID",
+        "Supplier (manual)",
+        "Marker Supplier (manual)",
+        "Currency (manual)",
+        "Description (on JV)",
+        "Invoicing",
+        "JV SIGNED",
+        "status of agreement (categorisation)",
+        "Condition to be not considered",
+        "Match Manual Entries",
+        "Identifier (for match only)",
+        "Levels in € / %",
+        "Interpolation",
+        "Incremental bonus",
+        "Agreed Base 2025",
+        "Base 2026",
+        "Growth level 1",
+        "Discount in € / %",
+        "Discount level 1",
+        "Condition date (one-off)",
+        "% Growth of PV",
+        "Reached Level",
+        "reached Level in %",
+        "value considered (€)",
+        "To be invoiced Q1 (curr.)",
+        "To be invoiced Q2 (curr.)",
+        "To be invoiced Q3 (curr.)",
+        "To be invoiced Q4 (curr.)",
+        "PV YE est. (curr.)",
+    ];
+
+    /// A workbook set to Q3 2026 for the outputs. Acme's conditions get 2% of
+    /// 100, 200 and 300 EUR, spread 40 to 60 over the accounts 7 and 8; SAP
+    /// has Q1 and Q2. Each has a number, "Service" or another kind, what
+    /// Excel wants to invoice for Q3 and what SAP shows for it; 6 is right.
+    pub(crate) fn output_book(conditions: &[[&str; 4]]) -> Result<Vec<u8>> {
+        const EXTRA: [&str; 19] = [
+            "Contractor",
+            "SAP No.",
+            "Different Invoice Recipient",
+            "Manual Invoicing",
+            "Creditor name (SAP)",
+            "Company SAP",
+            "period of performance",
+            "Considered as…",
+            "PV Q1 (curr.)",
+            "PV Q2 (curr.)",
+            "PV Q3 (curr.)",
+            "PV Q4 (curr.)",
+            "reached Level in currency",
+            "Actually invoiced (curr.) Q1",
+            "Actually invoiced (curr.) Q2",
+            "Actually invoiced (curr.) Q3",
+            "Actually invoiced (curr.) Q4",
+            "DE Imports PV Share",
+            "DE Local PV Share",
+        ];
+        let head: Vec<&str> = HEAD.into_iter().chain(EXTRA).collect();
+        let mut above = vec!["reporting Quarter", "Q3"];
+        above.resize(head.len() - 2, "");
+        above.extend(["7", "8"]);
+        let lines: Vec<Vec<&str>> = conditions
+            .iter()
+            .map(|&[id, kind, due, sap]| {
+                let calculated = [
+                    id,
+                    "Acme",
+                    "Acme-X",
+                    "EUR",
+                    "Bonus",
+                    "quarterly",
+                    "yes",
+                    "certain",
+                    "",
+                    "",
+                    "",
+                    "in €",
+                    "no",
+                    "no",
+                    "",
+                    "1000",
+                    "0",
+                    "in %",
+                    "0.02",
+                    "",
+                    "",
+                    "1",
+                    "0.02",
+                    "20",
+                    "2",
+                    "4",
+                    due,
+                    "0",
+                    "1000",
+                ];
+                let extra = [
+                    "Shop AG",
+                    "77",
+                    "",
+                    "",
+                    "#Acme Ltd.",
+                    "10",
+                    "0107202630092026",
+                    kind,
+                    "100",
+                    "200",
+                    "300",
+                    "0",
+                    "",
+                    "2",
+                    "4",
+                    sap,
+                    "0",
+                    "0.4",
+                    "0.6",
+                ];
+                calculated.into_iter().chain(extra).collect()
+            })
+            .collect();
+        let mut rows: Vec<&[&str]> = vec![&above, &head];
+        rows.extend(lines.iter().map(Vec::as_slice));
+        let upload: &[&[&str]] = &[
+            &["Sachkonto", "Condition ID SAP"],
+            &["1", "old"],
+            &["1", "old"],
+            &["1", "old"],
+            &["1", "old"],
+        ];
+        book(&rows, &[("SAP Upload ENTG", upload)])
+    }
+
     /// A workbook set to Q3 2026 with conditions of 2% on Acme's 1000 EUR.
     /// Each has a number and the value Excel shows for it; 20 is right.
     pub(crate) fn calculation_book(conditions: &[(&str, &str)]) -> Result<Vec<u8>> {
-        let head = [
-            "Condition ID",
-            "Supplier (manual)",
-            "Marker Supplier (manual)",
-            "Currency (manual)",
-            "Description (on JV)",
-            "Invoicing",
-            "JV SIGNED",
-            "status of agreement (categorisation)",
-            "Condition to be not considered",
-            "Match Manual Entries",
-            "Identifier (for match only)",
-            "Levels in € / %",
-            "Interpolation",
-            "Incremental bonus",
-            "Agreed Base 2025",
-            "Base 2026",
-            "Growth level 1",
-            "Discount in € / %",
-            "Discount level 1",
-            "Condition date (one-off)",
-            "% Growth of PV",
-            "Reached Level",
-            "reached Level in %",
-            "value considered (€)",
-            "To be invoiced Q1 (curr.)",
-            "To be invoiced Q2 (curr.)",
-            "To be invoiced Q3 (curr.)",
-            "To be invoiced Q4 (curr.)",
-            "PV YE est. (curr.)",
-        ];
         let lines: Vec<[&str; 29]> = conditions
             .iter()
             .map(|&(id, value)| {
@@ -84,11 +187,16 @@ pub(crate) mod test_support {
                 ]
             })
             .collect();
-        let mut rows: Vec<&[&str]> = vec![&["reporting Quarter", "Q3"], &head];
+        let mut rows: Vec<&[&str]> = vec![&["reporting Quarter", "Q3"], &HEAD];
         rows.extend(lines.iter().map(<[_; 29]>::as_slice));
+        book(&rows, &[])
+    }
+
+    /// A workbook with the sheets of a calculation and some more.
+    fn book(conditions: &[&[&str]], more: &[(&str, &[&[&str]])]) -> Result<Vec<u8>> {
         let mut writer = Writer::new();
         let sheets: [(&str, &[&[&str]]); 4] = [
-            ("Combined - Details", &rows),
+            ("Combined - Details", conditions),
             (
                 "Manual Entries",
                 &[&[
@@ -127,8 +235,8 @@ pub(crate) mod test_support {
                 ],
             ),
         ];
-        for (name, rows) in sheets {
-            fill(writer.add_worksheet().set_name(name)?, 0, rows)?;
+        for (name, rows) in sheets.iter().chain(more) {
+            fill(writer.add_worksheet().set_name(*name)?, 0, rows)?;
         }
         Ok(writer.save_to_buffer()?)
     }
