@@ -11,6 +11,7 @@ crates/
 ├── soda-core/      (library — the rules for filling figures; no I/O)
 ├── soda-excel/     (library — reads a workbook, changes cells in a copy, writes new
 │                    workbooks, compares files by part)
+├── soda-pdf/       (library — the text of a PDF with its positions, as lines of cells)
 ├── soda-store/     (library — the user's decisions in a local SQLite database)
 └── xtask/          (binary — project tooling: `cargo xtask check`, `package`, `try-write`)
 ```

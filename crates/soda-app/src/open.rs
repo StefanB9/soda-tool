@@ -22,9 +22,15 @@ use soda_core::{Quarter, for_year};
 use soda_store::Store;
 use tracing::{error, info};
 
+// The test program cannot start itself as the app.
+#[cfg(test)]
+use crate::contracts::files::test_support::pages as read_pages;
+#[cfg(not(test))]
+use crate::contracts::process::read_pages;
 use crate::{
     accruals::files::OpenedAccruals,
     app::SharedStore,
+    contracts::files::{OpenedContracts, open_contracts},
     files::{self, CalculatedBook, Checked, Chosen, Loaded, Saved},
     invoices::{Invoices, read_postings},
     outputs::OutputList,
@@ -48,6 +54,8 @@ pub(crate) enum Ready {
     Outputs(PathBuf, Box<OutputList>),
     /// The file of a workbook and what its closing needs.
     Accruals(PathBuf, Box<OpenedAccruals>),
+    /// A workbook's conditions and the contracts to compare them with.
+    Contracts(Box<OpenedContracts>),
 }
 
 /// What the user started.
@@ -58,6 +66,7 @@ enum Work {
     Calculate,
     Outputs,
     Accruals,
+    Contracts,
     Postings,
 }
 
@@ -68,6 +77,7 @@ enum Choice {
     Result,
     Reports,
     Postings,
+    Contracts,
 }
 
 /// The first screen.
@@ -171,7 +181,7 @@ impl OpenScreen {
         let answer = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
-            multiple: matches!(choice, Choice::Reports),
+            multiple: matches!(choice, Choice::Reports | Choice::Contracts),
             prompt: None,
         });
         cx.spawn(async move |this, cx| {
@@ -195,6 +205,7 @@ impl OpenScreen {
                             this.reports.sort();
                             this.reports.dedup();
                         }
+                        Choice::Contracts => this.contracts(paths, cx),
                         Choice::Postings => {
                             if let Some(path) = paths.into_iter().next() {
                                 this.load_postings(path, cx);
@@ -320,6 +331,16 @@ impl OpenScreen {
         });
     }
 
+    fn contracts(&mut self, contracts: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let Some(workbook) = self.workbook.clone() else {
+            return;
+        };
+        self.start(Work::Contracts, cx, move || {
+            let opened = open_contracts(&workbook, &contracts, read_pages)?;
+            Ok(Ready::Contracts(Box::new(opened)))
+        });
+    }
+
     /// True if other work than `work` is being done.
     fn is_busy_with_other(&self, work: Work) -> bool {
         self.working.is_some_and(|working| working != work)
@@ -418,7 +439,7 @@ impl OpenScreen {
                 "open-postings",
                 [].as_slice(),
             ),
-            Choice::Workbook => (
+            Choice::Workbook | Choice::Contracts => (
                 "5",
                 "Workbook copy",
                 "A copy of the master file. It stays unchanged: filling writes a new copy, and \
@@ -562,6 +583,11 @@ impl Render for OpenScreen {
             .disabled(self.workbook.is_none() || self.is_busy_with_other(Work::Accruals))
             .loading(self.working == Some(Work::Accruals))
             .on_click(cx.listener(|this, _, _, cx| this.accruals(cx)));
+        let contracts = Button::new("open-contracts")
+            .label("Contracts…")
+            .disabled(self.workbook.is_none() || self.is_busy_with_other(Work::Contracts))
+            .loading(self.working == Some(Work::Contracts))
+            .on_click(cx.listener(|_, _, _, cx| Self::choose(Choice::Contracts, cx)));
         // Scrolls once many reports are chosen.
         v_flex()
             .id("open")
@@ -595,6 +621,7 @@ impl Render for OpenScreen {
                             .justify_end()
                             .gap_2()
                             .child(check)
+                            .child(contracts)
                             .child(calculate)
                             .child(outputs)
                             .child(accruals)

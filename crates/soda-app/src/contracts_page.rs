@@ -1,0 +1,379 @@
+//! The contracts page: each condition of a contract next to the workbook.
+
+mod header;
+mod panel;
+mod table;
+
+use std::collections::BTreeSet;
+
+use anyhow::Result;
+use gpui_kit::{
+    App, AppContext, Context, Entity, EventEmitter, InteractiveElement, IntoElement, ParentElement,
+    Render, SharedString, Styled, Subscription, Window,
+    base::TestSupportExt,
+    component::{
+        alert::Alert,
+        input::{InputEvent, InputState},
+        searchable_list::SearchableListItem,
+        select::{SearchableVec, SelectEvent, SelectState},
+        table::{DataTable, TableEvent, TableState},
+        v_flex,
+    },
+    div,
+};
+use soda_store::ContractNote;
+use tracing::error;
+
+use self::table::Items;
+use crate::{
+    app::{SharedStore, Today},
+    contracts::{ContractItem, ContractList, ContractTab, Supplier},
+    panel::beside,
+    review::Closed,
+};
+
+/// Something to choose from a list.
+#[derive(Debug, Clone)]
+struct Choice {
+    title: SharedString,
+    value: String,
+}
+
+impl SearchableListItem for Choice {
+    type Value = String;
+
+    fn title(&self) -> SharedString {
+        self.title.clone()
+    }
+
+    fn value(&self) -> &String {
+        &self.value
+    }
+}
+
+type ChoiceState = Entity<SelectState<SearchableVec<Choice>>>;
+
+/// The page.
+pub(crate) struct ContractsPage {
+    store: SharedStore,
+    today: Today,
+    /// Holds the contracts as its data source.
+    table: Entity<TableState<Items>>,
+    supplier: ChoiceState,
+    /// Another row for the selected condition.
+    row: Option<(ChoiceState, Subscription)>,
+    /// Why the selected difference is fine.
+    note: Entity<InputState>,
+    selected: Option<ContractItem>,
+    error: Option<SharedString>,
+    supplier_chosen: Subscription,
+    _subscriptions: [Subscription; 2],
+}
+
+impl EventEmitter<Closed> for ContractsPage {}
+
+impl ContractsPage {
+    /// The first of some contracts.
+    pub(crate) fn new(
+        list: ContractList,
+        store: &SharedStore,
+        today: Today,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let (supplier, supplier_chosen) = Self::supplier_choice(&list, window, cx);
+        let table = cx.new(|cx| {
+            TableState::new(Items::new(list), window, cx)
+                .col_movable(false)
+                .col_selectable(false)
+                .sortable(false)
+        });
+        let note = cx.new(|cx| InputState::new(window, cx).placeholder("Why is this fine?"));
+        let subscriptions = [
+            cx.subscribe_in(&table, window, |this, table, event, window, cx| {
+                if let TableEvent::SelectRow(place) = event
+                    && let Some(item) = table.read(cx).delegate().at(*place)
+                {
+                    this.select(item, window, cx);
+                }
+            }),
+            // The button depends on the text.
+            cx.subscribe(&note, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            }),
+        ];
+        Self {
+            store: store.clone(),
+            today,
+            table,
+            supplier,
+            row: None,
+            note,
+            selected: None,
+            error: None,
+            supplier_chosen,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    fn supplier_choice(
+        list: &ContractList,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (ChoiceState, Subscription) {
+        let choices: Vec<Choice> = list
+            .suppliers()
+            .into_iter()
+            .map(|name| Choice {
+                title: name.to_owned().into(),
+                value: name.to_owned(),
+            })
+            .collect();
+        let chosen = list.supplier().name().map(str::to_owned);
+        let state = Self::choice(choices, chosen, window, cx);
+        let subscription = cx.subscribe_in(&state, window, |this, _, event, window, cx| {
+            if let SelectEvent::Confirm(Some(name)) = event {
+                this.set_supplier(name, window, cx);
+            }
+        });
+        (state, subscription)
+    }
+
+    fn choice(
+        choices: Vec<Choice>,
+        chosen: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> ChoiceState {
+        cx.new(|cx| {
+            let mut state =
+                SelectState::new(SearchableVec::new(choices), None, window, cx).searchable(true);
+            if let Some(chosen) = chosen {
+                state.set_selected_value(&chosen, window, cx);
+            }
+            state
+        })
+    }
+
+    fn list<'a>(&self, cx: &'a App) -> &'a ContractList {
+        &self.table.read(cx).delegate().list
+    }
+
+    /// What stands at `place` of the list shown.
+    #[cfg(test)]
+    pub(crate) fn at(&self, place: usize, cx: &App) -> Option<ContractItem> {
+        self.table.read(cx).delegate().at(place)
+    }
+
+    /// Shows something, with the note a condition has.
+    pub(crate) fn select(
+        &mut self,
+        item: ContractItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.selected = Some(item);
+        let list = self.list(cx);
+        let mut note = String::new();
+        let mut rows = None;
+        if let ContractItem::Condition(index) = item
+            && let Some(condition) = list.condition(index)
+        {
+            note = list
+                .note(condition)
+                .map_or_else(String::new, |note| note.note.clone());
+            let own = ContractList::rows_of(condition);
+            let own: Vec<_> = own.into_iter().filter_map(|row| list.row(row)).collect();
+            let others = list.supplier_rows().into_iter();
+            let others: Vec<Choice> = others
+                .filter(|row| !own.contains(row))
+                .map(|row| Choice {
+                    title: table::row_name(row).into(),
+                    value: row.member(),
+                })
+                .collect();
+            rows = Some((index, others));
+        }
+        self.note
+            .update(cx, |input, cx| input.set_value(note, window, cx));
+        self.row = rows.map(|(index, others)| {
+            let state = Self::choice(others, None, window, cx);
+            let subscription =
+                cx.subscribe_in(&state, window, move |this, _, event, window, cx| {
+                    if let SelectEvent::Confirm(Some(member)) = event {
+                        this.set_row(index, member, true, window, cx);
+                    }
+                });
+            (state, subscription)
+        });
+        cx.notify();
+    }
+
+    fn show_tab(&mut self, tab: ContractTab, cx: &mut Context<Self>) {
+        self.change_table(cx, |items| items.set_tab(tab));
+    }
+
+    fn show_file(&mut self, file: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.change_table(cx, |items| {
+            items.list.show(file);
+            items.refresh();
+        });
+        self.renew_supplier(window, cx);
+    }
+
+    fn renew_supplier(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let list = self.list(cx).clone();
+        (self.supplier, self.supplier_chosen) = Self::supplier_choice(&list, window, cx);
+    }
+
+    /// Changes what the table shows; nothing stays selected.
+    fn change_table(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Items)) {
+        self.selected = None;
+        self.row = None;
+        self.table.update(cx, |table, cx| {
+            change(table.delegate_mut());
+            table.clear_selection(cx);
+            table.refresh(cx);
+        });
+        cx.notify();
+    }
+
+    /// Remembers the supplier of the contract shown.
+    pub(crate) fn set_supplier(
+        &mut self,
+        supplier: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(name) = self.list(cx).contract_name().map(str::to_owned) else {
+            return;
+        };
+        let saved = self.store.borrow().save_contract_supplier(&name, supplier);
+        self.changed(saved, cx);
+        self.renew_supplier(window, cx);
+    }
+
+    /// Remembers that a row belongs to a condition or does not.
+    pub(crate) fn set_row(
+        &mut self,
+        index: usize,
+        member: &str,
+        belongs: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let members = self.list(cx).members_with(index, member, belongs);
+        self.save_rows(index, &members, window, cx);
+    }
+
+    fn save_rows(
+        &mut self,
+        index: usize,
+        members: &BTreeSet<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = self.list(cx).condition(index);
+        let Some(key) = key.map(|condition| condition.key.clone()) else {
+            return;
+        };
+        let saved = self.store.borrow_mut().save_contract_rows(&key, members);
+        self.changed(saved, cx);
+        // The user sees at once what the row says.
+        self.select(ContractItem::Condition(index), window, cx);
+    }
+
+    /// Accepts what is still open about a condition.
+    fn accept(&mut self, index: usize, cx: &mut Context<Self>) {
+        let note = ContractNote {
+            note: self.note.read(cx).value().trim().to_owned(),
+            day: self.today.day,
+        };
+        if note.note.is_empty() {
+            return;
+        }
+        let saved = self
+            .findings(index, cx)
+            .iter()
+            .try_for_each(|key| self.store.borrow().save_contract_note(key, &note));
+        self.changed(saved, cx);
+    }
+
+    fn undo(&mut self, index: usize, cx: &mut Context<Self>) {
+        let undone = self
+            .findings(index, cx)
+            .iter()
+            .try_for_each(|key| self.store.borrow().forget_contract_note(key));
+        self.changed(undone, cx);
+    }
+
+    fn findings(&self, index: usize, cx: &App) -> Vec<String> {
+        let list = self.list(cx);
+        let condition = list.condition(index);
+        let findings = condition.and_then(|condition| list.findings(condition));
+        findings.unwrap_or_default()
+    }
+
+    /// Shows what the database has after a change.
+    fn changed(&mut self, result: Result<()>, cx: &mut Context<Self>) {
+        match result.and_then(|()| self.store.borrow().contract_decisions()) {
+            Ok(decisions) => {
+                self.error = None;
+                self.change_table(cx, |items| {
+                    items.list.set_decisions(decisions);
+                    items.refresh();
+                });
+            }
+            Err(error) => {
+                error!(error = format!("{error:#}"), "the contracts page failed");
+                self.error = Some(format!("{error:#}").into());
+                cx.notify();
+            }
+        }
+    }
+}
+
+impl Render for ContractsPage {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let alert = |id: &'static str, alert: Alert| div().id(id).test_support().child(alert);
+        let error = self.error.clone();
+        let error = error.map(|error| {
+            alert(
+                "contracts-error",
+                Alert::error("contracts-error-text", error),
+            )
+        });
+        let page = v_flex()
+            .size_full()
+            .p_4()
+            .gap_3()
+            .child(self.header(cx))
+            .child(self.files(cx))
+            .children(error);
+        let list = self.list(cx);
+        let Some(contract) = list.contract().cloned() else {
+            let problem = list.problem().unwrap_or("no contract was chosen");
+            let text = format!("Not compared: {problem}. Please check this contract by hand.");
+            return page.child(alert(
+                "contracts-problem",
+                Alert::error("contracts-problem-text", text),
+            ));
+        };
+        let page = page.child(self.contract_line(&contract, cx));
+        let nothing = if self.list(cx).supplier() == &Supplier::Unknown {
+            Some("Choose the supplier to compare the contract with its rows.")
+        } else if contract.terms.is_empty() {
+            Some("No off-invoice condition was found. Please check this contract by hand.")
+        } else {
+            None
+        };
+        if let Some(nothing) = nothing {
+            let own = Alert::warning("contracts-nothing-text", nothing);
+            return page.child(alert("contracts-nothing", own));
+        }
+        let table = DataTable::new(&self.table).accessibility_label("Conditions of the contract");
+        page.child(beside(table, "contracts-panel", self.panel(cx), cx))
+    }
+}

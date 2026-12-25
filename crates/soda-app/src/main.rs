@@ -11,6 +11,8 @@ mod calculation;
 mod changes;
 mod check_page;
 mod checking;
+mod contracts;
+mod contracts_page;
 mod files;
 mod findings;
 mod invoices;
@@ -40,9 +42,17 @@ use soda_core::Quarter;
 use soda_store::Store;
 use tracing::{error, info};
 
-use crate::app::{Soda, Today};
+use crate::{
+    app::{Soda, Today},
+    contracts::process::{READ_PDF, print_pages},
+};
 
 fn main() -> Result<()> {
+    let mut arguments = std::env::args_os().skip(1);
+    if arguments.next().is_some_and(|first| first == READ_PDF) {
+        let path = arguments.next().context("no PDF is named")?;
+        return print_pages(Path::new(&path));
+    }
     let dir = log::app_dir(|name| std::env::var(name).ok());
     // Without a log the app still runs.
     if let Some(dir) = &dir {

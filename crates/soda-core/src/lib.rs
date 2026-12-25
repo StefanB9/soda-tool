@@ -6,6 +6,7 @@ mod amount;
 mod calculate;
 mod calendar;
 mod check;
+mod contract;
 mod country;
 mod detail;
 mod error;
@@ -48,6 +49,12 @@ pub use crate::{
     check::{
         Acceptance, CONDITIONS, Cause, Check, CheckSheets, Discount, Elsewhere, ErrorCell,
         ErrorReason, Finding, Group, INFO, KnownDiscounts, Place, SPLIT, check,
+    },
+    contract::{
+        Aspect, Contract, ContractBook, ContractCell, ContractCheck, ContractChoices,
+        ContractCondition, ContractDifference, ContractError, ContractLine, ContractPage,
+        ContractRow, ContractTerm, MatchedRow, Matching, Offer, compare_contract, read_contract,
+        read_contract_book, suggest_contract_supplier,
     },
     country::Country,
     detail::{DetailColumn, DetailColumns},

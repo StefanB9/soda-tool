@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 12] = [
+pub(crate) const STEPS: [&str; 13] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -328,6 +328,25 @@ pub(crate) const STEPS: [&str; 12] = [
         condition TEXT NOT NULL,
         percent TEXT NOT NULL,
         UNIQUE (condition, percent)
+    ) STRICT;
+",
+    "
+    -- The supplier a contract belongs to, by the name in the contract.
+    CREATE TABLE contract_supplier (
+        name TEXT PRIMARY KEY,
+        supplier TEXT NOT NULL
+    ) STRICT;
+    -- The workbook rows that belong to a contract's condition.
+    CREATE TABLE contract_row (
+        condition TEXT NOT NULL,
+        member TEXT NOT NULL,
+        PRIMARY KEY (condition, member)
+    ) STRICT;
+    -- Differences to a contract that are fine.
+    CREATE TABLE contract_note (
+        finding TEXT PRIMARY KEY,
+        note TEXT NOT NULL,
+        day INTEGER NOT NULL
     ) STRICT;
 ",
 ];

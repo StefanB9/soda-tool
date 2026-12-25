@@ -17,6 +17,8 @@ use crate::{
     accruals_page::AccrualsPage,
     calculate_page::CalculatePage,
     check_page::{CheckPage, Rechecked},
+    contracts::ContractList,
+    contracts_page::ContractsPage,
     files::Checked,
     findings::FindingTab,
     open::{OpenScreen, Opened, Ready},
@@ -64,6 +66,10 @@ enum Screen {
         Entity<OutputsPage>,
         #[expect(dead_code, reason = "listens while it is kept")] Subscription,
     ),
+    Contracts(
+        Entity<ContractsPage>,
+        #[expect(dead_code, reason = "listens while it is kept")] Subscription,
+    ),
     Accruals(
         Entity<AccrualsPage>,
         #[expect(dead_code, reason = "listens while it is kept")] Subscription,
@@ -104,6 +110,18 @@ impl Soda {
                         cx.new(|cx| OutputsPage::new(path, *list, &store, today, window, cx));
                     let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
                     Screen::Outputs(page, closed)
+                }
+                Ready::Contracts(opened) => {
+                    let decisions = store.borrow().contract_decisions();
+                    let list = match decisions {
+                        Ok(decisions) => ContractList::new(*opened, decisions),
+                        Err(error) => {
+                            return open.update(cx, |open, cx| open.report(Err(error), cx));
+                        }
+                    };
+                    let page = cx.new(|cx| ContractsPage::new(list, &store, today, window, cx));
+                    let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
+                    Screen::Contracts(page, closed)
                 }
                 Ready::Accruals(path, opened) => {
                     // Without the postings, amounts could be accrued although
@@ -168,6 +186,7 @@ impl Soda {
             Screen::Check(page, _) => page.clone().into_any_element(),
             Screen::Calculate(page, _) => page.clone().into_any_element(),
             Screen::Outputs(page, _) => page.clone().into_any_element(),
+            Screen::Contracts(page, _) => page.clone().into_any_element(),
             Screen::Accruals(page, _) => page.clone().into_any_element(),
         }
     }

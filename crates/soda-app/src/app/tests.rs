@@ -1,5 +1,6 @@
 mod accruals;
 mod calculate;
+mod contracts;
 mod outputs;
 
 use std::path::PathBuf;
