@@ -9,7 +9,7 @@ mod period;
 mod read;
 mod shares;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use self::{
     files::{OutputCell, OutputSheet, ServiceCodes, price_sheet, service_sheets, upload_rows},

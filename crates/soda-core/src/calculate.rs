@@ -270,7 +270,7 @@ fn same_quarters(app: &Results, excel: &Results) -> bool {
 }
 
 /// The app's results, in the form Excel shows them.
-fn results(terms: &Terms, rate: Decimal) -> Results {
+pub(crate) fn results(terms: &Terms, rate: Decimal) -> Results {
     let worth = terms.worth();
     Results {
         estimate: Some(terms.estimate),

@@ -58,7 +58,7 @@ pub(super) const HEAD: [&str; 34] = [
 
 /// A condition's line: 2% on 1000 in Q3, spread 40 to 60, with some cells
 /// changed.
-pub(super) fn line(changes: &[(&'static str, &'static str)]) -> Vec<&'static str> {
+pub(crate) fn line(changes: &[(&'static str, &'static str)]) -> Vec<&'static str> {
     HEAD.iter()
         .enumerate()
         .map(|(column, header)| {
@@ -94,7 +94,7 @@ pub(super) fn line(changes: &[(&'static str, &'static str)]) -> Vec<&'static str
 }
 
 /// A workbook set to Q3 2026.
-pub(super) fn book(lines: &[Vec<&'static str>]) -> Result<OutputBook> {
+pub(crate) fn book(lines: &[Vec<&'static str>]) -> Result<OutputBook> {
     let mut accounts = [""; HEAD.len()];
     accounts[ACCOUNTS] = "7";
     accounts[ACCOUNTS + 2] = "8";

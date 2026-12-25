@@ -1,5 +1,6 @@
 //! The rules for filling a workbook's figures: no files, no window, no clock.
 
+mod accrual;
 mod address;
 mod amount;
 mod calculate;
@@ -30,6 +31,7 @@ mod vat;
 use rust_decimal::Decimal;
 
 pub use crate::{
+    accrual::{Accrual, Earned, Month, accruals, earned},
     amount::{AmountFormula, amount_text},
     calculate::{
         Agreements, Calculated, Calculation, CalculationSheets, Combined, Invoicing, Level,

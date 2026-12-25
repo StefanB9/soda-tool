@@ -33,7 +33,7 @@ impl Period {
     }
 
     /// Reads what [`Display`](fmt::Display) writes.
-    pub(super) fn parse(text: &str) -> Option<Self> {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
         let number = |at: usize, length: usize| {
             let digits = text.get(at..at + length)?;
             digits
