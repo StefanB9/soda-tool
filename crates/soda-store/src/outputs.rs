@@ -5,7 +5,7 @@ use rusqlite::{OptionalExtension, Transaction, params};
 use rust_decimal::Decimal;
 use soda_core::{Before, Billed, Layout, OutputKind, Quarter, Reasons, ServiceCodes, Share};
 
-use crate::{Store, StoreError};
+use crate::{Store, StoreError, corrections::bill};
 
 const READ: &str = "cannot read the files for accounting";
 const SAVE: &str = "cannot remember the files for accounting";
@@ -289,6 +289,7 @@ fn insert(transaction: &Transaction<'_>, file: &NewOutput) -> Result<()> {
     )?;
     let mut add_share = transaction.prepare("INSERT INTO output_share VALUES (?1, ?2, ?3, ?4)")?;
     for line in &file.lines {
+        bill(transaction, id, line)?;
         add_line.execute(params![
             id,
             line.condition,

@@ -4,6 +4,7 @@
 
 mod agreements;
 mod copies;
+mod corrections;
 mod error;
 mod findings;
 mod outputs;
@@ -20,6 +21,7 @@ use rusqlite::{Connection, OptionalExtension};
 pub use crate::{
     agreements::Recorded,
     copies::CheckedCopy,
+    corrections::{Correction, SavedCorrection},
     error::StoreError,
     findings::Accepted,
     outputs::{NewOutput, Output},

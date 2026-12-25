@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 8] = [
+pub(crate) const STEPS: [&str; 9] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -204,6 +204,24 @@ pub(crate) const STEPS: [&str; 8] = [
         account TEXT NOT NULL,
         share TEXT NOT NULL,
         PRIMARY KEY (line, position)
+    ) STRICT;
+",
+    "
+    CREATE TABLE correction (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        condition TEXT NOT NULL,
+        supplier TEXT NOT NULL,
+        currency TEXT NOT NULL,
+        year INTEGER NOT NULL,
+        quarter INTEGER NOT NULL CHECK (quarter BETWEEN 1 AND 4),
+        -- Decimal numbers as text, without zeros at the end.
+        before_amount TEXT NOT NULL,
+        after_amount TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        -- Days from 1970-01-01.
+        noted_on INTEGER NOT NULL,
+        -- The file that bills it; NULL as long as there is none.
+        file INTEGER REFERENCES output_file ON DELETE CASCADE
     ) STRICT;
 ",
 ];
