@@ -2,30 +2,24 @@
 
 ## Project Structure
 
-Cargo workspace:
+Cargo workspace: all dependency versions and lints live in the root `Cargo.toml`, crates go in
+`crates/`, approved plans in `docs/plan/`.
 
 ```
-soda-tool/                             (workspace root)
-├── Cargo.toml                         [workspace] manifest — all dependency versions here
-├── docs/plan/                         Approved plans
-└── crates/
-    ├── soda-core/                     (library — domain logic, no I/O, no UI)
-    │   └── src/
-    │       ├── lib.rs                 Module declarations + re-exports
-    │       └── error.rs               CoreError (thiserror)
-    ├── soda-import/                   (library — BI workbook profiles, parses bytes, no file access)
-    ├── soda-store/                    (library — SQLite store via sqlx; migrations/, .sqlx/)
-    ├── soda/                          (binary — CLI runner, tracing setup)
-    │   └── src/
-    │       ├── main.rs                Entry point
-    │       ├── cli/                   clap argument definitions
-    │       └── commands/              store commands (import, base, figure, …)
-    └── xtask/                         (binary — project tooling: `cargo xtask check`;
-                                       host.rs: processes behind a trait)
+crates/
+├── soda-app/       (binary `soda` — the desktop window)
+├── soda-core/      (library — the rules for filling figures; no I/O)
+├── soda-excel/     (library — reads a workbook, changes cells in a copy, writes new
+│                    workbooks, compares files by part)
+├── soda-pdf/       (library — the text of a PDF with its positions, as lines of cells)
+├── soda-store/     (library — the user's decisions in a local SQLite database)
+└── xtask/          (binary — project tooling: `cargo xtask check`, `package`, `try-write`)
 ```
 
-**Dependency boundary:** core ← import, store ← binaries; import and store do not depend on
-each other. Core has no UI or binary-specific dependencies. Never reverse.
+`docs/plan/00-roadmap.md` names the crates still to come. Add each one here when it is built.
+
+**Dependency boundary:** the domain logic lives in a core library crate with no I/O, UI or
+binary-specific dependencies. Other crates depend on the core. Never reverse.
 
 **Determinism:** the core never reads real time, global randomness or the file system. Time,
 randomness and I/O come in through traits, so tests use mocks.
@@ -48,14 +42,12 @@ Do not silently make architectural decisions. If the implementation plan documen
 ## Quick Reference
 
 ```bash
-cargo xtask check                             # Pre-merge checks: fmt, clippy, check, nextest, .sqlx
-cargo xtask db-prepare                        # Refresh crates/soda-store/.sqlx after changing SQL
+cargo xtask check                             # Pre-merge checks: fmt, clippy, check, nextest
+cargo xtask package                           # soda.exe as one file for other Windows computers
 cargo nextest run --workspace                 # All workspace tests (use nextest, not cargo test)
-cargo nextest run -p soda-core                # Core-only tests
 cargo clippy --workspace --all-targets        # Zero warnings required (includes tests)
 cargo check --workspace --all-targets         # Type-check everything including tests
 cargo fmt --all -- --check                    # Format check
-cargo run --release -p soda -- info           # Run the CLI
 ```
 
 **Always use `cargo nextest run` instead of `cargo test`.** Nextest is the project's test runner.
@@ -63,11 +55,6 @@ cargo run --release -p soda -- info           # Run the CLI
 **Benchmarks need `--profile bench-unwind`.** The release profile uses `panic = "immediate-abort"`
 with `build-std`; bench targets must unwind, and the plain bench profile then builds `core` twice
 (E0152).
-
-**Store queries are checked offline** against the committed `crates/soda-store/.sqlx`
-(`SQLX_OFFLINE` in `.cargo/config.toml`). After changing a query or a migration, run
-`cargo xtask db-prepare` and commit `.sqlx`. Both xtask tasks need `sqlx-cli`:
-`cargo install sqlx-cli --no-default-features --features sqlite`.
 
 **Fresh cloud containers** lack the tools: install nextest with
 `curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C ~/.cargo/bin`.
@@ -190,7 +177,7 @@ Minimum necessary. `pub(super)` or `pub(crate)` for internal types. Private fiel
 
 **Rule 2: Minimum Features Enabled.** Strictly limit feature opt-ins to the bare minimum required. Never use blanket features like `features = ["full"]`.
 
-**Rule 3: Deps live in the narrowest crate.** Binary-only dependencies stay out of `soda-core`. All versions are defined in the workspace root `[workspace.dependencies]`.
+**Rule 3: Deps live in the narrowest crate.** Binary-only dependencies stay out of the core crate. All versions are defined in the workspace root `[workspace.dependencies]`.
 
 **General:**
 - New dependencies require justification: what problem, why this crate, what alternatives were considered.
@@ -214,7 +201,7 @@ Then run the full check (fmt, clippy, check, nextest, as in the Pre-Merge Checkl
 - **`#[instrument]`** on all public `async fn`. Use `skip(self)` or `skip_all` with explicit `fields(...)`.
 - **Field syntax:** `%value` for Display, `?value` for Debug, bare primitives for Copy types.
 - **Levels:** `error!` = failures requiring attention. `warn!` = degraded states. `info!` = lifecycle events. `debug!` = protocol detail.
-- **Default filter:** `info,soda=debug,soda_core=debug`.
+- **Default filter:** `info`, with `debug` for the workspace's own crates.
 - **Override:** `RUST_LOG` env var via `EnvFilter::try_from_default_env()`.
 
 ## Git Workflow

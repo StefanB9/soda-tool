@@ -5,8 +5,9 @@
 
 mod check;
 mod cli;
-mod db;
 mod host;
+mod package;
+mod try_write;
 
 use std::{env, path::Path};
 
@@ -22,19 +23,35 @@ use crate::{
 fn main() -> Result<()> {
     let cli = Cli::parse();
     init_tracing().context("failed to initialise tracing")?;
-    // Tasks use paths relative to the workspace root, wherever cargo was run
-    // from.
+    match cli.command {
+        Command::Check => {
+            enter_root()?;
+            check::run(&mut SystemHost, &cargo())
+        }
+        Command::Package => {
+            enter_root()?;
+            package::run(&mut SystemHost, &cargo())
+        }
+        Command::TryWrite {
+            input,
+            output,
+            changes,
+        } => try_write::run(&input, &output, &changes),
+    }
+}
+
+/// The cargo that runs this task: cargo sets CARGO for the programs it runs.
+fn cargo() -> String {
+    env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned())
+}
+
+/// The checks cover the whole workspace, wherever cargo was run from.
+fn enter_root() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(2)
         .context("xtask is not inside the workspace")?;
-    env::set_current_dir(root).with_context(|| format!("cannot enter {}", root.display()))?;
-    // Cargo sets CARGO for the programs it runs: use the same toolchain.
-    let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-    match cli.command {
-        Command::Check => check::run(&mut SystemHost, &cargo, &db::scratch_url(root)),
-        Command::DbPrepare => db::prepare(&mut SystemHost, &cargo, &db::scratch_url(root)),
-    }
+    env::set_current_dir(root).with_context(|| format!("cannot enter {}", root.display()))
 }
 
 /// Logs to the console; `RUST_LOG` overrides the default filter.

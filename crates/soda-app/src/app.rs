@@ -1,0 +1,210 @@
+//! The window's content: the screen being shown.
+
+#[cfg(test)]
+mod tests;
+
+use std::{cell::RefCell, rc::Rc};
+
+use gpui_kit::{
+    AnyElement, AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString,
+    Styled, Subscription, Window, component::ActiveTheme, div,
+};
+use soda_core::Quarter;
+use soda_store::Store;
+
+use crate::{
+    accruals::AccrualList,
+    accruals_page::AccrualsPage,
+    calculate_page::CalculatePage,
+    check_page::{CheckPage, Rechecked},
+    contracts::ContractList,
+    contracts_page::ContractsPage,
+    entries::EntryList,
+    files::Checked,
+    findings::FindingTab,
+    open::{OpenScreen, Opened, Ready},
+    outputs_page::OutputsPage,
+    review::{Closed, Review},
+};
+
+/// The database, shared by the screens; the window has only one thread.
+pub(crate) type SharedStore = Rc<RefCell<Store>>;
+
+/// The day the app was started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Today {
+    /// Counted from 1970-01-01.
+    pub(crate) day: u32,
+    /// Its quarter.
+    pub(crate) quarter: Quarter,
+}
+
+/// The window's content.
+pub(crate) struct Soda {
+    store: SharedStore,
+    today: Today,
+    /// Kept while a review is shown, so that it still knows the files.
+    open: Entity<OpenScreen>,
+    screen: Screen,
+    _opened: Subscription,
+}
+
+enum Screen {
+    Open,
+    Review(
+        Entity<Review>,
+        #[expect(dead_code, reason = "listens while it is kept")] Subscription,
+    ),
+    Check(
+        Entity<CheckPage>,
+        #[expect(dead_code, reason = "listen while they are kept")] [Subscription; 2],
+    ),
+    Calculate(
+        Entity<CalculatePage>,
+        #[expect(dead_code, reason = "listens while it is kept")] Subscription,
+    ),
+    Outputs(
+        Entity<OutputsPage>,
+        #[expect(dead_code, reason = "listens while it is kept")] Subscription,
+    ),
+    Contracts(
+        Entity<ContractsPage>,
+        #[expect(dead_code, reason = "listens while it is kept")] Subscription,
+    ),
+    Accruals(
+        Entity<AccrualsPage>,
+        #[expect(dead_code, reason = "listens while it is kept")] Subscription,
+    ),
+}
+
+impl Soda {
+    /// Starts with the choice of files, and with what went wrong before.
+    pub(crate) fn new(
+        store: Store,
+        today: Today,
+        problem: Option<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let store = Rc::new(RefCell::new(store));
+        let open = cx.new(|_| OpenScreen::new(Rc::clone(&store), today.quarter, problem));
+        let opened = cx.subscribe_in(&open, window, |this, open, _: &Opened, window, cx| {
+            let Some(ready) = open.update(cx, |open, _| open.take_ready()) else {
+                return;
+            };
+            let (store, today) = (Rc::clone(&this.store), this.today);
+            this.screen = match ready {
+                Ready::Review(loaded) => {
+                    let review =
+                        cx.new(|cx| Review::new(*loaded, &store, today.quarter, window, cx));
+                    let closed = cx.subscribe(&review, |this, _, _: &Closed, cx| this.back(cx));
+                    Screen::Review(review, closed)
+                }
+                Ready::Check(checked) => this.check_screen(checked, window, cx),
+                Ready::Calculate(book) => {
+                    let page = cx.new(|cx| CalculatePage::new(book, &store, today, window, cx));
+                    let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
+                    Screen::Calculate(page, closed)
+                }
+                Ready::Outputs(path, list) => {
+                    let page =
+                        cx.new(|cx| OutputsPage::new(path, *list, &store, today, window, cx));
+                    let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
+                    Screen::Outputs(page, closed)
+                }
+                Ready::Contracts(opened) => {
+                    let entries = EntryList::open(opened.entries.clone(), &mut store.borrow_mut());
+                    let decisions = store.borrow().contract_decisions();
+                    let (entries, list) =
+                        match entries.and_then(|entries| Ok((entries, decisions?))) {
+                            Ok((entries, decisions)) => {
+                                (entries, ContractList::new(*opened, decisions))
+                            }
+                            Err(error) => {
+                                return open.update(cx, |open, cx| open.report(Err(error), cx));
+                            }
+                        };
+                    let page =
+                        cx.new(|cx| ContractsPage::new(list, entries, &store, today, window, cx));
+                    let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
+                    Screen::Contracts(page, closed)
+                }
+                Ready::Accruals(path, opened) => {
+                    // Without the postings, amounts could be accrued although
+                    // they are invoiced.
+                    let list = match AccrualList::open(*opened, &store.borrow()) {
+                        Ok(list) => list,
+                        Err(error) => {
+                            return open.update(cx, |open, cx| open.report(Err(error), cx));
+                        }
+                    };
+                    let page =
+                        cx.new(|cx| AccrualsPage::new(path, list, &store, today, window, cx));
+                    let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
+                    Screen::Accruals(page, closed)
+                }
+            };
+            cx.notify();
+        });
+        Self {
+            store,
+            today,
+            open,
+            screen: Screen::Open,
+            _opened: opened,
+        }
+    }
+
+    fn check_screen(
+        &self,
+        checked: Checked,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Screen {
+        let page = cx.new(|cx| CheckPage::new(checked, &self.store, self.today, window, cx));
+        let subscriptions = [
+            cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx)),
+            cx.subscribe_in(&page, window, |this, page, _: &Rechecked, window, cx| {
+                let Some(checked) = page.update(cx, |page, _| page.take_rechecked()) else {
+                    return;
+                };
+                this.screen = this.check_screen(checked, window, cx);
+                // The user has just chosen files there.
+                if let Screen::Check(page, _) = &this.screen {
+                    page.update(cx, |page, cx| page.show_tab(FindingTab::Outdated, cx));
+                }
+                cx.notify();
+            }),
+        ];
+        Screen::Check(page, subscriptions)
+    }
+
+    /// Shows the choice of files again.
+    fn back(&mut self, cx: &mut Context<Self>) {
+        self.screen = Screen::Open;
+        cx.notify();
+    }
+
+    fn content(&self) -> AnyElement {
+        match &self.screen {
+            Screen::Open => self.open.clone().into_any_element(),
+            Screen::Review(review, _) => review.clone().into_any_element(),
+            Screen::Check(page, _) => page.clone().into_any_element(),
+            Screen::Calculate(page, _) => page.clone().into_any_element(),
+            Screen::Outputs(page, _) => page.clone().into_any_element(),
+            Screen::Contracts(page, _) => page.clone().into_any_element(),
+            Screen::Accruals(page, _) => page.clone().into_any_element(),
+        }
+    }
+}
+
+impl Render for Soda {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .text_sm()
+            .child(self.content())
+    }
+}

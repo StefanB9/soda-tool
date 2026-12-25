@@ -1,0 +1,232 @@
+//! Reads the workbook and the contracts.
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    thread,
+};
+
+use anyhow::{Context, Result, anyhow};
+use soda_core::{
+    CONDITIONS, Contract, ContractBook, ContractPage, EntryBook, read_contract, read_contract_book,
+    read_entry_book,
+};
+use soda_excel::Workbook;
+
+use crate::{files::file_name, sheet::sheet};
+
+/// The sheet with the manual figures.
+const FIGURES: &str = "Manual Entries";
+/// How many PDFs are read at the same time.
+const AT_ONCE: usize = 4;
+
+/// A contract's file.
+#[derive(Debug, Clone)]
+pub(crate) struct ContractFile {
+    /// Its name.
+    pub(crate) name: String,
+    /// The contract, or why it cannot be read.
+    pub(crate) contract: Result<Contract, String>,
+}
+
+/// The opened files.
+#[derive(Debug, Clone)]
+pub(crate) struct OpenedContracts {
+    /// The workbook's conditions.
+    pub(crate) book: ContractBook,
+    /// The contracts.
+    pub(crate) files: Vec<ContractFile>,
+    /// What new conditions need, or why they cannot be entered.
+    pub(crate) entries: Result<EntryBook, String>,
+}
+
+/// Opens a workbook and contracts; `pages` gives the text of a PDF.
+pub(crate) fn open_contracts(
+    workbook: &Path,
+    contracts: &[PathBuf],
+    pages: impl Fn(&Path) -> Result<Vec<ContractPage>> + Sync,
+) -> Result<OpenedContracts> {
+    let (book, entries) =
+        read_book(workbook).with_context(|| format!("cannot use {}", workbook.display()))?;
+    let read = |path: &PathBuf| {
+        let contract = pages(path).and_then(|pages| Ok(read_contract(&pages)?));
+        ContractFile {
+            name: file_name(path),
+            contract: contract.map_err(|error| format!("{error:#}")),
+        }
+    };
+    let mut files = Vec::with_capacity(contracts.len());
+    for some in contracts.chunks(AT_ONCE) {
+        let read = thread::scope(|scope| -> Result<Vec<_>> {
+            let threads: Vec<_> = some.iter().map(|path| scope.spawn(|| read(path))).collect();
+            let failed = |_| anyhow!("reading a contract failed unexpectedly");
+            threads
+                .into_iter()
+                .map(|thread| thread.join().map_err(failed))
+                .collect()
+        })?;
+        files.extend(read);
+    }
+    Ok(OpenedContracts {
+        book,
+        files,
+        entries,
+    })
+}
+
+fn read_book(path: &Path) -> Result<(ContractBook, Result<EntryBook, String>)> {
+    let bytes = fs::read(path).context("cannot read the file")?;
+    let workbook = Workbook::open(bytes)?;
+    let conditions = sheet(&workbook, CONDITIONS)?;
+    let entries =
+        sheet(&workbook, FIGURES).and_then(|figures| Ok(read_entry_book(&conditions, &figures)?));
+    // The contracts can be checked anyway.
+    let entries = entries.map_err(|error| format!("{error:#}"));
+    Ok((read_contract_book(&conditions)?, entries))
+}
+
+/// Builds files for tests.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use anyhow::{Context, Result};
+    use rust_xlsxwriter::Workbook as Writer;
+    use soda_core::{ContractCell, ContractLine, ContractPage};
+
+    pub(crate) use self::pdf::pdf;
+    use crate::book::test_support::fill;
+
+    #[path = "../../../../tests/support/pdf.rs"]
+    mod pdf;
+
+    /// A contract with Acme.
+    pub(crate) const CONTRACT: &str = "\
+0 | 32 This renewal relates to the Annual Agreement signed with Acme Ltd. on 14.03.2020
+20 | 32 Conditions I (on-invoice discounts)
+30 | 32 Range | 323 All
+40 | 32 Base (Price list) | 321 2026
+50 | 32 Currency | 323 EUR
+60 | 32 Conditions III (off-invoice discounts)
+70 | 32 Marketing\u{b2} | 215 Quarterly payment | 320 9.00%
+80 | 32 Promotion\u{b9} | 215 Quarterly payment | 320 2.00%
+90 | 32 Data\u{b2} | 215 Quarterly payment | 320 1.00%
+100 | 32 Net III = Net Total | 320 84.00%
+110 | 32 Footnotes
+120 | 32 1) Considered as purchase price reduction. The supplier issues a credit note.
+130 | 32 2) Considered as service. We issue an invoice.
+140 | 32 Other conditions
+150 | 32 Growth bonus - For small packs 4% are agreed.
+170 | 32 III. Term of the Agreement
+180 | 32 Valid from 01.01.2026 until 31.12.2026. It shall automatically be extended.";
+
+    /// The text of a PDF, read without another process.
+    pub(crate) fn pages(path: &std::path::Path) -> Result<Vec<ContractPage>> {
+        let pages = soda_pdf::read(&std::fs::read(path).context("cannot read the file")?)?;
+        let lines = |page: soda_pdf::Page| {
+            let lines = page.lines.into_iter().map(|line| ContractLine {
+                top: line.top,
+                cells: line
+                    .cells
+                    .into_iter()
+                    .map(|cell| ContractCell {
+                        left: cell.left,
+                        right: cell.right,
+                        text: cell.text,
+                    })
+                    .collect(),
+            });
+            lines.collect()
+        };
+        Ok(pages
+            .into_iter()
+            .map(|page| ContractPage { lines: lines(page) })
+            .collect())
+    }
+
+    /// A workbook with Acme's quarterly services: number, description and
+    /// share.
+    pub(crate) fn contract_book(rows: &[[&str; 3]]) -> Result<Vec<u8>> {
+        const HEAD: [&str; 15] = [
+            "Condition ID",
+            "Description (on JV)",
+            "Discount level 1",
+            "Supplier (manual)",
+            "Identifier (for match only)",
+            "Currency (manual)",
+            "Invoicing",
+            "Considered as…",
+            "Validity",
+            "status of agreement (categorisation)",
+            "Condition to be not considered",
+            "Levels in € / %",
+            "Interpolation",
+            "Discount in € / %",
+            "Growth level 1",
+        ];
+        let rows: Vec<Vec<&str>> = rows
+            .iter()
+            .map(|own| {
+                let same = [
+                    "Acme",
+                    "Total",
+                    "EUR",
+                    "quarterly",
+                    "Service",
+                    "permanent",
+                    "certain",
+                    "",
+                    "in €",
+                    "no",
+                    "in %",
+                    "0",
+                ];
+                own.iter().copied().chain(same).collect()
+            })
+            .collect();
+        let mut lines: Vec<&[&str]> = vec![&HEAD];
+        lines.extend(rows.iter().map(Vec::as_slice));
+        let mut writer = Writer::new();
+        fill(
+            writer.add_worksheet().set_name("Combined - Details")?,
+            0,
+            &lines,
+        )?;
+        Ok(writer.save_to_buffer()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{test_support::*, *};
+    use crate::book::test_support::TempDir;
+
+    #[test]
+    fn test_open_contracts_keeps_going_after_a_file_it_cannot_read() -> Result<()> {
+        let dir = TempDir::new("open-contracts")?;
+        let book = dir.file("book.xlsx", &contract_book(&[["W-1", "Data", "0.01"]])?)?;
+        let good = dir.file("good.pdf", &pdf(CONTRACT)?)?;
+        let empty = dir.file("scan.pdf", &pdf("")?)?;
+        let broken = dir.file("broken.pdf", b"no PDF")?;
+        let opened = open_contracts(&book, &[good, empty, broken], pages)?;
+        assert_eq!(opened.book.rows.len(), 1);
+        let names: Vec<_> = opened.files.iter().map(|file| file.name.as_str()).collect();
+        assert_eq!(names, ["good.pdf", "scan.pdf", "broken.pdf"]);
+        let terms: Vec<_> = opened
+            .files
+            .iter()
+            .map(|file| {
+                file.contract
+                    .as_ref()
+                    .ok()
+                    .map(|contract| contract.terms.len())
+            })
+            .collect();
+        assert_eq!(terms, [Some(3), None, None]);
+        Ok(())
+    }
+
+    #[test]
+    fn test_open_contracts_needs_the_workbook() {
+        let opened = open_contracts(Path::new("no such file.xlsx"), &[], pages);
+        assert!(opened.is_err());
+    }
+}

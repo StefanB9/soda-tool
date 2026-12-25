@@ -1,36 +1,28 @@
-//! Errors the store reports for requests it cannot carry out.
+//! Reasons why the database cannot be used.
 
 use thiserror::Error;
 
-/// A request the store refuses.
-#[derive(Debug, Error, PartialEq, Eq)]
+/// Why the database cannot be used.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum StoreError {
-    /// A write without a user to record.
-    #[error("the user name is blank")]
-    BlankActor,
-    /// A source name the store does not know.
-    #[error("unknown source {0:?}")]
-    UnknownSource(String),
-    /// A batch without rows: it would replace months with nothing.
-    #[error("the batch has no rows")]
-    EmptyBatch,
-    /// A figure with neither a value nor a weight.
-    #[error("a figure needs a value, a weight or both")]
-    EmptyFigure,
-    /// An adjustment to replace that is not current.
-    #[error("no current adjustment {0}")]
-    UnknownAdjustment(i64),
-    /// A base measured in tonnes that has no tonnes source.
-    #[error("{0:?} bases have no tonnes to import")]
-    NoTonnes(soda_core::BaseKind),
-    /// A stored value that does not read back, such as a damaged amount.
-    #[error("stored {what} is unreadable: {value:?}")]
-    Corrupt {
-        /// What was read.
-        what: &'static str,
-        /// The stored text.
-        value: String,
-    },
+    /// A newer version of the app has changed the database.
+    #[error("the database belongs to a newer version of soda (format {0})")]
+    Newer(i64),
+    /// A saved rule makes no sense.
+    #[error("the saved rule for \"{0}\" cannot be read")]
+    BadRule(String),
+    /// A saved choice for supplier reports makes no sense.
+    #[error("the saved choice \"{0}\" for a supplier report cannot be read")]
+    BadChoice(String),
+    /// An accepted finding makes no sense.
+    #[error("the accepted finding \"{0}\" cannot be read")]
+    BadFinding(String),
+    /// A figure of a checked copy makes no sense.
+    #[error("the saved figure \"{0}\" of a checked copy cannot be read")]
+    BadFigure(String),
+    /// A recorded level or maximum makes no sense.
+    #[error("the recorded amount \"{0}\" cannot be read")]
+    BadAmount(String),
 }
 
 #[cfg(test)]
@@ -38,32 +30,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_store_error_display() {
-        assert_eq!(StoreError::BlankActor.to_string(), "the user name is blank");
+    fn test_store_error_messages_name_the_cause() {
         assert_eq!(
-            StoreError::UnknownSource("x".to_owned()).to_string(),
-            "unknown source \"x\""
-        );
-        assert_eq!(StoreError::EmptyBatch.to_string(), "the batch has no rows");
-        assert_eq!(
-            StoreError::NoTonnes(soda_core::BaseKind::Purchases).to_string(),
-            "Purchases bases have no tonnes to import"
+            StoreError::Newer(9).to_string(),
+            "the database belongs to a newer version of soda (format 9)"
         );
         assert_eq!(
-            StoreError::EmptyFigure.to_string(),
-            "a figure needs a value, a weight or both"
+            StoreError::BadRule("Autoship".to_owned()).to_string(),
+            "the saved rule for \"Autoship\" cannot be read"
         );
         assert_eq!(
-            StoreError::UnknownAdjustment(4).to_string(),
-            "no current adjustment 4"
+            StoreError::BadChoice("tax".to_owned()).to_string(),
+            "the saved choice \"tax\" for a supplier report cannot be read"
         );
         assert_eq!(
-            StoreError::Corrupt {
-                what: "amount",
-                value: "x".to_owned()
-            }
-            .to_string(),
-            "stored amount is unreadable: \"x\""
+            StoreError::BadFinding("period".to_owned()).to_string(),
+            "the accepted finding \"period\" cannot be read"
+        );
+        assert_eq!(
+            StoreError::BadFigure("much".to_owned()).to_string(),
+            "the saved figure \"much\" of a checked copy cannot be read"
+        );
+        assert_eq!(
+            StoreError::BadAmount("much".to_owned()).to_string(),
+            "the recorded amount \"much\" cannot be read"
         );
     }
 }

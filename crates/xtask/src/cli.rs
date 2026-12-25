@@ -1,6 +1,11 @@
 //! Command-line interface of the tooling.
 
+use std::path::PathBuf;
+
 use clap::{Parser, Subcommand};
+use soda_excel::Change;
+
+use crate::try_write::parse_change;
 
 /// Project tooling.
 #[derive(Debug, Parser)]
@@ -17,9 +22,20 @@ pub(crate) enum Command {
     /// The pre-merge checks: fmt, clippy, check and nextest, stopping at the
     /// first failure.
     Check,
-    /// Refreshes the store's query metadata (crates/soda-store/.sqlx) against a
-    /// scratch database built from the migrations. Needs sqlx-cli.
-    DbPrepare,
+    /// Builds soda.exe as a single file that runs on other Windows computers.
+    Package,
+    /// Changes cells in a copy of a workbook, saves it as a new file and lists
+    /// the parts that differ.
+    TryWrite {
+        /// The workbook to read; it is not changed.
+        input: PathBuf,
+        /// The new file.
+        output: PathBuf,
+        /// A cell and its new content: "Sheet!H7=123.45", "Sheet!H7=text",
+        /// "Sheet!H7==A1*2" for a formula, or "Sheet!H7=" to clear it.
+        #[arg(long = "set", value_name = "SHEET!CELL=VALUE", value_parser = parse_change, required = true)]
+        changes: Vec<Change>,
+    },
 }
 
 #[cfg(test)]
@@ -35,10 +51,29 @@ mod tests {
     }
 
     #[test]
-    fn test_cli_parses_db_prepare() -> Result<()> {
+    fn test_cli_parses_try_write() -> Result<()> {
+        let args = ["xtask", "try-write", "in.xlsm", "out.xlsm"];
+        assert!(Cli::try_parse_from(args).is_err(), "nothing to change");
+        let cli = Cli::try_parse_from(
+            args.into_iter()
+                .chain(["--set", "A!B2=1", "--set", "A!B3="]),
+        )?;
         assert_eq!(
-            Cli::try_parse_from(["xtask", "db-prepare"])?.command,
-            Command::DbPrepare
+            cli.command,
+            Command::TryWrite {
+                input: "in.xlsm".into(),
+                output: "out.xlsm".into(),
+                changes: vec![parse_change("A!B2=1")?, parse_change("A!B3=")?],
+            }
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_cli_parses_package() -> Result<()> {
+        assert_eq!(
+            Cli::try_parse_from(["xtask", "package"])?.command,
+            Command::Package
         );
         Ok(())
     }

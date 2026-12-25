@@ -1,38 +1,100 @@
-//! soda-core: the domain logic, with no I/O and no UI.
+//! The rules for filling a workbook's figures: no files, no window, no clock.
 
-mod base;
-mod condition;
-mod currency;
+mod accrual;
+mod address;
+mod amount;
+mod calculate;
+mod calendar;
+mod check;
+mod contract;
+mod country;
+mod detail;
+mod entry;
 mod error;
-mod estimate;
-mod fx;
-mod ids;
-mod money;
-mod month;
-mod owner;
-mod period;
-mod quantity;
-mod schedule;
-mod scope;
-mod settlement;
-#[cfg(test)]
-mod test_support;
+mod headers;
+mod layout;
+mod output;
+mod propose;
+mod quarter;
+mod query;
+mod rates;
+mod report;
+mod row;
+mod rule;
+mod sap;
+mod snapshot;
+mod source;
+mod split;
+mod suggest;
+mod supplier;
+mod template;
+mod twice;
+mod vat;
 
-pub use base::{BaseSeries, Bucket, Measure};
-pub use condition::{BaseSpec, Condition, ConditionKind, Driver, Figures, GrowthForm, Outcome};
-pub use currency::Currency;
-pub use error::CoreError;
-pub use estimate::{Estimate, EstimateMethod, pro_rata};
-pub use fx::RateStatus;
-pub use ids::{
-    CompanyCode, ConditionId, Contractor, Country, MainSupplierId, ProductGroup, PurchasingOrg,
-    SupplierId, SupplierName, VendorNo,
+use rust_decimal::Decimal;
+
+pub use crate::{
+    accrual::{
+        Accounts, Accrual, AccrualChange, Adjustment, Closing, ClosingLine, Counts,
+        Decision as AccrualDecision, Draft, Earned, Estimate, KeptLine, Missing, MissingReports,
+        Month, Parts, ProposalSheets, Proposals, Source as AccrualSource, SummaryLine, Totals,
+        accruals, earned, no_purchases, no_purchases_key,
+    },
+    amount::{AmountFormula, amount_text},
+    calculate::{
+        Agreements, Calculated, Calculation, CalculationSheets, Combined, Invoicing, Level,
+        LevelGroup, Linked, Maximum, Problem, Results, Step, Taken, Terms, Total, Unit, Worth,
+        YearRate, calculate,
+    },
+    calendar::date,
+    check::{
+        Acceptance, CONDITIONS, Cause, Check, CheckSheets, Discount, Elsewhere, ErrorCell,
+        ErrorReason, Finding, Group, INFO, KnownDiscounts, Place, SPLIT, check,
+    },
+    contract::{
+        Aspect, Contract, ContractBook, ContractCell, ContractCheck, ContractChoices,
+        ContractCondition, ContractDifference, ContractError, ContractLine, ContractPage,
+        ContractRow, ContractTerm, MatchedRow, Matching, Offer, compare_contract, read_contract,
+        read_contract_book, same_name, suggest_contract_supplier,
+    },
+    country::Country,
+    detail::{DetailColumn, DetailColumns},
+    entry::{
+        CellChange, EntryBook, EntryCell, EntryCheck, EntryDraft, EntryField, EntryFile, EntryHint,
+        EntryProblem, EntryRow, Numbers, PlannedChange, entry_file, read_entry_book,
+    },
+    error::CoreError,
+    layout::{AutoshipRows, Content, Formula, Grid, Value, read_rows},
+    output::{
+        Before, Billed, Billing, Hold, Layout, OutputBook, OutputCell, OutputCondition, OutputItem,
+        OutputKind, OutputSheet, OutputSheets, PastFile, Period, Progress, Reasons, ServiceCodes,
+        Share, Tidied, items, price_sheet, service_sheets, upload_rows,
+    },
+    propose::{ByHand, Drift, NewFigure, Proposal, Status, propose},
+    quarter::Quarter,
+    query::QueryResult,
+    rates::{QuarterRates, Rates},
+    report::{Report, ReportFormat, ReportKey, ReportLine, ReportedVat},
+    row::{AutoshipRow, Figure, RowKey},
+    rule::{Decision, MatchKey, PriceBasis, Rule},
+    sap::{Postings, SapAccrual, SapInvoiced, SapLoose, SplitLink, follow_links},
+    snapshot::{
+        ChangeKind, ConditionFigures, Difference, Field, FigureName, Shown, Snapshot, Subject,
+    },
+    source::{Data, compare_source, has_weights, wrong_years},
+    split::Split,
+    suggest::{Evidence, NameMatch, Suggestion, suggest},
+    supplier::{
+        CellState, GroupKey, Open, PlannedCell, RowSuggestion, SupplierChoices, SupplierPlan,
+        SupplierRow, VatKey, Workbook, plan, read_supplier_rows, suggest_rates_count, suggest_rows,
+        suggest_supplier,
+    },
+    template::for_year,
+    twice::counted_twice,
+    vat::{Vat, VatKind},
 };
-pub use money::Money;
-pub use month::Month;
-pub use owner::Owner;
-pub use period::Period;
-pub use quantity::{GrowthPct, Rate, Tonnes};
-pub use schedule::{BelowFirst, Schedule, TierPoint, TierRule};
-pub use scope::{BaseKind, Dimensions, Filter, Flow, Scope};
-pub use settlement::{Claim, SettlementPlan};
+
+/// True if two amounts differ by at most one cent.
+pub(crate) fn same_amount(a: Decimal, b: Decimal) -> bool {
+    (a - b).abs() <= Decimal::new(1, 2)
+}

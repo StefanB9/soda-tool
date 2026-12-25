@@ -2,9 +2,10 @@
 name = "soda-core"
 version.workspace = true
 edition.workspace = true
+publish = false
 
 [dependencies]
-jiff = { workspace = true }
+csv = { workspace = true }
 rust_decimal = { workspace = true }
 thiserror = { workspace = true }
 
