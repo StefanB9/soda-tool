@@ -99,9 +99,10 @@ impl ContractsPage {
                 let several = rows.len() > 1;
                 panel.children(rows.iter().filter_map(|matched| {
                     let row = list.row(matched.row)?;
-                    Some(Self::matched_row(
-                        index, condition, matched, row, several, cx,
-                    ))
+                    Some(
+                        Self::matched_row(index, condition, matched, row, several, cx)
+                            .children(self.row_steps(condition, matched, row, cx)),
+                    )
                 }))
             }
             Matching::Choose(rows) => {
@@ -131,11 +132,13 @@ impl ContractsPage {
                     ))
                     .children(rows)
             }
-            Matching::None => panel.child(
-                div()
-                    .text_color(warning)
-                    .child("The workbook has no row that fits."),
-            ),
+            Matching::None => panel
+                .child(
+                    div()
+                        .text_color(warning)
+                        .child("The workbook has no row that fits."),
+                )
+                .child(self.enter_steps(index, condition, cx)),
         };
         let another = self.row.as_ref().map(|(state, _)| {
             h_flex()
@@ -151,16 +154,19 @@ impl ContractsPage {
                     ),
                 )
         });
-        let again = Button::new("contracts-again")
-            .ghost()
-            .small()
-            .label("Let the app look again")
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.save_rows(index, &BTreeSet::new(), window, cx);
-            }));
+        // Until the user chose, the app has already looked.
+        let again = list.is_chosen(condition).then(|| {
+            Button::new("contracts-again")
+                .ghost()
+                .small()
+                .label("Let the app look again")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.save_rows(index, &BTreeSet::new(), window, cx);
+                }))
+        });
         panel
             .children(another)
-            .child(h_flex().child(again))
+            .children(again.map(|again| h_flex().child(again)))
             .children(self.decision(index, condition, cx))
     }
 

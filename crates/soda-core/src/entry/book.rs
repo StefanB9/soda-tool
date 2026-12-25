@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{EntryDraft, EntryField, Numbers};
+use super::{EntryDraft, EntryField, Numbers, numbers::split};
 use crate::{
     check::{head_row, header, is_condition},
     error::CoreError,
@@ -161,6 +161,18 @@ pub struct EntryBook {
     pub(super) figures: Figures,
 }
 
+/// The letters a draft's number starts with.
+fn prefix(draft: &EntryDraft) -> &'static str {
+    let name = draft.get(EntryField::Description).unwrap_or_default();
+    if draft.is(EntryField::Signed, "no") {
+        "Temp"
+    } else if name.to_lowercase().contains("bonus") {
+        "BON"
+    } else {
+        "WKZ"
+    }
+}
+
 /// The item that occurs most often; the first one of several.
 fn most_often<T: Ord + Clone>(items: impl IntoIterator<Item = T>) -> Option<T> {
     let mut counts: BTreeMap<T, usize> = BTreeMap::new();
@@ -317,28 +329,29 @@ impl EntryBook {
         rows.find(|row| row.get(EntryField::Number) == id)
     }
 
-    /// A free number for a draft, close to the supplier's own and the first
-    /// of `count` in a row.
-    pub fn suggest_number(
-        &self,
-        draft: &EntryDraft,
-        numbers: &Numbers,
-        count: u32,
-    ) -> Option<String> {
-        let name = draft.get(EntryField::Description).unwrap_or_default();
-        let prefix = if draft.is(EntryField::Signed, "no") {
-            "Temp"
-        } else if name.to_lowercase().contains("bonus") {
-            "BON"
-        } else {
-            "WKZ"
-        };
-        let supplier = draft.get(EntryField::Supplier).unwrap_or_default();
-        let own: Vec<&str> = self
-            .rows_of(supplier)
-            .map(|row| row.get(EntryField::Number))
-            .collect();
-        numbers.suggest(prefix, &own, count)
+    /// Gives drafts without a number a free one, close to their suppliers'
+    /// own. Those with the same letters follow each other.
+    pub fn fill_numbers(&self, drafts: &mut [EntryDraft], numbers: &Numbers) {
+        let mut groups: BTreeMap<&str, Vec<&mut EntryDraft>> = BTreeMap::new();
+        for draft in drafts {
+            if draft.get(EntryField::Number).is_none() {
+                groups.entry(prefix(draft)).or_default().push(draft);
+            }
+        }
+        for (prefix, drafts) in groups {
+            let own: Vec<&str> = drafts
+                .iter()
+                .filter_map(|draft| draft.get(EntryField::Supplier))
+                .flat_map(|supplier| self.rows_of(supplier))
+                .map(|row| row.get(EntryField::Number))
+                .collect();
+            let count = u32::try_from(drafts.len()).unwrap_or(u32::MAX);
+            let first = numbers.suggest(prefix, &own, count);
+            let first = first.as_deref().and_then(split).map(|(_, first)| first);
+            for (number, draft) in first.into_iter().flat_map(|first| first..).zip(drafts) {
+                draft.set(EntryField::Number, &format!("{prefix}-{number:04}"));
+            }
+        }
     }
 
     /// The row below which a supplier's new conditions belong; the suppliers

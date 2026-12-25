@@ -97,6 +97,17 @@ impl Workbook {
         queries::queries(&self.package).context("cannot read the queries")
     }
 
+    /// What its pivot tables remember of their data, as the parts' XML. They
+    /// keep values that the data no longer has.
+    pub fn pivot_memory(&self) -> Result<Vec<String>> {
+        let names = self.package.names()?;
+        let parts = names.iter();
+        parts
+            .filter(|name| name.starts_with("xl/pivotCache/pivotCacheDefinition"))
+            .map(|name| self.package.text(name))
+            .collect()
+    }
+
     /// The file's bytes with every change applied, set to recalculate when
     /// Excel opens it. If one change is refused, none is made.
     pub fn with_changes(&self, changes: &[Change]) -> Result<Vec<u8>> {
@@ -258,6 +269,20 @@ mod tests {
             book.sheet_names().collect::<Vec<_>>(),
             ["A & B", "Chart", "Second"]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn test_pivot_memory_has_the_definitions_only() -> Result<()> {
+        assert_eq!(Workbook::open(bytes()?)?.pivot_memory()?, [""; 0]);
+        let book = Workbook::open(package(&[
+            ("_rels/.rels", RELS),
+            ("xl/workbook.xml", BOOK),
+            ("xl/_rels/workbook.xml.rels", BOOK_RELS),
+            ("xl/pivotCache/pivotCacheDefinition1.xml", "<a/>"),
+            ("xl/pivotCache/pivotCacheRecords1.xml", "<b/>"),
+        ])?)?;
+        assert_eq!(book.pivot_memory()?, ["<a/>"]);
         Ok(())
     }
 

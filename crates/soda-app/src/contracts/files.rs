@@ -8,12 +8,15 @@ use std::{
 
 use anyhow::{Context, Result, anyhow};
 use soda_core::{
-    CONDITIONS, Contract, ContractBook, ContractPage, read_contract, read_contract_book,
+    CONDITIONS, Contract, ContractBook, ContractPage, EntryBook, read_contract, read_contract_book,
+    read_entry_book,
 };
 use soda_excel::Workbook;
 
 use crate::{files::file_name, sheet::sheet};
 
+/// The sheet with the manual figures.
+const FIGURES: &str = "Manual Entries";
 /// How many PDFs are read at the same time.
 const AT_ONCE: usize = 4;
 
@@ -33,6 +36,8 @@ pub(crate) struct OpenedContracts {
     pub(crate) book: ContractBook,
     /// The contracts.
     pub(crate) files: Vec<ContractFile>,
+    /// What new conditions need, or why they cannot be entered.
+    pub(crate) entries: Result<EntryBook, String>,
 }
 
 /// Opens a workbook and contracts; `pages` gives the text of a PDF.
@@ -41,7 +46,8 @@ pub(crate) fn open_contracts(
     contracts: &[PathBuf],
     pages: impl Fn(&Path) -> Result<Vec<ContractPage>> + Sync,
 ) -> Result<OpenedContracts> {
-    let book = read_book(workbook).with_context(|| format!("cannot use {}", workbook.display()))?;
+    let (book, entries) =
+        read_book(workbook).with_context(|| format!("cannot use {}", workbook.display()))?;
     let read = |path: &PathBuf| {
         let contract = pages(path).and_then(|pages| Ok(read_contract(&pages)?));
         ContractFile {
@@ -61,13 +67,22 @@ pub(crate) fn open_contracts(
         })?;
         files.extend(read);
     }
-    Ok(OpenedContracts { book, files })
+    Ok(OpenedContracts {
+        book,
+        files,
+        entries,
+    })
 }
 
-fn read_book(path: &Path) -> Result<ContractBook> {
+fn read_book(path: &Path) -> Result<(ContractBook, Result<EntryBook, String>)> {
     let bytes = fs::read(path).context("cannot read the file")?;
-    let conditions = sheet(&Workbook::open(bytes)?, CONDITIONS)?;
-    Ok(read_contract_book(&conditions)?)
+    let workbook = Workbook::open(bytes)?;
+    let conditions = sheet(&workbook, CONDITIONS)?;
+    let entries =
+        sheet(&workbook, FIGURES).and_then(|figures| Ok(read_entry_book(&conditions, &figures)?));
+    // The contracts can be checked anyway.
+    let entries = entries.map_err(|error| format!("{error:#}"));
+    Ok((read_contract_book(&conditions)?, entries))
 }
 
 /// Builds files for tests.

@@ -6,7 +6,13 @@ use crate::contracts::files::test_support::{CONTRACT, contract_book, pdf};
 impl Harness<'_> {
     /// Opens contracts next to a workbook with these rows.
     fn contracts(&mut self, rows: &[[&str; 3]]) -> Result<()> {
-        let book = self.dir.file("contracts.xlsx", &contract_book(rows)?)?;
+        let book = contract_book(rows)?;
+        self.contracts_in(&book)
+    }
+
+    /// Opens contracts next to a workbook.
+    pub(super) fn contracts_in(&mut self, book: &[u8]) -> Result<()> {
+        let book = self.dir.file("contracts.xlsx", book)?;
         let contract = self.dir.file("acme.pdf", &pdf(CONTRACT)?)?;
         let broken = self.dir.file("broken.pdf", b"no PDF")?;
         self.choose("open-workbook", book)?;
@@ -17,7 +23,7 @@ impl Harness<'_> {
         Ok(())
     }
 
-    fn select_contract_line(&mut self, place: usize) -> Result<()> {
+    pub(super) fn select_contract_line(&mut self, place: usize) -> Result<()> {
         let page = self.cx.update(|cx| match &self.soda.read(cx).screen {
             Screen::Contracts(page, _) => Ok(page.clone()),
             _ => bail!("not on the contracts page"),
@@ -46,9 +52,11 @@ fn contracts_remember_what_the_user_decided(cx: &mut TestAppContext) -> Result<(
     assert!(!app.shows("contracts-confirm")?, "the supplier is known");
     app.select_contract_line(0)?;
     assert!(app.shows("contracts-words")?);
+    assert!(!app.shows("contracts-again")?, "the app has just looked");
     assert!(!app.shows("contracts-accept")?, "a row has to be chosen");
     app.click(("contracts-choose", 0_usize))?;
     assert!(!app.shows(("contracts-choose", 0_usize))?);
+    assert!(app.shows("contracts-again")?, "the user chose");
     app.click(("contracts-tab", 2_usize))?;
     app.select_contract_line(0)?;
     assert!(!app.shows("contracts-accept")?, "it is the same");

@@ -19,6 +19,7 @@ use crate::{
     check_page::{CheckPage, Rechecked},
     contracts::ContractList,
     contracts_page::ContractsPage,
+    entries::EntryList,
     files::Checked,
     findings::FindingTab,
     open::{OpenScreen, Opened, Ready},
@@ -112,14 +113,19 @@ impl Soda {
                     Screen::Outputs(page, closed)
                 }
                 Ready::Contracts(opened) => {
+                    let entries = EntryList::open(opened.entries.clone(), &mut store.borrow_mut());
                     let decisions = store.borrow().contract_decisions();
-                    let list = match decisions {
-                        Ok(decisions) => ContractList::new(*opened, decisions),
-                        Err(error) => {
-                            return open.update(cx, |open, cx| open.report(Err(error), cx));
-                        }
-                    };
-                    let page = cx.new(|cx| ContractsPage::new(list, &store, today, window, cx));
+                    let (entries, list) =
+                        match entries.and_then(|entries| Ok((entries, decisions?))) {
+                            Ok((entries, decisions)) => {
+                                (entries, ContractList::new(*opened, decisions))
+                            }
+                            Err(error) => {
+                                return open.update(cx, |open, cx| open.report(Err(error), cx));
+                            }
+                        };
+                    let page =
+                        cx.new(|cx| ContractsPage::new(list, entries, &store, today, window, cx));
                     let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
                     Screen::Contracts(page, closed)
                 }

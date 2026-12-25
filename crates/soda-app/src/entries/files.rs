@@ -1,0 +1,244 @@
+//! Writes the file with the new conditions.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, anyhow, ensure};
+use soda_core::{CellChange, EntryBook, EntryCell, EntryDraft, date, entry_file};
+use soda_excel::{NewCell, NewSheet, StoredValue, Workbook, new_workbook, save_new};
+
+use crate::outputs::files::free_name;
+
+/// The first day of Excel's calendar, before 1970-01-01.
+const EXCEL_TO_1970: u32 = 25_569;
+
+/// A file to be written.
+#[derive(Debug, Clone)]
+pub(crate) struct EntryOrder {
+    pub(crate) book: EntryBook,
+    /// The new conditions with their positions in the database.
+    pub(crate) entries: Vec<(i64, EntryDraft)>,
+    pub(crate) changes: Vec<CellChange>,
+    /// Today, counted from 1970-01-01.
+    pub(crate) day: u32,
+}
+
+fn new_cell(cell: &EntryCell) -> NewCell {
+    match cell {
+        EntryCell::Empty => NewCell::Empty,
+        EntryCell::Number(number) => NewCell::Number(*number),
+        EntryCell::Text(text) => NewCell::Text(text.clone()),
+        EntryCell::Day(day) => NewCell::Day(*day),
+    }
+}
+
+/// True if a file has a cell as it was meant.
+fn is_same(cell: &EntryCell, found: Option<&StoredValue>) -> bool {
+    match (cell, found) {
+        (EntryCell::Empty, None) => true,
+        (EntryCell::Number(number), Some(StoredValue::Number(found))) => {
+            number.round_dp(12) == found.round_dp(12)
+        }
+        (EntryCell::Text(text), Some(StoredValue::Text(found))) => text == found,
+        (EntryCell::Day(day), Some(StoredValue::Number(found))) => {
+            *found == (day + EXCEL_TO_1970).into()
+        }
+        _ => false,
+    }
+}
+
+/// The file's content, read again to be sure.
+pub(crate) fn entry_bytes(order: &EntryOrder) -> Result<Vec<u8>> {
+    let drafts: Vec<EntryDraft> = order
+        .entries
+        .iter()
+        .map(|(_, draft)| draft.clone())
+        .collect();
+    let file = entry_file(&order.book, &drafts, &order.changes, order.day);
+    let file = file.map_err(|(index, problems)| {
+        let problem = problems.first().map(ToString::to_string);
+        anyhow!("new row {}: {}", index + 1, problem.unwrap_or_default())
+    })?;
+    let sheets = [
+        ("New rows", &file.rows),
+        ("Manual entries", &file.figures),
+        ("Changes", &file.changes),
+    ];
+    let cells = sheets.map(|(name, rows)| {
+        let rows = rows.iter().map(|row| row.iter().map(new_cell).collect());
+        (name, rows.collect::<Vec<Vec<_>>>())
+    });
+    let new: Vec<NewSheet<'_>> = cells
+        .iter()
+        .map(|(name, rows)| NewSheet {
+            name,
+            head: 1,
+            rows,
+        })
+        .collect();
+    let bytes = new_workbook(&new)?;
+    let written = Workbook::open(bytes.clone()).context("the new file cannot be read again")?;
+    for (name, rows) in sheets {
+        let found = written.cells(name)?;
+        for (row, cells) in (1..).zip(rows) {
+            for (column, cell) in (1..).zip(cells) {
+                let at = soda_excel::CellRef::new(row, column)?;
+                let value = found.get(at).and_then(|cell| cell.value.as_ref());
+                ensure!(
+                    is_same(cell, value),
+                    "the new file does not hold what it should in {at} of \"{name}\"; nothing was \
+                     written"
+                );
+            }
+        }
+    }
+    Ok(bytes)
+}
+
+/// Writes the file into a folder; a name that is taken gets a number.
+pub(crate) fn write_entries(day: u32, bytes: &[u8], folder: &Path) -> Result<PathBuf> {
+    let (year, month, day) = date(day).context("today is not known")?;
+    let stem = format!("New_conditions_{year:04}-{month:02}-{day:02}");
+    let path = free_name(folder, &stem, "xlsx");
+    save_new(&path, bytes)?;
+    Ok(path)
+}
+
+/// Builds a workbook for tests.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use anyhow::Result;
+    use rust_xlsxwriter::Workbook as Writer;
+
+    use crate::book::test_support::fill;
+
+    const HEAD: [&str; 38] = [
+        "Link to CCH",
+        "Condition ID",
+        "Supplier (manual)",
+        "Pur. Org.",
+        "Contractor",
+        "SAP No.",
+        "Currency (manual)",
+        "Description (on JV)",
+        "PoP from",
+        "PoP until",
+        "Validity",
+        "Invoicing",
+        "Considered as…",
+        "JV SIGNED",
+        "(valid) contract year in SODA",
+        "agreed / draft",
+        "status of agreement (categorisation)",
+        "Condition to be not considered",
+        "Comment consideration",
+        "Match Manual Entries",
+        "Identifier (for match only)",
+        "Levels in € / %",
+        "Interpolation",
+        "Incremental bonus",
+        "Growth level 1",
+        "Growth level 2",
+        "Discount in € / %",
+        "Discount level 1",
+        "Discount level 2",
+        "Condition date (one-off)",
+        "Marker PV Share from Manual Entries",
+        "To be invoiced Q1 (curr.)",
+        "To be invoiced Q2 (curr.)",
+        "To be invoiced Q3 (curr.)",
+        "To be invoiced Q4 (curr.)",
+        "Base 2026",
+        // Some columns have no header.
+        "",
+        "value",
+    ];
+
+    /// A workbook with Acme's quarterly services: number, description and
+    /// share.
+    pub(crate) fn entry_workbook(rows: &[[&str; 3]]) -> Result<Vec<u8>> {
+        let rows: Vec<Vec<&str>> = rows
+            .iter()
+            .map(|[id, description, share]| {
+                vec![
+                    "",
+                    id,
+                    "Acme",
+                    "shop",
+                    "Shop AG",
+                    "77",
+                    "EUR",
+                    description,
+                    "46023",
+                    "46387",
+                    "permanent",
+                    "quarterly",
+                    "Service",
+                    "yes",
+                    "2026",
+                    "agreed",
+                    "certain",
+                    "",
+                    "",
+                    "Supplier Report",
+                    "Total",
+                    "in €",
+                    "no",
+                    "no",
+                    "0",
+                    "",
+                    "in %",
+                    share,
+                ]
+            })
+            .collect();
+        let mut lines: Vec<&[&str]> = vec![&[], &[], &HEAD];
+        lines.extend(rows.iter().map(Vec::as_slice));
+        lines.push(&["", "_TEMP", "XXXX"]);
+        let mut writer = Writer::new();
+        fill(
+            writer.add_worksheet().set_name("Combined - Details")?,
+            0,
+            &lines,
+        )?;
+        let figures: [&[&str]; 2] = [
+            &[
+                "Contractor",
+                "Supplier",
+                "Description",
+                "Type of manual entry",
+                "SAP Number",
+                "Q1",
+                "Q2",
+                "Q3",
+                "Q4",
+                "t/o share",
+                "currency",
+                "PV 2025",
+                "SAP or Supplier",
+                "Month Update",
+            ],
+            &[
+                "Shop AG",
+                "Acme",
+                "Total",
+                "Supplier Report",
+                "77",
+                "1",
+                "1",
+                "1",
+                "1",
+                "1",
+                "EUR",
+                "5",
+                "Supplier",
+                "45658",
+            ],
+        ];
+        fill(
+            writer.add_worksheet().set_name("Manual Entries")?,
+            0,
+            &figures,
+        )?;
+        Ok(writer.save_to_buffer()?)
+    }
+}

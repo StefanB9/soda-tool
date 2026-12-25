@@ -19,7 +19,12 @@ pub(crate) fn read_postings(path: &Path) -> Result<SapFile> {
             let sheet = Sheet::new(workbook.cells(sheet)?);
             // The other sheets are evaluations.
             if Postings::is_sheet(&sheet) {
-                return Ok(Postings::read(&sheet)?);
+                let mut postings = Postings::read(&sheet)?;
+                // Numbers of earlier years stay taken.
+                for text in workbook.pivot_memory()? {
+                    postings.add_numbers(&text);
+                }
+                return Ok(postings);
             }
         }
         anyhow::bail!("no sheet has a column \"Document Header Text\"")

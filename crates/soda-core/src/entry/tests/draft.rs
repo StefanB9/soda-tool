@@ -138,20 +138,28 @@ fn test_numbers_stay_close_to_the_suppliers_own() {
 }
 
 #[test]
-fn test_book_suggests_a_number_by_kind() -> Result<()> {
+fn test_fill_numbers_gives_one_block_for_each_kind() -> Result<()> {
     let book = book()?;
     let numbers = Numbers::new(book.numbers());
-    let suggested = |name: &str, signed: &str| -> Option<String> {
-        let mut draft = book.prefill(&contract(), &term(name, None, share(3)), "Acme");
-        draft.set(EntryField::Signed, signed);
-        book.suggest_number(&draft, &numbers, 1)
-    };
-    assert_eq!(suggested("Newsletter", "yes").as_deref(), Some("WKZ-9054"));
-    assert_eq!(
-        suggested("Growth bonus", "yes").as_deref(),
-        Some("BON-9041")
-    );
-    assert_eq!(suggested("Newsletter", "no").as_deref(), Some("Temp-0004"));
+    let named = |name: &str| book.prefill(&contract(), &term(name, None, share(3)), "Acme");
+    let mut unsigned = named("Newsletter");
+    unsigned.set(EntryField::Signed, "no");
+    let mut kept = named("Shop");
+    kept.set(EntryField::Number, "WKZ-9999");
+    let mut drafts = [
+        named("Newsletter"),
+        named("Growth bonus"),
+        unsigned,
+        kept,
+        named("Shop"),
+    ];
+    book.fill_numbers(&mut drafts, &numbers);
+    let found: Vec<_> = drafts
+        .iter()
+        .map(|draft| draft.get(EntryField::Number))
+        .collect();
+    let expected = ["WKZ-9054", "BON-9041", "Temp-0004", "WKZ-9999", "WKZ-9055"];
+    assert_eq!(found, expected.map(Some));
     Ok(())
 }
 

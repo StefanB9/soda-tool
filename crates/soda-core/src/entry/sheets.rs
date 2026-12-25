@@ -21,8 +21,14 @@ pub struct EntryFile {
     pub changes: Vec<Vec<EntryCell>>,
 }
 
+/// A text, or an empty cell.
 fn text(text: impl Into<String>) -> EntryCell {
-    EntryCell::Text(text.into())
+    let text = text.into();
+    if text.is_empty() {
+        EntryCell::Empty
+    } else {
+        EntryCell::Text(text)
+    }
 }
 
 /// A row of cells from some of its columns.

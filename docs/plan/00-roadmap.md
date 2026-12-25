@@ -26,6 +26,7 @@ recalculates the conditions and builds the SAP output. It does not replace the w
 | 4. Calculate | Each condition calculated separately and compared with Excel | Every condition matches, has an explained difference, or is marked "not supported yet" |
 | 5. Outputs | SAP upload sheet, purchase price reduction file, service file, accruals | They match a past closing and their totals agree |
 | 6. Contracts | Signed contracts compared with the conditions ([plan](06-contract-check.md)) | An example contract gives all its conditions and the known differences |
+| 7. New conditions | Rows, manual lines and changed cells for the workbook, prefilled from a contract ([plan](07-new-conditions.md)) | Rows rebuilt from a contract match the typed cells of the original |
 
 If stage 1 fails, work stops until the approach is agreed again: every other stage depends on it.
 Each stage gets its own approved plan before it is built, and ends with exact manual test steps.

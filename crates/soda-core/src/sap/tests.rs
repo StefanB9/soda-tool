@@ -97,7 +97,7 @@ fn test_postings_add_up_by_condition_quarter_and_currency() -> Result<()> {
 
 #[test]
 fn test_postings_collect_every_number_a_text_names() -> Result<()> {
-    let read = postings(&[
+    let mut read = postings(&[
         euros("WKZ-9012/26Q3", OCT, "-1"),
         euros("Acme WKZ-9013/24Q3 and BON-999", "45000", "0"),
         euros("WKZ 2026", OCT, "-1"),
@@ -105,6 +105,8 @@ fn test_postings_collect_every_number_a_text_names() -> Result<()> {
     ])?;
     let numbers: Vec<_> = read.numbers.iter().map(String::as_str).collect();
     assert_eq!(numbers, ["BON-0999", "WKZ-9012", "WKZ-9013"]);
+    read.add_numbers("<s v=\"BON-9001/21Q3\"/><s v=\"WKZ-9012/21Q3\"/>");
+    assert_eq!(read.numbers.len(), 4);
     Ok(())
 }
 

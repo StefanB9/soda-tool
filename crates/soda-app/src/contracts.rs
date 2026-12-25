@@ -99,6 +99,20 @@ impl ContractList {
         list
     }
 
+    /// True if the user chose the rows of a condition.
+    pub(crate) fn is_chosen(&self, condition: &ContractCondition) -> bool {
+        self.decisions.choices.contains_key(&condition.key)
+    }
+
+    /// The conditions without a row that nobody accepted.
+    pub(crate) fn missing(&self) -> Vec<&ContractCondition> {
+        let conditions = self.check.conditions.iter();
+        conditions
+            .filter(|condition| matches!(condition.matching, Matching::None))
+            .filter(|condition| self.note(condition).is_none())
+            .collect()
+    }
+
     /// The contracts' files.
     pub(crate) fn files(&self) -> &[ContractFile] {
         &self.files

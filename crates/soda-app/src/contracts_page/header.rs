@@ -40,10 +40,24 @@ impl ContractsPage {
                 Button::new(("contracts-tab", index))
                     .ghost()
                     .label(format!("{name}  {count}"))
-                    .selected(tab == shown)
+                    .selected(tab == shown && !self.shows_entries)
                     .on_click(cx.listener(move |this, _, _, cx| this.show_tab(tab, cx)))
             })
             .collect();
+        let count = self.entries.read(cx).list(cx).items().len();
+        let entries = Button::new("contracts-new-rows")
+            .ghost()
+            .label(format!("New rows  {count}"))
+            .selected(self.shows_entries)
+            .on_click(cx.listener(|this, _, _, cx| this.show_entries(cx)));
+        // A contract that cannot be read has no lists to go back to.
+        let is_unread = items.list.contract().is_none() && !items.list.files().is_empty();
+        let back = (self.shows_entries && is_unread).then(|| {
+            Button::new("contracts-files")
+                .ghost()
+                .label("Contracts")
+                .on_click(cx.listener(|this, _, _, cx| this.show_tab(ContractTab::Open, cx)))
+        });
         h_flex()
             .gap_4()
             .child(
@@ -52,9 +66,15 @@ impl ContractsPage {
                     .label("← Files")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Closed))),
             )
-            .when(items.list.contract().is_some(), |header| {
-                header.child(h_flex().gap_1().children(tabs))
-            })
+            .child(
+                h_flex()
+                    .gap_1()
+                    .when(items.list.contract().is_some(), |header| {
+                        header.children(tabs)
+                    })
+                    .children(back)
+                    .child(entries),
+            )
     }
 
     /// The contracts to choose from.

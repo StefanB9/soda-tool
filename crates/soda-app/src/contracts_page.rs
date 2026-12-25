@@ -1,5 +1,6 @@
 //! The contracts page: each condition of a contract next to the workbook.
 
+mod enter;
 mod header;
 mod panel;
 mod table;
@@ -28,6 +29,8 @@ use self::table::Items;
 use crate::{
     app::{SharedStore, Today},
     contracts::{ContractItem, ContractList, ContractTab, Supplier},
+    entries::EntryList,
+    entries_page::EntriesView,
     panel::beside,
     review::Closed,
 };
@@ -59,6 +62,9 @@ pub(crate) struct ContractsPage {
     today: Today,
     /// Holds the contracts as its data source.
     table: Entity<TableState<Items>>,
+    /// What has to be entered.
+    entries: Entity<EntriesView>,
+    shows_entries: bool,
     supplier: ChoiceState,
     /// Another row for the selected condition.
     row: Option<(ChoiceState, Subscription)>,
@@ -67,7 +73,7 @@ pub(crate) struct ContractsPage {
     selected: Option<ContractItem>,
     error: Option<SharedString>,
     supplier_chosen: Subscription,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl EventEmitter<Closed> for ContractsPage {}
@@ -76,12 +82,15 @@ impl ContractsPage {
     /// The first of some contracts.
     pub(crate) fn new(
         list: ContractList,
+        entries: EntryList,
         store: &SharedStore,
         today: Today,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let (supplier, supplier_chosen) = Self::supplier_choice(&list, window, cx);
+        let shows_entries = list.files().is_empty();
+        let entries = cx.new(|cx| EntriesView::new(entries, store, today, window, cx));
         let table = cx.new(|cx| {
             TableState::new(Items::new(list), window, cx)
                 .col_movable(false)
@@ -90,6 +99,8 @@ impl ContractsPage {
         });
         let note = cx.new(|cx| InputState::new(window, cx).placeholder("Why is this fine?"));
         let subscriptions = [
+            // The header counts them.
+            cx.observe(&entries, |_, _, cx| cx.notify()),
             cx.subscribe_in(&table, window, |this, table, event, window, cx| {
                 if let TableEvent::SelectRow(place) = event
                     && let Some(item) = table.read(cx).delegate().at(*place)
@@ -108,6 +119,8 @@ impl ContractsPage {
             store: store.clone(),
             today,
             table,
+            entries,
+            shows_entries,
             supplier,
             row: None,
             note,
@@ -161,6 +174,12 @@ impl ContractsPage {
         &self.table.read(cx).delegate().list
     }
 
+    /// What has to be entered.
+    #[cfg(test)]
+    pub(crate) fn entries(&self) -> &Entity<EntriesView> {
+        &self.entries
+    }
+
     /// What stands at `place` of the list shown.
     #[cfg(test)]
     pub(crate) fn at(&self, place: usize, cx: &App) -> Option<ContractItem> {
@@ -212,6 +231,7 @@ impl ContractsPage {
     }
 
     fn show_tab(&mut self, tab: ContractTab, cx: &mut Context<Self>) {
+        self.shows_entries = false;
         self.change_table(cx, |items| items.set_tab(tab));
     }
 
@@ -350,8 +370,12 @@ impl Render for ContractsPage {
             .p_4()
             .gap_3()
             .child(self.header(cx))
-            .child(self.files(cx))
             .children(error);
+        if self.shows_entries {
+            let entries = div().flex_1().min_h_0().child(self.entries.clone());
+            return page.child(entries);
+        }
+        let page = page.child(self.files(cx));
         let list = self.list(cx);
         let Some(contract) = list.contract().cloned() else {
             let problem = list.problem().unwrap_or("no contract was chosen");

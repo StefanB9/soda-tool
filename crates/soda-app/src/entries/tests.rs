@@ -1,0 +1,195 @@
+use anyhow::{Context, Result};
+use soda_core::{EntryCell, EntryField, Postings, Quarter, SapInvoiced};
+
+use super::{
+    files::{EntryOrder, entry_bytes, test_support::entry_workbook, write_entries},
+    *,
+};
+use crate::{
+    book::test_support::TempDir,
+    contracts::files::{open_contracts, test_support::pages},
+};
+
+const ROWS: [[&str; 3]; 2] = [
+    ["WKZ-9001", "Marketing", "0.09"],
+    ["WKZ-9002", "Data", "0.03"],
+];
+
+fn book(name: &str, rows: &[[&str; 3]]) -> Result<Result<EntryBook, String>> {
+    let dir = TempDir::new(name)?;
+    let path = dir.file("book.xlsx", &entry_workbook(rows)?)?;
+    Ok(open_contracts(&path, &[], pages)?.entries)
+}
+
+/// Postings of 2026 for the first row and another number.
+pub(crate) fn postings() -> Result<SapFile> {
+    Ok(SapFile {
+        name: "sap.xlsx".to_owned(),
+        postings: Postings {
+            invoiced: vec![SapInvoiced {
+                condition: "WKZ-9001".to_owned(),
+                quarter: Quarter::new(2026, 1).context("Q1")?,
+                currency: "EUR".to_owned(),
+                amount: Decimal::ONE,
+                euros: Decimal::ONE,
+            }],
+            // Nothing is free just below the workbook's numbers.
+            numbers: (8_990..=9_001)
+                .chain([9_003])
+                .map(|number| format!("WKZ-{number}"))
+                .collect(),
+            ..Postings::default()
+        },
+    })
+}
+
+/// A complete draft of Acme without a number.
+fn draft(list: &EntryList) -> Result<EntryDraft> {
+    let book = list.book().map_err(|error| anyhow::anyhow!("{error}"))?;
+    let mut draft = book.empty_draft("Acme");
+    for (field, text) in [
+        (EntryField::Description, "Shelf"),
+        (EntryField::Grants, "2%"),
+        (EntryField::Invoicing, "quarterly"),
+        (EntryField::Kind, "Service"),
+        (EntryField::Validity, "permanent"),
+        (EntryField::ContractYear, "2026"),
+        (EntryField::From, "01.01.2026"),
+        (EntryField::Until, "31.12.2026"),
+        (EntryField::Source, "Supplier Report"),
+        (EntryField::Identifier, "Total"),
+    ] {
+        draft.set(field, text);
+    }
+    Ok(draft)
+}
+
+fn only(list: &EntryList) -> Result<&SavedEntry> {
+    list.saved.entries.first().context("no entry")
+}
+
+#[test]
+fn test_entry_list_follows_a_row_into_the_workbook() -> Result<()> {
+    let mut store = Store::in_memory()?;
+    store.save_sap(&postings()?)?;
+    let mut list = EntryList::open(book("entry-list", &ROWS)?, &mut store)?;
+    let mut drafts = [draft(&list)?];
+    list.fill_numbers(&mut drafts, None);
+    // 9003 is only in SAP.
+    assert_eq!(drafts[0].get(EntryField::Number), Some("WKZ-9004"));
+    drafts[0].clear(EntryField::Kind);
+    let id = store.add_entry("", &drafts[0])?;
+    list.set_saved(store.entries()?);
+    assert_eq!(list.status(only(&list)?), EntryStatus::Unfinished(1));
+    store.save_entry_fields(id, &[(EntryField::Kind, Some("Service"))])?;
+    list.set_saved(store.entries()?);
+    assert_eq!(list.status(only(&list)?), EntryStatus::Unconfirmed);
+    assert_eq!(list.ready().len(), 0);
+    store.confirm_entry(id)?;
+    list.set_saved(store.entries()?);
+    assert_eq!(list.status(only(&list)?), EntryStatus::Ready);
+    // Its own number counts for others, but not for itself.
+    let mut second = [draft(&list)?];
+    list.fill_numbers(&mut second, None);
+    assert_eq!(second[0].get(EntryField::Number), Some("WKZ-9005"));
+    list.fill_numbers(&mut { second.clone() }, Some(id));
+    store.entries_written(&[id], "a.xlsx", 20_700)?;
+    list.set_saved(store.entries()?);
+    assert_eq!(list.status(only(&list)?), EntryStatus::Written);
+    let mut rows = ROWS.to_vec();
+    rows.push(["WKZ-9004", "Shelf", "0.02"]);
+    let list = EntryList::open(book("entry-list-after", &rows)?, &mut store)?;
+    assert_eq!(list.status(only(&list)?), EntryStatus::InWorkbook);
+    Ok(())
+}
+
+#[test]
+fn test_entry_list_needs_the_postings_for_numbers() -> Result<()> {
+    let mut store = Store::in_memory()?;
+    let list = EntryList::open(book("entry-list-sap", &ROWS)?, &mut store)?;
+    let missing = list.no_numbers().context("numbers without postings")?;
+    let mut drafts = [draft(&list)?];
+    list.fill_numbers(&mut drafts, None);
+    assert_eq!(drafts[0].get(EntryField::Number), None);
+    let mut old = postings()?;
+    old.postings.numbers.clear();
+    store.save_sap(&old)?;
+    let list = EntryList::open(book("entry-list-old", &ROWS)?, &mut store)?;
+    assert_ne!(
+        list.no_numbers().context("numbers of old postings")?,
+        missing
+    );
+    Ok(())
+}
+
+#[test]
+fn test_entry_list_warns_about_invoiced_rows() -> Result<()> {
+    let mut store = Store::in_memory()?;
+    store.save_sap(&postings()?)?;
+    let mut list = EntryList::open(book("entry-list-invoiced", &ROWS)?, &mut store)?;
+    let mut drafts = [draft(&list)?];
+    list.fill_numbers(&mut drafts, None);
+    drafts[0].set(EntryField::Replaces, "WKZ-9001");
+    let id = store.add_entry("acme|shelf", &drafts[0])?;
+    list.set_saved(store.entries()?);
+    assert_eq!(list.check(only(&list)?).hints.len(), 1);
+    assert_eq!(list.replacing("WKZ-9001"), Some(id));
+    assert_eq!(list.replacing("WKZ-9002"), None);
+    assert_eq!(list.of_origin("acme|shelf"), Some(id));
+    assert_eq!(list.of_origin("acme|data"), None);
+    Ok(())
+}
+
+#[test]
+fn test_entry_list_forgets_changes_that_are_done() -> Result<()> {
+    let mut store = Store::in_memory()?;
+    let change = |header: &str, new: EntryCell| PlannedChange {
+        id: "WKZ-9002".to_owned(),
+        header: header.to_owned(),
+        new,
+    };
+    let open = change("Discount level 1", EntryCell::Number(Decimal::new(1, 2)));
+    let done = change("Invoicing", EntryCell::Text("quarterly".to_owned()));
+    store.save_entry_changes(&[open.clone(), done])?;
+    let list = EntryList::open(book("entry-list-changes", &ROWS)?, &mut store)?;
+    assert_eq!(store.entries()?.changes, [open]);
+    let changes = list.changes();
+    assert!(list.has_changes(&changes));
+    let change = changes.first().context("no change")?;
+    assert_eq!((change.row, change.old.to_string()), (5, "0.03".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn test_write_entries_keeps_earlier_files() -> Result<()> {
+    let mut store = Store::in_memory()?;
+    let list = EntryList::open(book("entry-list-write", &ROWS)?, &mut store)?;
+    let mut draft = draft(&list)?;
+    draft.set(EntryField::Number, "WKZ-9004");
+    let mut order = EntryOrder {
+        book: list
+            .book()
+            .map_err(|error| anyhow::anyhow!("{error}"))?
+            .clone(),
+        entries: vec![(1, draft)],
+        changes: Vec::new(),
+        day: 20_700,
+    };
+    let bytes = entry_bytes(&order)?;
+    let dir = TempDir::new("write-entries")?;
+    let folder = dir.file("x", b"")?;
+    let folder = folder.parent().context("no folder")?;
+    let first = write_entries(order.day, &bytes, folder)?;
+    let second = write_entries(order.day, &bytes, folder)?;
+    assert!(
+        first.ends_with("New_conditions_2026-09-04.xlsx"),
+        "{first:?}"
+    );
+    assert_ne!(first, second);
+    if let Some((_, draft)) = order.entries.first_mut() {
+        draft.clear(EntryField::Kind);
+    }
+    let error = entry_bytes(&order).err().context("it was written")?;
+    assert_eq!(error.to_string(), "new row 1: Kind is missing.");
+    Ok(())
+}

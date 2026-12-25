@@ -55,7 +55,7 @@ pub use crate::{
         Aspect, Contract, ContractBook, ContractCell, ContractCheck, ContractChoices,
         ContractCondition, ContractDifference, ContractError, ContractLine, ContractPage,
         ContractRow, ContractTerm, MatchedRow, Matching, Offer, compare_contract, read_contract,
-        read_contract_book, suggest_contract_supplier,
+        read_contract_book, same_name, suggest_contract_supplier,
     },
     country::Country,
     detail::{DetailColumn, DetailColumns},

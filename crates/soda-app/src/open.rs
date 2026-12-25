@@ -588,6 +588,10 @@ impl Render for OpenScreen {
             .disabled(self.workbook.is_none() || self.is_busy_with_other(Work::Contracts))
             .loading(self.working == Some(Work::Contracts))
             .on_click(cx.listener(|_, _, _, cx| Self::choose(Choice::Contracts, cx)));
+        let entries = Button::new("open-entries")
+            .label("New conditions")
+            .disabled(self.workbook.is_none() || self.working.is_some())
+            .on_click(cx.listener(|this, _, _, cx| this.contracts(Vec::new(), cx)));
         // Scrolls once many reports are chosen.
         v_flex()
             .id("open")
@@ -622,6 +626,7 @@ impl Render for OpenScreen {
                             .gap_2()
                             .child(check)
                             .child(contracts)
+                            .child(entries)
                             .child(calculate)
                             .child(outputs)
                             .child(accruals)

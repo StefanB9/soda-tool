@@ -17,10 +17,11 @@ pub use self::{
         Aspect, ContractCheck, ContractChoices, ContractCondition, ContractDifference, MatchedRow,
         Matching, compare_contract,
     },
+    matching::same_name,
     parse::read_contract,
 };
 pub(crate) use self::{
-    matching::{mentions, same_name},
+    matching::mentions,
     values::{amount, dates, share},
 };
 use crate::{

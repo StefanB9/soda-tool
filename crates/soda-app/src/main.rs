@@ -13,6 +13,8 @@ mod check_page;
 mod checking;
 mod contracts;
 mod contracts_page;
+mod entries;
+mod entries_page;
 mod files;
 mod findings;
 mod invoices;

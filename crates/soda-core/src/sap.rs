@@ -203,6 +203,11 @@ impl Postings {
         })
     }
 
+    /// Adds the condition numbers of a text that is no posting.
+    pub fn add_numbers(&mut self, text: &str) {
+        self.numbers.extend(mentioned(text));
+    }
+
     /// What was accrued for a quarter at the end of each month with
     /// postings, less what was released.
     pub fn accrued(&self, quarter: Quarter) -> Vec<(Month, Decimal)> {

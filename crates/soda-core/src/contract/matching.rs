@@ -80,7 +80,7 @@ fn compare(term: &str, row: &str) -> Name {
 }
 
 /// True if two names mean the same condition.
-pub(crate) fn same_name(a: &str, b: &str) -> bool {
+pub fn same_name(a: &str, b: &str) -> bool {
     a.trim().eq_ignore_ascii_case(b.trim()) || compare(a, b) == Name::Same
 }
 

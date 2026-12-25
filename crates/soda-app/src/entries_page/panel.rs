@@ -1,0 +1,185 @@
+//! What the page shows about the selected line.
+
+use gpui_kit::{
+    Context, Div, ParentElement, Styled,
+    component::{
+        ActiveTheme, Disableable, Sizable,
+        button::{Button, ButtonVariants},
+        h_flex, v_flex,
+    },
+    div,
+};
+use soda_core::{EntryField, EntryProblem};
+use soda_store::SavedEntry;
+
+use super::EntriesView;
+use crate::{
+    entries::{EntryItem, EntryStatus},
+    text,
+};
+
+/// The problems in words, with everything that is missing in one line.
+fn problem_lines(problems: &[EntryProblem]) -> Vec<String> {
+    let mut missing = Vec::new();
+    let mut lines = Vec::new();
+    for problem in problems {
+        match problem {
+            EntryProblem::Missing(field) => missing.push(field.name()),
+            other => lines.push(other.to_string()),
+        }
+    }
+    if !missing.is_empty() {
+        lines.insert(0, format!("Missing: {}.", missing.join(", ")));
+    }
+    lines
+}
+
+impl EntriesView {
+    /// The selected line.
+    pub(super) fn panel(&self, cx: &mut Context<Self>) -> Div {
+        let muted = cx.theme().muted_foreground;
+        let nothing = |text: &'static str| v_flex().p_4().text_color(muted).child(text);
+        let list = self.list(cx);
+        match self.selected {
+            None => nothing(
+                "Select a line. New rows come from a contract's condition without a row, or start \
+                 empty.",
+            ),
+            Some(item @ EntryItem::Change(index)) => {
+                let Some(plan) = list.change(index) else {
+                    return nothing("This line is gone.");
+                };
+                let place = list.resolve(plan).map_or_else(
+                    || "The workbook has no such row.".to_owned(),
+                    |change| {
+                        let old = change.old.to_string();
+                        let old = if old.is_empty() { "empty" } else { &old };
+                        format!("Row {}, now {old}", change.row)
+                    },
+                );
+                let new = plan.new.to_string();
+                let new = if new.is_empty() {
+                    "empty".to_owned()
+                } else {
+                    new
+                };
+                v_flex()
+                    .p_4()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_base()
+                            .child(format!("{} · {}", plan.id, plan.header)),
+                    )
+                    .child(div().text_color(muted).child(place))
+                    .child(format!("Change it to: {new}"))
+                    .child(
+                        "The file lists it under \"Changes\". It leaves this list once a workbook \
+                         with the new value is opened here.",
+                    )
+                    .child(h_flex().child(Self::remove_button(item, cx)))
+            }
+            Some(EntryItem::Entry(id)) => match (&self.form, list.entry(id)) {
+                (Some(form), Some(entry)) => {
+                    let head = self.head(entry, cx);
+                    v_flex()
+                        .p_4()
+                        .gap_3()
+                        .child(head)
+                        .child(form.view(entry, list, cx))
+                }
+                _ => nothing("This line is gone."),
+            },
+        }
+    }
+
+    fn remove_button(item: EntryItem, cx: &Context<Self>) -> Button {
+        Button::new("entries-remove")
+            .ghost()
+            .label("Remove")
+            .on_click(cx.listener(move |this, _, _, cx| this.remove(item, cx)))
+    }
+
+    /// What is wrong or unusual, and the button to confirm.
+    fn head(&self, entry: &SavedEntry, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        let (muted, warning, danger) = (theme.muted_foreground, theme.warning, theme.danger);
+        let list = self.list(cx);
+        let id = entry.id;
+        let status = list.status(entry);
+        let check = list.check(entry);
+        let name = entry.draft.get(EntryField::Description);
+        let state = match (status, &entry.written) {
+            (EntryStatus::InWorkbook, _) => {
+                "The workbook has this number, so it can leave the list.".to_owned()
+            }
+            (EntryStatus::Written, Some((file, day))) => format!(
+                "Written to {file} on {}. A change here puts it into the next file again.",
+                text::day(*day)
+            ),
+            (EntryStatus::Ready, _) => "Confirmed for the next file.".to_owned(),
+            _ => "Compare every field with the contract, then confirm.".to_owned(),
+        };
+        let is_open = matches!(
+            status,
+            EntryStatus::Unfinished(_) | EntryStatus::Unconfirmed
+        );
+        let (problems, hints) = if status == EntryStatus::InWorkbook {
+            (Vec::new(), Vec::new())
+        } else {
+            (check.problems, check.hints)
+        };
+        let confirm = is_open.then(|| {
+            Button::new("entries-confirm")
+                .primary()
+                .label("Everything is right")
+                .disabled(status != EntryStatus::Unconfirmed)
+                .on_click(cx.listener(move |this, _, _, cx| this.confirm(id, cx)))
+        });
+        v_flex()
+            .gap_2()
+            .child(
+                div()
+                    .text_base()
+                    .child(name.unwrap_or("New condition").to_owned()),
+            )
+            .child(div().text_color(muted).child(state))
+            .children(
+                problem_lines(&problems)
+                    .into_iter()
+                    .map(|line| div().text_color(danger).child(line)),
+            )
+            .children(
+                hints
+                    .iter()
+                    .map(|one| div().text_color(warning).child(one.to_string())),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .children(confirm)
+                    .child(Self::remove_button(EntryItem::Entry(id), cx).small()),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_problem_lines_join_what_is_missing() {
+        let problems = [
+            EntryProblem::Missing(EntryField::Kind),
+            EntryProblem::PeriodOrder,
+            EntryProblem::Missing(EntryField::From),
+        ];
+        let lines = problem_lines(&problems);
+        let expected = [
+            "Missing: Kind, Valid from.",
+            "The period ends before it starts.",
+        ];
+        assert_eq!(lines, expected);
+        assert_eq!(problem_lines(&[]), Vec::<String>::new());
+    }
+}

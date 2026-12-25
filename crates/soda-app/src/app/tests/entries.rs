@@ -1,0 +1,213 @@
+//! Entering new conditions in the window.
+
+use soda_core::{EntryDraft, EntryField};
+use soda_excel::{CellRef, StoredValue, Workbook};
+
+use super::*;
+use crate::{
+    contracts::ContractTab,
+    entries::{EntryItem, EntryStatus, files::test_support::entry_workbook, tests::postings},
+    entries_page::EntriesView,
+};
+
+const ROWS: [[&str; 3]; 2] = [
+    ["WKZ-9001", "Marketing", "0.09"],
+    ["WKZ-9002", "Data", "0.03"],
+];
+
+impl Harness<'_> {
+    fn new_rows(&mut self) -> Result<Entity<EntriesView>> {
+        self.cx.update(|cx| match &self.soda.read(cx).screen {
+            Screen::Contracts(page, _) => Ok(page.read(cx).entries().clone()),
+            _ => bail!("not on the contracts page"),
+        })
+    }
+
+    fn load_postings(&mut self) -> Result<()> {
+        let postings = postings()?;
+        self.cx.update(|cx| {
+            let store = self.soda.read(cx).store.clone();
+            store.borrow_mut().save_sap(&postings)
+        })
+    }
+
+    /// The new conditions with their status.
+    fn drafts(&mut self) -> Result<Vec<(EntryDraft, EntryStatus)>> {
+        let view = self.new_rows()?;
+        Ok(self.cx.update(|cx| {
+            let list = view.read(cx).list(cx);
+            let entries = list.items().into_iter().filter_map(|item| match item {
+                EntryItem::Entry(id) => list.entry(id),
+                EntryItem::Change(_) => None,
+            });
+            entries
+                .map(|entry| (entry.draft.clone(), list.status(entry)))
+                .collect()
+        }))
+    }
+
+    fn draft(&mut self) -> Result<(EntryDraft, EntryStatus)> {
+        self.drafts()?.into_iter().next().context("no new row")
+    }
+
+    fn lines(&mut self) -> Result<usize> {
+        let view = self.new_rows()?;
+        Ok(self.cx.update(|cx| view.read(cx).list(cx).items().len()))
+    }
+
+    /// Selects the condition at `place` of a list.
+    fn condition(&mut self, tab: ContractTab, place: usize) -> Result<()> {
+        let tab = ContractTab::ALL.iter().position(|own| *own == tab);
+        self.click(("contracts-tab", tab.context("no tab")?))?;
+        self.select_contract_line(place)
+    }
+}
+
+fn new_rows_get_into_a_file(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("new-rows", cx)?;
+    app.load_postings()?;
+    app.contracts_in(&entry_workbook(&ROWS)?)?;
+    // The promotion has no row, and the data another share.
+    app.condition(ContractTab::Open, 0)?;
+    app.click("contracts-enter")?;
+    let (draft, status) = app.draft()?;
+    assert_eq!(status, EntryStatus::Unconfirmed, "{draft:?}");
+    assert_eq!(draft.get(EntryField::Number), Some("WKZ-9004"));
+    assert_eq!(
+        draft.get(EntryField::Kind),
+        Some("Purchase Price Reduction")
+    );
+    app.click("entries-confirm")?;
+    assert_eq!(app.draft()?.1, EntryStatus::Ready);
+    app.condition(ContractTab::Open, 0)?;
+    assert!(!app.shows("contracts-enter")?, "it is on the list");
+    app.condition(ContractTab::Open, 1)?;
+    app.click(("contracts-change", 1_usize))?;
+    assert!(!app.shows(("contracts-change", 1_usize))?);
+    app.click("contracts-new-rows")?;
+    assert_eq!(app.lines()?, 2);
+
+    app.click("entries-write")?;
+    let folder = app.dir.file("x", b"")?;
+    let folder = folder.parent().context("no folder")?.to_owned();
+    let answer = folder.clone();
+    app.cx.simulate_path_prompt_response(|_| Some(vec![answer]));
+    app.cx.run_until_parked();
+    assert!(app.shows("entries-written")?);
+    assert_eq!(app.draft()?.1, EntryStatus::Written);
+    let file = std::fs::read(folder.join("New_conditions_2026-09-04.xlsx"))?;
+    let file = Workbook::open(file)?;
+    let value = |sheet: &str, row, column| -> Result<Option<StoredValue>> {
+        let cells = file.cells(sheet)?;
+        let cell = cells.get(CellRef::new(row, column)?);
+        Ok(cell.and_then(|cell| cell.value.clone()))
+    };
+    let text = |text: &str| Some(StoredValue::Text(text.to_owned()));
+    assert_eq!(value("New rows", 2, 2)?, text("WKZ-9004"));
+    assert_eq!(value("Changes", 2, 6)?, text("WKZ-9002"));
+
+    // The user has pasted it into the workbook.
+    app.click("contracts-back")?;
+    let mut rows = ROWS.to_vec();
+    rows.push(["WKZ-9004", "Promotion", "0.02"]);
+    rows[1][2] = "0.01";
+    app.contracts_in(&entry_workbook(&rows)?)?;
+    assert_eq!(app.lines()?, 1, "the cell is changed");
+    assert_eq!(app.draft()?.1, EntryStatus::InWorkbook);
+    app.click("contracts-new-rows")?;
+    let view = app.new_rows()?;
+    app.cx.update_window(app.window, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            let item = view.list(cx).items().first().copied();
+            view.show(item.context("no line")?, window, cx);
+            anyhow::Ok(())
+        })
+    })??;
+    app.click("entries-remove")?;
+    assert_eq!(app.lines()?, 0);
+    assert!(app.shows("entries-empty")?);
+    Ok(())
+}
+
+fn new_rows_need_no_contract(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("no-contract", cx)?;
+    let book = app.dir.file("book.xlsx", &entry_workbook(&ROWS)?)?;
+    app.choose("open-workbook", book)?;
+    app.click("open-entries")?;
+    assert!(app.shows("entries-numbers")?, "SAP was never loaded");
+    app.click("entries-add")?;
+    assert!(!app.shows("entries-suggest")?);
+    assert!(!app.shows(EntryField::Due.code())?, "only for one-offs");
+    let before = app.draft()?;
+    app.click(EntryField::Description.code())?;
+    app.type_text("Shelf")?;
+    app.click(EntryField::Number.code())?;
+    app.type_text("WKZ-9001")?;
+    let (draft, _) = app.draft()?;
+    assert_ne!(draft, before.0);
+    assert_eq!(draft.get(EntryField::Description), Some("Shelf"));
+    assert_eq!(draft.get(EntryField::Number), Some("WKZ-9001"));
+    // The rest of the supplier's fields comes with its name.
+    let view = app.new_rows()?;
+    app.cx.update_window(app.window, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            let own = |field, text: &str| (field, text.to_owned());
+            view.choose(&[own(EntryField::Supplier, "Acme")], window, cx);
+            view.choose(&[own(EntryField::Invoicing, "one-off")], window, cx);
+        });
+    })?;
+    app.cx.run_until_parked();
+    let (draft, _) = app.draft()?;
+    assert_eq!(draft.get(EntryField::Contractor), Some("Shop AG"));
+    assert_eq!(draft.get(EntryField::SapNumber), Some("77"));
+    assert!(app.shows(EntryField::Due.code())?);
+    app.click("contracts-back")?;
+    assert!(app.shows("open-entries")?);
+    Ok(())
+}
+
+fn new_rows_replace_a_row_with_another_name(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("replace-row", cx)?;
+    app.load_postings()?;
+    app.contracts_in(&entry_workbook(&ROWS)?)?;
+    app.condition(ContractTab::Open, 1)?;
+    app.click(("contracts-replace", 1_usize))?;
+    let (draft, _) = app.draft()?;
+    assert_eq!(draft.get(EntryField::Replaces), Some("WKZ-9002"));
+    app.click("entries-suggest")?;
+    assert_eq!(app.draft()?.0.get(EntryField::Number), Some("WKZ-9004"));
+    app.condition(ContractTab::Open, 1)?;
+    assert!(!app.shows(("contracts-replace", 1_usize))?);
+    Ok(())
+}
+
+fn a_workbook_without_the_columns_still_shows_contracts(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("no-entry-columns", cx)?;
+    let book = crate::contracts::files::test_support::contract_book(&ROWS)?;
+    app.contracts_in(&book)?;
+    app.condition(ContractTab::Open, 0)?;
+    assert!(!app.shows("contracts-enter")?);
+    app.click("contracts-new-rows")?;
+    assert!(app.shows("entries-problem")?);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn test_new_rows_get_into_a_file(cx: &mut TestAppContext) {
+    check(&new_rows_get_into_a_file(cx));
+}
+
+#[gpui_kit::test]
+fn test_new_rows_need_no_contract(cx: &mut TestAppContext) {
+    check(&new_rows_need_no_contract(cx));
+}
+
+#[gpui_kit::test]
+fn test_new_rows_replace_a_row_with_another_name(cx: &mut TestAppContext) {
+    check(&new_rows_replace_a_row_with_another_name(cx));
+}
+
+#[gpui_kit::test]
+fn test_a_workbook_without_the_columns_still_shows_contracts(cx: &mut TestAppContext) {
+    check(&a_workbook_without_the_columns_still_shows_contracts(cx));
+}
