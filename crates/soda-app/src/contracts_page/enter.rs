@@ -8,9 +8,11 @@ use gpui_kit::{
         h_flex, v_flex,
     },
     div,
+    prelude::FluentBuilder,
 };
 use soda_core::{
-    CellChange, ContractCondition, ContractRow, EntryDraft, EntryField, MatchedRow, same_name,
+    CellChange, ContractCondition, ContractRow, EntryDraft, EntryField, MatchedRow, Matching,
+    same_name,
 };
 
 use super::ContractsPage;
@@ -73,7 +75,7 @@ impl ContractsPage {
             .collect()
     }
 
-    /// The buttons for a condition without a row.
+    /// The buttons for a condition that no row fits.
     pub(super) fn enter_steps(
         &self,
         index: usize,
@@ -88,9 +90,15 @@ impl ContractsPage {
         if let Some(id) = entries.of_origin(&condition.key) {
             return steps.child(Self::entered(id, cx));
         }
-        let missing = self.not_entered(cx).len();
+        // With similar rows, choosing one of them is likelier.
+        let is_missing = matches!(condition.matching, Matching::None);
+        let missing = if is_missing {
+            self.not_entered(cx).len()
+        } else {
+            0
+        };
         let one = Button::new("contracts-enter")
-            .primary()
+            .when(is_missing, ButtonVariants::primary)
             .label("Enter it as a new row")
             .on_click(cx.listener(move |this, _, window, cx| {
                 let drafts = this.drafts(this.list(cx).condition(index), cx);

@@ -131,6 +131,12 @@ impl ContractsPage {
                          rows, choose one and add the others.",
                     ))
                     .children(rows)
+                    .child(
+                        div()
+                            .text_color(muted)
+                            .child("If it is none of them, it needs a row of its own:"),
+                    )
+                    .child(self.enter_steps(index, condition, cx))
             }
             Matching::None => panel
                 .child(

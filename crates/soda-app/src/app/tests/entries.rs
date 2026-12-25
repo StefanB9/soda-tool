@@ -181,6 +181,38 @@ fn new_rows_replace_a_row_with_another_name(cx: &mut TestAppContext) -> Result<(
     Ok(())
 }
 
+fn a_new_row_when_no_similar_one_is_right(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("none-of-these", cx)?;
+    app.load_postings()?;
+    let mut rows = ROWS;
+    // Only with the same discount are they alike.
+    rows[1] = ["WKZ-9002", "Marketing", "0.09"];
+    app.contracts_in(&entry_workbook(&rows)?)?;
+    app.condition(ContractTab::Open, 0)?;
+    assert!(app.shows(("contracts-choose", 1_usize))?);
+    assert!(
+        !app.shows("contracts-enter-all")?,
+        "they have no row at all"
+    );
+    app.click("contracts-enter")?;
+    assert_eq!(
+        app.draft()?.0.get(EntryField::Description),
+        Some("Marketing")
+    );
+    app.condition(ContractTab::Open, 0)?;
+    assert!(!app.shows("contracts-enter")?, "it is on the list");
+    // The two without a row are entered together.
+    app.condition(ContractTab::Open, 1)?;
+    app.click("contracts-enter-all")?;
+    let numbers = app.drafts()?;
+    let numbers: Vec<_> = numbers
+        .iter()
+        .map(|(draft, _)| draft.get(EntryField::Number))
+        .collect();
+    assert_eq!(numbers, ["WKZ-9004", "WKZ-9005", "WKZ-9006"].map(Some));
+    Ok(())
+}
+
 fn a_workbook_without_the_columns_still_shows_contracts(cx: &mut TestAppContext) -> Result<()> {
     let mut app = Harness::new("no-entry-columns", cx)?;
     let book = crate::contracts::files::test_support::contract_book(&ROWS)?;
@@ -205,6 +237,11 @@ fn test_new_rows_need_no_contract(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn test_new_rows_replace_a_row_with_another_name(cx: &mut TestAppContext) {
     check(&new_rows_replace_a_row_with_another_name(cx));
+}
+
+#[gpui_kit::test]
+fn test_a_new_row_when_no_similar_one_is_right(cx: &mut TestAppContext) {
+    check(&a_new_row_when_no_similar_one_is_right(cx));
 }
 
 #[gpui_kit::test]
