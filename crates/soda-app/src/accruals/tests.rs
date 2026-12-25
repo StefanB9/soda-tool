@@ -59,6 +59,34 @@ fn test_accrual_list_accrues_what_is_not_invoiced() -> Result<()> {
 }
 
 #[test]
+fn test_accrual_list_starts_with_what_needs_attention() -> Result<()> {
+    let store = Store::in_memory()?;
+    let mut list = list(&store)?;
+    let line = list.line(0).context("no line")?.clone();
+    let with = |supplier: &str, ifrs: Option<i64>| {
+        let mut line = line.clone();
+        line.supplier = supplier.to_owned();
+        line.invoiced = Decimal::ZERO;
+        line.earned.ifrs = ifrs.map(Decimal::from);
+        line
+    };
+    list.closing.lines = vec![
+        with("bolt", Some(5)),
+        with("Dune", Some(-9)),
+        with("ACME", None),
+        with("Echo", Some(7)),
+    ];
+    assert_eq!(list.shown(AccrualTab::Conditions, ""), [2, 1, 3, 0]);
+    let suppliers: Vec<_> = list
+        .summary("")
+        .into_iter()
+        .map(|line| line.supplier)
+        .collect();
+    assert_eq!(suppliers, ["ACME", "bolt", "Dune", "Echo"]);
+    Ok(())
+}
+
+#[test]
 fn test_accrual_list_counts_a_ticked_estimate() -> Result<()> {
     let store = Store::in_memory()?;
     let first = list(&store)?;

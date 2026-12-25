@@ -5,6 +5,7 @@ pub(crate) mod files;
 pub(crate) mod tests;
 
 use std::{
+    cmp::Reverse,
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
@@ -201,6 +202,13 @@ impl AccrualList {
     pub(crate) fn summary(&self, search: &str) -> Vec<SummaryLine> {
         let mut lines = self.closing.summary();
         lines.retain(|line| fits(search, &[&line.supplier]));
+        lines.sort_by_cached_key(|line| {
+            (
+                line.company.clone(),
+                line.kind,
+                line.supplier.to_lowercase(),
+            )
+        });
         lines
     }
 
@@ -212,9 +220,11 @@ impl AccrualList {
             .collect()
     }
 
-    /// The positions of a list's lines that fit the search.
+    /// The positions of a list's lines that fit the search: first those
+    /// without an amount, then the largest.
     pub(crate) fn shown(&self, tab: AccrualTab, search: &str) -> Vec<usize> {
-        self.closing
+        let mut shown: Vec<_> = self
+            .closing
             .lines
             .iter()
             .enumerate()
@@ -225,8 +235,10 @@ impl AccrualList {
                         &[&line.supplier, &line.condition, &line.description],
                     )
             })
-            .map(|(index, _)| index)
-            .collect()
+            .map(|(index, line)| (line.open().ifrs.map(|open| open.abs()), index))
+            .collect();
+        shown.sort_by_key(|&(open, _)| (open.is_some(), Reverse(open)));
+        shown.into_iter().map(|(_, index)| index).collect()
     }
 
     /// How many entries a list has.
