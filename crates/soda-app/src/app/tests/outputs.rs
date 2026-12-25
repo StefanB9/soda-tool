@@ -85,6 +85,29 @@ fn outputs_writes_files_once(cx: &mut TestAppContext) -> Result<()> {
     Ok(())
 }
 
+fn outputs_keep_the_button_in_the_window(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("narrow-outputs", cx)?;
+    app.outputs(&[["W-1", "", "6", ""], ["W-3", "Service", "6", ""]])?;
+    // The totals need more than one line now.
+    let width = px(620.);
+    app.cx
+        .simulate_window_resize(app.window, size(width, px(800.)));
+    app.cx.run_until_parked();
+    let right = app.cx.update_window(app.window, |_, window, cx| {
+        window.render_frame(cx);
+        let button = window.try_find("outputs-write")?;
+        Some(button.bounds().right())
+    })?;
+    let right = right.context("no button")?;
+    assert!(right <= width, "the button ends at {right:?}");
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn test_outputs_keep_the_button_in_the_window(cx: &mut TestAppContext) {
+    check(&outputs_keep_the_button_in_the_window(cx));
+}
+
 fn outputs_ticks_and_explains(cx: &mut TestAppContext) -> Result<()> {
     let mut app = Harness::new("tick-outputs", cx)?;
     app.outputs(&[["W-1", "", "6", ""], ["W-4", "", "7", ""]])?;

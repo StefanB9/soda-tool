@@ -45,8 +45,8 @@ pub(crate) fn hold(hold: Hold) -> String {
 pub(crate) fn short(item: &OutputItem) -> &'static str {
     match &item.state {
         Progress::Open(billing) => match (item.invoiced.is_some(), billing.replaces) {
-            (_, true) => "Cancel and bill again",
-            (true, false) => "Bill the difference",
+            (_, true) => "Bill again",
+            (true, false) => "Difference",
             (false, false) => "New",
         },
         Progress::Held(hold) => match hold {

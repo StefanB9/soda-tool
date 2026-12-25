@@ -128,8 +128,8 @@ pub(crate) fn prepare(order: &Order) -> Result<Prepared> {
             .find(|layout| layout.kind == kind)
             .with_context(|| {
                 format!(
-                    "The app doesn't know the layout yet. Load an older {word} file under Files \
-                     first."
+                    "The app doesn't know the layout yet. Load an older {word} file under \
+                     Accounting files first."
                 )
             })?;
         let (sheets, name) = match kind {
@@ -144,7 +144,7 @@ pub(crate) fn prepare(order: &Order) -> Result<Prepared> {
                     ]
                     .iter()
                     .any(|code| code.trim().is_empty()),
-                    "Fill in the order reasons and the language under Files first."
+                    "Fill in the order reasons and the language under Accounting files first."
                 );
                 let sheets = service_sheets(&order.book, layout, codes, &items)?;
                 (sheets.to_vec(), "Service")

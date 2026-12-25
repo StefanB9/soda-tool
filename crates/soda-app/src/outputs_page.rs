@@ -184,6 +184,13 @@ impl OutputsPage {
         });
     }
 
+    /// Takes a note away that the user has seen.
+    fn clear_note(&mut self) {
+        if matches!(self.message, Some(Message::Note(_))) {
+            self.message = None;
+        }
+    }
+
     fn fail(&mut self, error: &anyhow::Error, cx: &mut Context<Self>) {
         error!(error = format!("{error:#}"), "the outputs page failed");
         self.message = Some(Message::Error(format!("{error:#}").into()));
@@ -214,6 +221,7 @@ impl OutputsPage {
                     .selected(tab == shown && self.view == View::Amounts)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.view = View::Amounts;
+                        this.clear_note();
                         this.change_table(cx, |amounts| amounts.set_tab(tab));
                     }))
             })
@@ -224,11 +232,12 @@ impl OutputsPage {
             .selected(self.view == View::Corrections)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.view = View::Corrections;
+                this.clear_note();
                 cx.notify();
             }));
         let files = Button::new("outputs-files")
             .ghost()
-            .label(format!("Files  {known}"))
+            .label(format!("Accounting files  {known}"))
             .selected(self.view == View::Files)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.view = View::Files;
@@ -302,8 +311,12 @@ impl OutputsPage {
         let totals = list.totals();
         let unfinished = list.quarter() >= self.today.quarter;
         let empty = totals.is_empty();
-        h_flex()
-            .gap_4()
+        // Many currencies need several lines; the button stays in view.
+        let totals = h_flex()
+            .flex_1()
+            .min_w_0()
+            .flex_wrap()
+            .gap_x_4()
             .when(empty, |footer| footer.child("Nothing is ticked"))
             .children(totals.into_iter().enumerate().map(|(index, total)| {
                 div()
@@ -323,16 +336,15 @@ impl OutputsPage {
                         .text_color(cx.theme().warning)
                         .child("⚠ The quarter isn't over yet"),
                 )
-            })
-            .child(div().flex_1())
-            .child(
-                Button::new("outputs-write")
-                    .primary()
-                    .label("Write files…")
-                    .disabled(empty || self.working == Some(Work::Load))
-                    .loading(self.working == Some(Work::Write))
-                    .on_click(cx.listener(|this, _, _, cx| this.write(cx))),
-            )
+            });
+        h_flex().gap_4().child(totals).child(
+            Button::new("outputs-write")
+                .primary()
+                .label("Write files…")
+                .disabled(empty || self.working == Some(Work::Load))
+                .loading(self.working == Some(Work::Write))
+                .on_click(cx.listener(|this, _, _, cx| this.write(cx))),
+        )
     }
 }
 

@@ -23,15 +23,15 @@ use crate::{
 /// The columns with their widths after the one with the ticks; the sixth to
 /// eighth are amounts.
 const COLUMNS: [(&str, f32); 9] = [
-    ("Condition", 95.),
-    ("Supplier", 150.),
+    ("Condition", 90.),
+    ("Supplier", 145.),
     ("Quarter", 75.),
     ("File", 110.),
     ("Currency", 75.),
-    ("Due", 105.),
-    ("Invoiced", 105.),
-    ("To bill", 105.),
-    ("", 150.),
+    ("Due", 100.),
+    ("Invoiced", 100.),
+    ("To bill", 100.),
+    ("", 120.),
 ];
 
 /// The amounts and which of them are shown.
