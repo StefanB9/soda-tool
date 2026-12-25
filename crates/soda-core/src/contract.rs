@@ -19,6 +19,10 @@ pub use self::{
     },
     parse::read_contract,
 };
+pub(crate) use self::{
+    matching::{mentions, same_name},
+    values::{amount, dates, share},
+};
 use crate::{
     calculate::{Invoicing, Level, Unit},
     output::OutputKind,

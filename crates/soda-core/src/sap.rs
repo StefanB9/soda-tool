@@ -4,7 +4,7 @@ mod links;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rust_decimal::Decimal;
 
@@ -13,6 +13,7 @@ use crate::{
     accrual::Month,
     calendar,
     check::{EXCEL_TO_1970, number},
+    entry::mentioned,
     error::CoreError,
     headers::Headers,
     layout::{Grid, Value, text},
@@ -34,6 +35,8 @@ pub struct Postings {
     pub booked: Vec<SapAccrual>,
     /// The latest year's postings that are neither.
     pub loose: Vec<SapLoose>,
+    /// Every condition number that a text names, whatever the year.
+    pub numbers: BTreeSet<String>,
 }
 
 /// What was invoiced for a condition and quarter in one currency.
@@ -123,6 +126,7 @@ impl Postings {
         let mut invoiced: BTreeMap<_, (Decimal, Decimal)> = BTreeMap::new();
         let mut booked: BTreeMap<_, Decimal> = BTreeMap::new();
         let mut loose: BTreeMap<_, (u32, Decimal)> = BTreeMap::new();
+        let mut numbers = BTreeSet::new();
         for row in 2..=grid.size().0 {
             let value = |column| grid.content(row, column).value;
             let columns = [header, day, amount, euros];
@@ -144,6 +148,7 @@ impl Postings {
                 .ok_or(bad("no posting date"))?;
             last_day = last_day.max(posted);
             let (words, account) = (text(grid, row, header), text(grid, row, account));
+            numbers.extend(mentioned(&words));
             if let Some((id, quarter)) = condition(&words) {
                 let sum = invoiced
                     .entry((id.to_owned(), quarter, text(grid, row, currency)))
@@ -163,6 +168,7 @@ impl Postings {
             .ok_or(CoreError::NoPostings)?;
         Ok(Self {
             last_day,
+            numbers,
             invoiced: invoiced
                 .into_iter()
                 .map(

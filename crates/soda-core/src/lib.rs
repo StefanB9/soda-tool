@@ -9,6 +9,7 @@ mod check;
 mod contract;
 mod country;
 mod detail;
+mod entry;
 mod error;
 mod headers;
 mod layout;
@@ -58,6 +59,10 @@ pub use crate::{
     },
     country::Country,
     detail::{DetailColumn, DetailColumns},
+    entry::{
+        CellChange, EntryBook, EntryCell, EntryCheck, EntryDraft, EntryField, EntryFile, EntryHint,
+        EntryProblem, EntryRow, Numbers, PlannedChange, entry_file, read_entry_book,
+    },
     error::CoreError,
     layout::{AutoshipRows, Content, Formula, Grid, Value, read_rows},
     output::{

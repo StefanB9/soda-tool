@@ -8,6 +8,7 @@ mod contracts;
 mod copies;
 mod corrections;
 mod discounts;
+mod entries;
 mod error;
 mod findings;
 mod outputs;
@@ -28,6 +29,7 @@ pub use crate::{
     contracts::{ContractDecisions, ContractNote},
     copies::CheckedCopy,
     corrections::{Correction, SavedCorrection},
+    entries::{SavedEntries, SavedEntry},
     error::StoreError,
     findings::Accepted,
     outputs::{NewOutput, Output},

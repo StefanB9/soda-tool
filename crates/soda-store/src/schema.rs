@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 13] = [
+pub(crate) const STEPS: [&str; 14] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -347,6 +347,40 @@ pub(crate) const STEPS: [&str; 13] = [
         finding TEXT PRIMARY KEY,
         note TEXT NOT NULL,
         day INTEGER NOT NULL
+    ) STRICT;
+",
+    "
+    -- New conditions until they are in the workbook.
+    CREATE TABLE entry (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        -- The contract's condition, or ''.
+        origin TEXT NOT NULL,
+        confirmed INTEGER NOT NULL DEFAULT 0,
+        -- Where and when it was written.
+        file TEXT,
+        day INTEGER
+    ) STRICT;
+    CREATE TABLE entry_field (
+        entry INTEGER NOT NULL,
+        field TEXT NOT NULL,
+        value TEXT NOT NULL,
+        PRIMARY KEY (entry, field)
+    ) STRICT;
+    -- Cells of the workbook that the user changes by hand.
+    CREATE TABLE entry_change (
+        condition TEXT NOT NULL,
+        header TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        value TEXT NOT NULL,
+        PRIMARY KEY (condition, header)
+    ) STRICT;
+    -- Numbers of written conditions that are no longer listed.
+    CREATE TABLE given_number (
+        number TEXT PRIMARY KEY
+    ) STRICT;
+    -- The numbers that any posting's text names.
+    CREATE TABLE sap_number (
+        number TEXT PRIMARY KEY
     ) STRICT;
 ",
 ];

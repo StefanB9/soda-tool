@@ -31,6 +31,15 @@ impl Headers {
 
     /// The latest year's column of a header that ends with a year.
     pub(crate) fn latest(&self, start: &str) -> Result<u32, CoreError> {
+        self.latest_of(start).map(|(_, column)| column)
+    }
+
+    /// That column's year.
+    pub(crate) fn latest_year(&self, start: &str) -> Result<u16, CoreError> {
+        self.latest_of(start).map(|(year, _)| year)
+    }
+
+    fn latest_of(&self, start: &str) -> Result<(u16, u32), CoreError> {
         self.0
             .iter()
             .filter_map(|(header, column)| {
@@ -38,7 +47,6 @@ impl Headers {
                 Some((year, *column))
             })
             .max()
-            .map(|(_, column)| column)
             .ok_or_else(|| CoreError::NoColumn(format!("{start} with a year")))
     }
 }

@@ -79,10 +79,14 @@ fn compare(term: &str, row: &str) -> Name {
     }
 }
 
-/// True if the row mentions most of the product range.
-fn mentions(row: &ContractRow, range: &str) -> bool {
-    let range = words(range);
-    let own = words(&format!("{} {}", row.description, row.identifier));
+/// True if two names mean the same condition.
+pub(crate) fn same_name(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim()) || compare(a, b) == Name::Same
+}
+
+/// True if a text mentions most of a product range.
+pub(crate) fn mentions(text: &str, range: &str) -> bool {
+    let (range, own) = (words(range), words(text));
     let common = range.intersection(&own).count();
     2 * common > range.len()
 }
@@ -115,7 +119,8 @@ fn fit(term: &ContractTerm, row: &ContractRow) -> Option<Fit> {
     let name = compare(&term.name, &row.description);
     let value = same_value(&term.offer, row.offer.as_ref());
     let range = term.range.as_deref();
-    let range_named = range.is_some_and(|range| mentions(row, range));
+    let range_named = range
+        .is_some_and(|range| mentions(&format!("{} {}", row.description, row.identifier), range));
     let is_likely = match name {
         Name::Other => false,
         Name::Partly => value || range_named,

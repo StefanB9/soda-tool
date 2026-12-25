@@ -8,7 +8,7 @@ use crate::{
 };
 
 /// Reads a share, such as "2.15%" or "2,15 %".
-pub(super) fn share(text: &str) -> Option<Decimal> {
+pub(crate) fn share(text: &str) -> Option<Decimal> {
     let number = text.trim().strip_suffix('%')?.trim().replace(',', ".");
     if !number.starts_with(|first: char| first.is_ascii_digit()) {
         return None;
@@ -18,7 +18,7 @@ pub(super) fn share(text: &str) -> Option<Decimal> {
 }
 
 /// Reads an amount, such as "80,000", "80.000,50" or "EUR 2,500".
-pub(super) fn amount(text: &str) -> Option<Decimal> {
+pub(crate) fn amount(text: &str) -> Option<Decimal> {
     let number = text
         .trim()
         .trim_start_matches(|c: char| c == '€' || c.is_ascii_uppercase())
@@ -105,7 +105,7 @@ pub(super) fn footnotes(label: &str) -> (String, Vec<u8>) {
 }
 
 /// The dates of a text, such as "31.12.2025".
-pub(super) fn dates(text: &str) -> Vec<u32> {
+pub(crate) fn dates(text: &str) -> Vec<u32> {
     text.split_whitespace()
         .filter_map(|word| {
             let word = word.trim_matches(|c: char| !c.is_ascii_digit());

@@ -1,0 +1,221 @@
+//! The file with the new rows.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::{
+    CellChange, EntryBook, EntryCell, EntryDraft, EntryField, EntryProblem, check::column_name,
+};
+use crate::{check::CONDITIONS, layout::Value};
+
+/// The sheet with the manual figures.
+const FIGURES: &str = "Manual Entries";
+
+/// The rows of a file's sheets, each with its header first.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EntryFile {
+    /// The new conditions, in the columns of the conditions sheet.
+    pub rows: Vec<Vec<EntryCell>>,
+    /// The new lines of the manual figures, in that sheet's columns.
+    pub figures: Vec<Vec<EntryCell>>,
+    /// What to do by hand, in this order.
+    pub changes: Vec<Vec<EntryCell>>,
+}
+
+fn text(text: impl Into<String>) -> EntryCell {
+    EntryCell::Text(text.into())
+}
+
+/// A row of cells from some of its columns.
+fn wide(width: usize, cells: BTreeMap<u32, EntryCell>) -> Vec<EntryCell> {
+    let mut row = vec![EntryCell::Empty; width];
+    for (column, cell) in cells {
+        let index = usize::try_from(column)
+            .ok()
+            .and_then(|column| column.checked_sub(1));
+        if let Some(own) = index.and_then(|index| row.get_mut(index)) {
+            *own = cell;
+        }
+    }
+    row
+}
+
+fn change_line(change: &CellChange, why: &str) -> Vec<EntryCell> {
+    vec![
+        text("Change the cell"),
+        text(CONDITIONS),
+        EntryCell::Number(change.row.into()),
+        text(column_name(change.column)),
+        text(&change.header),
+        text(&change.id),
+        change.old.clone(),
+        change.new.clone(),
+        text(why),
+    ]
+}
+
+/// A step that is not about one cell.
+fn step(what: String, sheet: &str, row: u32, why: &str) -> Vec<EntryCell> {
+    let empty = EntryCell::Empty;
+    vec![
+        text(what),
+        text(sheet),
+        EntryCell::Number(row.into()),
+        empty.clone(),
+        empty.clone(),
+        empty.clone(),
+        empty.clone(),
+        empty,
+        text(why),
+    ]
+}
+
+/// "1 copy" or "2 copies".
+fn copies(count: u32) -> String {
+    if count == 1 {
+        "1 copy".to_owned()
+    } else {
+        format!("{count} copies")
+    }
+}
+
+/// "line 2" or "lines 2 to 4".
+fn line_range(first: u32, count: u32) -> String {
+    if count == 1 {
+        format!("line {first}")
+    } else {
+        format!("lines {first} to {}", first + count - 1)
+    }
+}
+
+const PASTE: &str = "Paste Special with Values and Skip blanks";
+
+/// Builds the file for some drafts and changes on a day. A draft that cannot
+/// be written is named by its position.
+pub fn entry_file(
+    book: &EntryBook,
+    drafts: &[EntryDraft],
+    changes: &[CellChange],
+    day: u32,
+) -> Result<EntryFile, (usize, Vec<EntryProblem>)> {
+    let mut steps: Vec<Vec<EntryCell>> = Vec::new();
+    steps.extend(
+        changes
+            .iter()
+            .map(|change| change_line(change, "The contract says so")),
+    );
+    let mut cancelled = BTreeSet::new();
+    // The drafts by where they belong; the first place is the lowest.
+    let mut places: BTreeMap<(u32, &str), Vec<BTreeMap<u32, EntryCell>>> = BTreeMap::new();
+    let mut figures: Vec<Vec<EntryCell>> = vec![book.figures.headers.iter().map(text).collect()];
+    let mut added = BTreeSet::new();
+    for (index, draft) in drafts.iter().enumerate() {
+        let cells = book
+            .cells(draft, day)
+            .map_err(|problems| (index, problems))?;
+        let get = |field| draft.get(field).unwrap_or_default();
+        let (supplier, replaced) = (get(EntryField::Supplier), get(EntryField::Replaces));
+        if !replaced.is_empty() && cancelled.insert(replaced) {
+            let why = format!("Replaced by {}", get(EntryField::Number));
+            let own = book.cancel(replaced, day);
+            steps.extend(own.iter().map(|change| change_line(change, &why)));
+        }
+        let place = (book.place(supplier), supplier);
+        places.entry(place).or_default().push(cells);
+        let line = get(EntryField::Identifier);
+        if !line.is_empty() && !book.has_figures(supplier, line) && added.insert((supplier, line)) {
+            figures.push(book.figure_line(draft));
+        }
+    }
+    let mut rows: Vec<Vec<EntryCell>> = vec![book.headers.iter().map(text).collect()];
+    // From the bottom up, so that the rows above keep their numbers.
+    // The template row is below all of them and moves down.
+    let mut template = book.template;
+    for ((below, supplier), own) in places.into_iter().rev() {
+        let first = u32::try_from(rows.len()).unwrap_or(u32::MAX - 1) + 1;
+        let count = u32::try_from(own.len()).unwrap_or(1);
+        let what = format!(
+            "Insert {} of row {} below row {below}, then paste {} of \"New rows\" there: {PASTE}",
+            copies(count),
+            template,
+            line_range(first, count),
+        );
+        template += count;
+        steps.push(step(
+            what,
+            CONDITIONS,
+            below,
+            &format!("New conditions of {supplier}"),
+        ));
+        rows.extend(own.into_iter().map(|cells| wide(book.headers.len(), cells)));
+    }
+    if let Ok(count @ 1..) = u32::try_from(figures.len() - 1) {
+        let last = book.figures.last_row;
+        let what = format!(
+            "Insert {} of row {last} below it, empty what is typed there, then paste {} of \
+             \"Manual entries\": {PASTE}",
+            copies(count),
+            line_range(2, count),
+        );
+        steps.push(step(
+            what,
+            FIGURES,
+            last,
+            "The new conditions use these figures",
+        ));
+        let header = format!("PV {}", book.year - 1);
+        let column = column_name(book.figures.columns.last_year);
+        let what = format!("Fill in \"{header}\" in column {column} of the new lines");
+        steps.push(step(
+            what,
+            FIGURES,
+            last + 1,
+            "The app does not know last year's purchases",
+        ));
+    }
+    let head = [
+        "Step",
+        "Sheet",
+        "Row",
+        "Column",
+        "Header",
+        "Condition",
+        "Old",
+        "New",
+        "Why",
+    ];
+    let mut changes = vec![head.map(text).to_vec()];
+    changes.append(&mut steps);
+    Ok(EntryFile {
+        rows,
+        figures,
+        changes,
+    })
+}
+
+impl EntryBook {
+    /// The line of the manual figures that a draft needs.
+    fn figure_line(&self, draft: &EntryDraft) -> Vec<EntryCell> {
+        let own = &self.figures;
+        let columns = &own.columns;
+        let get = |field| draft.get(field).unwrap_or_default();
+        let source = get(EntryField::Source);
+        let sap = get(EntryField::SapNumber);
+        let sap = sap.parse().map_or_else(|_| text(sap), EntryCell::Number);
+        let mut cells = BTreeMap::from([
+            (columns.contractor, text(get(EntryField::Contractor))),
+            (columns.supplier, text(get(EntryField::Supplier))),
+            (columns.description, text(get(EntryField::Identifier))),
+            (columns.source, text(source)),
+            (columns.sap, sap),
+            (columns.share, EntryCell::Number(1.into())),
+            (columns.currency, text(get(EntryField::Currency))),
+        ]);
+        if let Some(by) = own.reported_by.get(source) {
+            cells.insert(columns.reported_by, text(by));
+        }
+        if let Some(Value::Number(month)) = own.month {
+            cells.insert(columns.month, EntryCell::Number(month));
+        }
+        wide(own.headers.len(), cells)
+    }
+}

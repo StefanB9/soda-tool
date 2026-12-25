@@ -73,6 +73,7 @@ impl Store {
                 euros: amount(row.get(3)?)?,
             })
         })?;
+        let numbers = self.sap_rows("SELECT number FROM sap_number", |row| Ok(row.get(0)?))?;
         Ok(Some(SapFile {
             name,
             postings: Postings {
@@ -80,6 +81,7 @@ impl Store {
                 invoiced,
                 booked,
                 loose,
+                numbers: numbers.into_iter().collect(),
             },
         }))
     }
@@ -96,7 +98,13 @@ impl Store {
     /// Keeps the postings of a file in place of those before.
     pub fn save_sap(&mut self, file: &SapFile) -> Result<()> {
         let transaction = self.connection.transaction().context(SAVE)?;
-        for table in ["sap_file", "sap_invoiced", "sap_accrual", "sap_loose"] {
+        for table in [
+            "sap_file",
+            "sap_invoiced",
+            "sap_accrual",
+            "sap_loose",
+            "sap_number",
+        ] {
             transaction
                 .execute(&format!("DELETE FROM {table}"), [])
                 .context(SAVE)?;
@@ -138,6 +146,12 @@ impl Store {
                         one.euros.to_string(),
                     ])
                     .context(SAVE)?;
+            }
+            let mut insert = transaction
+                .prepare("INSERT INTO sap_number VALUES (?1)")
+                .context(SAVE)?;
+            for number in &postings.numbers {
+                insert.execute([number]).context(SAVE)?;
             }
             let mut insert = transaction
                 .prepare("INSERT INTO sap_loose VALUES (?1, ?2, ?3, ?4)")
@@ -235,6 +249,7 @@ mod tests {
                     count: 3,
                     euros: Decimal::TEN,
                 }],
+                numbers: [condition.to_owned()].into(),
             },
         })
     }
