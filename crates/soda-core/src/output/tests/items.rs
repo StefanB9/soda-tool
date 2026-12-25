@@ -151,8 +151,24 @@ fn test_items_counts_a_past_file_that_sap_has_not_posted() -> Result<()> {
         let item = found.into_iter().next().context("no item")?;
         anyhow::Ok((item.invoiced, item.state == Progress::Done))
     };
-    assert_eq!(first("13", "0", false)?, (Some(cents(1300)), true));
+    // Its lines state the full amount, whether or not they cancel the old one.
+    assert_eq!(first("3", "0", false)?, (Some(cents(300)), true));
     assert_eq!(first("3", "0", true)?, (Some(cents(300)), true));
+    let listed = book(&lines("10", "0"))?;
+    let same = Billed {
+        quarter: quarter(1)?,
+        ..billed(1000)?
+    };
+    let own = |line: &Billed| vec![line.clone()];
+    let twice = [own(&same), vec![same.clone(), file(false)?.remove(1)]];
+    let found = items(&listed, quarter(3)?, &twice, &BTreeSet::new());
+    let item = found.first().context("no item")?;
+    assert_eq!(
+        item.invoiced,
+        Some(cents(1000)),
+        "listed again, not billed again"
+    );
+    assert_eq!(item.state, Progress::Done);
     // Now SAP has the file, so its amounts count.
     assert_eq!(first("13", "20", false)?, (Some(cents(1000)), false));
     Ok(())

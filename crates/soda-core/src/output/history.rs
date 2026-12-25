@@ -54,13 +54,12 @@ pub(super) fn invoiced<'a>(entries: &[Entry<'a>], sap: Decimal) -> Option<Invoic
     // What the files add up to, and whether SAP lacks the latest line.
     let mut files: Option<(Decimal, bool)> = None;
     for Entry { line, posted } in entries {
-        let start = match (line.before, files) {
-            _ if line.replaces => Decimal::ZERO,
-            (Some(before), _) => before.invoiced,
-            // SAP has everything but this line.
-            (None, _) if !posted && !sap.is_zero() => sap,
-            (None, files) => files.map_or(Decimal::ZERO, |(sum, _)| sum),
-        };
+        // An older file states the full amount, even if an earlier one or SAP
+        // has it already. Only the app writes differences.
+        let start = line
+            .before
+            .filter(|_| !line.replaces)
+            .map_or(Decimal::ZERO, |before| before.invoiced);
         let pending = line
             .before
             .map_or(!posted, |before| same_amount(before.sap, sap));
