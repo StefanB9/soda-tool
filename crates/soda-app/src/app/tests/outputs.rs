@@ -88,9 +88,9 @@ fn outputs_writes_files_once(cx: &mut TestAppContext) -> Result<()> {
 fn outputs_ticks_and_explains(cx: &mut TestAppContext) -> Result<()> {
     let mut app = Harness::new("tick-outputs", cx)?;
     app.outputs(&[["W-1", "", "6", ""], ["W-4", "", "7", ""]])?;
-    app.on_outputs(|page, _, cx| page.select(0, cx))?;
+    app.on_outputs(|page, window, cx| page.select(0, window, cx))?;
     assert!(!app.shows("outputs-split")?, "Q1 is invoiced");
-    app.on_outputs(|page, _, cx| page.select(2, cx))?;
+    app.on_outputs(|page, window, cx| page.select(2, window, cx))?;
     assert!(app.shows("outputs-split")?);
     assert!(app.shows(("outputs-total", 0_usize))?);
     app.click("outputs-supplier-off")?;
@@ -112,6 +112,43 @@ fn outputs_says_why_a_workbook_is_refused(cx: &mut TestAppContext) -> Result<()>
     app.click("open-outputs")?;
     assert!(app.shows("open-error")?);
     Ok(())
+}
+
+fn outputs_need_a_reason_for_a_correction(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("correct-outputs", cx)?;
+    app.outputs(&[["W-2", "Service", "6", "5"]])?;
+    app.click(("outputs-tab", 1_usize))?;
+    // After Q1 and Q2.
+    app.on_outputs(|page, window, cx| page.select(2, window, cx))?;
+    assert!(!app.shows(("outputs-total", 0_usize))?);
+    app.click("outputs-reason")?;
+    app.type_text("wrong base")?;
+    app.click("outputs-correct")?;
+    assert!(app.shows(("outputs-total", 0_usize))?, "it is ticked");
+    app.click("outputs-corrections")?;
+    assert!(app.shows("corrections-empty")?, "no file bills it yet");
+    app.click("outputs-files")?;
+    let past = past_files(&app.dir)?;
+    app.choose_all("outputs-load", past)?;
+    for (id, code) in [("outputs-percent", "R0"), ("outputs-fixed", "R1")] {
+        app.click(id)?;
+        app.type_text(code)?;
+    }
+    app.click("outputs-save-codes")?;
+    let folder = app.output_folder()?;
+    app.choose_all("outputs-write", vec![folder])?;
+    assert!(app.shows("outputs-written")?);
+    app.click("outputs-corrections")?;
+    assert!(!app.shows("corrections-empty")?, "it is listed");
+    app.click("outputs-search")?;
+    app.type_text("something else")?;
+    assert!(app.shows("corrections-empty")?);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn test_outputs_need_a_reason_for_a_correction(cx: &mut TestAppContext) {
+    check(&outputs_need_a_reason_for_a_correction(cx));
 }
 
 #[gpui_kit::test]

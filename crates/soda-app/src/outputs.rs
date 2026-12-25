@@ -1,5 +1,6 @@
 //! What is still open for accounting and what the user ticked.
 
+pub(crate) mod corrections;
 pub(crate) mod files;
 pub(crate) mod past;
 #[cfg(test)]
@@ -18,9 +19,12 @@ use soda_core::{
     items,
 };
 use soda_excel::Workbook;
-use soda_store::{Accepted, Output, Recorded};
+use soda_store::{Accepted, Output, Recorded, SavedCorrection};
 
-use self::files::{OpenedBook, Order};
+use self::{
+    corrections::Reason,
+    files::{OpenedBook, Order},
+};
 use crate::calculation::CalculationList;
 
 /// The lists of amounts.
@@ -28,7 +32,7 @@ use crate::calculation::CalculationList;
 pub(crate) enum OutputTab {
     /// Never invoiced; can go into a file.
     Ready,
-    /// Changed since it was invoiced; needs a tick.
+    /// Changed since it was invoiced; needs a reason and a tick.
     Changed,
     /// Something has to be settled first.
     Held,
@@ -69,6 +73,8 @@ pub(crate) struct OutputList {
     /// The oldest first.
     files: Vec<Output>,
     items: Vec<OutputItem>,
+    /// By quarter, then the oldest first.
+    corrections: Vec<SavedCorrection>,
     /// The ticks the user set or removed.
     ticks: HashMap<(usize, Quarter), bool>,
 }
@@ -80,6 +86,7 @@ impl OutputList {
         files: Vec<Output>,
         accepted: Vec<Accepted>,
         recorded: Recorded,
+        corrections: Vec<SavedCorrection>,
     ) -> Self {
         let quarter = opened.book.quarter;
         let conditions = CalculationList::new(opened.calculation, quarter, accepted, recorded);
@@ -89,6 +96,7 @@ impl OutputList {
             doubted: conditions.unconfirmed(),
             files: Vec::new(),
             items: Vec::new(),
+            corrections,
             ticks: HashMap::new(),
         };
         list.set_files(files);
@@ -151,7 +159,9 @@ impl OutputList {
             let tick = self.ticks.get(&(item.condition, item.quarter)).copied();
             match tab_of(item) {
                 OutputTab::Ready => tick.unwrap_or(true),
-                OutputTab::Changed => tick.unwrap_or(false),
+                OutputTab::Changed => {
+                    tick.unwrap_or(false) && matches!(self.reason(index), Reason::Given(_))
+                }
                 _ => false,
             }
         })

@@ -238,16 +238,23 @@ impl OpenScreen {
             // Without the files, amounts could be billed twice.
             let remembered = {
                 let store = self.store.borrow();
-                let read = || Ok((store.outputs()?, store.accepted()?, store.recorded()?));
+                let read = || {
+                    Ok((
+                        store.outputs()?,
+                        store.accepted()?,
+                        store.recorded()?,
+                        store.corrections()?,
+                    ))
+                };
                 read()
             };
-            let (files, accepted, recorded) = match remembered {
+            let (files, accepted, recorded, corrections) = match remembered {
                 Ok(remembered) => remembered,
                 Err(error) => return self.report(Err(error), cx),
             };
             self.start(Work::Outputs, cx, move || {
                 let opened = files::outputs(&workbook, today)?;
-                let list = OutputList::new(opened, files, accepted, recorded);
+                let list = OutputList::new(opened, files, accepted, recorded, corrections);
                 Ok(Ready::Outputs(workbook, Box::new(list)))
             });
         }

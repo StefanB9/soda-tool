@@ -1,5 +1,6 @@
 //! The outputs page: what is open for accounting, and the files for it.
 
+mod corrections;
 mod files;
 mod panel;
 mod table;
@@ -24,11 +25,11 @@ use gpui_kit::{
 };
 use tracing::error;
 
-use self::{files::CodeInputs, table::Amounts};
+use self::{corrections::Corrections, files::CodeInputs, table::Amounts};
 use crate::{
     app::{SharedStore, Today},
     files::file_name,
-    outputs::{OutputList, OutputTab, words},
+    outputs::{OutputList, OutputTab, corrections::Reason, words},
     panel::beside,
     review::Closed,
     text,
@@ -40,6 +41,14 @@ enum Message {
     Written(PathBuf, SharedString),
     Note(SharedString),
     Error(SharedString),
+}
+
+/// What the page shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum View {
+    Amounts,
+    Corrections,
+    Files,
 }
 
 /// What is being done in the background.
@@ -59,11 +68,13 @@ pub(crate) struct OutputsPage {
     search: Entity<InputState>,
     codes: CodeInputs,
     selected: Option<usize>,
-    /// True if the files are shown instead of the amounts.
-    shows_files: bool,
+    corrections: Entity<TableState<Corrections>>,
+    /// Why the selected amount changed.
+    reason: Entity<InputState>,
+    view: View,
     working: Option<Work>,
     message: Option<Message>,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 impl EventEmitter<Closed> for OutputsPage {}
@@ -88,24 +99,39 @@ impl OutputsPage {
                 .sortable(false)
         });
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let reason = cx.new(|cx| InputState::new(window, cx).placeholder("Why did it change?"));
+        let corrections = cx.new(|cx| {
+            TableState::new(Corrections::default(), window, cx)
+                .col_movable(false)
+                .col_selectable(false)
+                .row_selectable(false)
+                .sortable(false)
+        });
         let subscriptions = [
             // A tick changes the totals below.
             cx.observe(&table, |_, _, cx| cx.notify()),
-            cx.subscribe(&table, |this, table, event: &TableEvent, cx| {
+            cx.subscribe_in(&table, window, |this, table, event, window, cx| {
                 if let TableEvent::SelectRow(place) = event
                     && let Some(index) = table.read(cx).delegate().at(*place)
                 {
-                    this.select(index, cx);
+                    this.select(index, window, cx);
                 }
             }),
             cx.subscribe(&search, |this, search, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     let text = search.read(cx).value().to_string();
                     this.change_table(cx, |amounts| amounts.set_search(text));
+                    this.refresh_corrections(cx);
+                }
+            }),
+            // The buttons depend on the text.
+            cx.subscribe(&reason, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
                 }
             }),
         ];
-        Self {
+        let mut page = Self {
             path,
             store: store.clone(),
             today,
@@ -113,20 +139,30 @@ impl OutputsPage {
             search,
             codes,
             selected: None,
-            shows_files: false,
+            corrections,
+            reason,
+            view: View::Amounts,
             working: None,
             message: problem.map(|error| Message::Error(format!("{error:#}").into())),
             _subscriptions: subscriptions,
-        }
+        };
+        page.refresh_corrections(cx);
+        page
     }
 
     fn list<'a>(&self, cx: &'a App) -> &'a OutputList {
         &self.table.read(cx).delegate().list
     }
 
-    /// Shows an amount next to the table.
-    pub(crate) fn select(&mut self, index: usize, cx: &mut Context<Self>) {
+    /// Shows an amount next to the table, with the reason it changed for.
+    pub(crate) fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = Some(index);
+        let reason = match self.list(cx).reason(index) {
+            Reason::Missing => String::new(),
+            Reason::Before(reason) | Reason::Given(reason) => reason.to_owned(),
+        };
+        self.reason
+            .update(cx, |input, cx| input.set_value(reason, window, cx));
         cx.notify();
     }
 
@@ -159,6 +195,7 @@ impl OutputsPage {
         let shown = amounts.tab();
         let quarter = text::quarter(amounts.list.quarter());
         let known = amounts.list.files().len();
+        let corrected = amounts.list.corrections(None, "").len();
         let tabs: Vec<_> = OutputTab::ALL
             .into_iter()
             .enumerate()
@@ -174,19 +211,27 @@ impl OutputsPage {
                 Button::new(("outputs-tab", index))
                     .ghost()
                     .label(format!("{name}  {count}"))
-                    .selected(tab == shown && !self.shows_files)
+                    .selected(tab == shown && self.view == View::Amounts)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.shows_files = false;
+                        this.view = View::Amounts;
                         this.change_table(cx, |amounts| amounts.set_tab(tab));
                     }))
             })
             .collect();
+        let corrections = Button::new("outputs-corrections")
+            .ghost()
+            .label(format!("Corrections  {corrected}"))
+            .selected(self.view == View::Corrections)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.view = View::Corrections;
+                cx.notify();
+            }));
         let files = Button::new("outputs-files")
             .ghost()
             .label(format!("Files  {known}"))
-            .selected(self.shows_files)
+            .selected(self.view == View::Files)
             .on_click(cx.listener(|this, _, _, cx| {
-                this.shows_files = true;
+                this.view = View::Files;
                 cx.notify();
             }));
         h_flex()
@@ -197,7 +242,13 @@ impl OutputsPage {
                     .label("← Files")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Closed))),
             )
-            .child(h_flex().gap_1().children(tabs).child(files))
+            .child(
+                h_flex()
+                    .gap_1()
+                    .children(tabs)
+                    .child(corrections)
+                    .child(files),
+            )
             .child(
                 div()
                     .flex_1()
@@ -205,7 +256,7 @@ impl OutputsPage {
                     .text_color(cx.theme().muted_foreground)
                     .child(format!("{quarter} · {}", file_name(&self.path))),
             )
-            .when(!self.shows_files, |header| {
+            .when(self.view != View::Files, |header| {
                 header.child(
                     div()
                         .id("outputs-search")
@@ -294,10 +345,10 @@ impl Render for OutputsPage {
             .gap_3()
             .child(self.header(cx))
             .children(self.message())
-            .child(if self.shows_files {
-                self.files_view(cx)
-            } else {
-                beside(table, "outputs-panel", self.panel(cx), cx)
+            .child(match self.view {
+                View::Amounts => beside(table, "outputs-panel", self.panel(cx), cx),
+                View::Corrections => self.corrections_view(cx),
+                View::Files => self.files_view(cx),
             })
             .child(self.footer(cx))
     }

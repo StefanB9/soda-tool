@@ -4,7 +4,7 @@ use gpui_kit::{
     App, Context, InteractiveElement, IntoElement, ParentElement, SharedString, Styled, Window,
     base::TestSupportExt,
     component::{
-        ActiveTheme,
+        ActiveTheme, Disableable,
         checkbox::Checkbox,
         h_flex,
         table::{Column, TableDelegate, TableState},
@@ -151,6 +151,7 @@ impl TableDelegate for Amounts {
                 cell.child(
                     Checkbox::new(("outputs-tick", index))
                         .checked(self.list.is_ticked(index))
+                        .disabled(!self.list.can_tick(index))
                         .accessibility_label("Bill this amount")
                         .on_change(cx.listener(move |table, ticked: &bool, _, cx| {
                             table.delegate_mut().list.tick(index, *ticked);

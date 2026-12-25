@@ -92,11 +92,19 @@ impl OutputsPage {
 
     /// Looks again what is open after the files changed.
     fn files_changed(&mut self, result: Result<()>, cx: &mut Context<Self>) {
-        match result.and_then(|()| self.store.borrow().outputs()) {
-            Ok(files) => self.change_table(cx, |amounts| {
-                amounts.list.set_files(files);
-                amounts.refresh();
-            }),
+        let remembered = result.and_then(|()| {
+            let store = self.store.borrow();
+            Ok((store.outputs()?, store.corrections()?))
+        });
+        match remembered {
+            Ok((files, corrections)) => {
+                self.change_table(cx, |amounts| {
+                    amounts.list.set_files(files);
+                    amounts.list.set_corrections(corrections);
+                    amounts.refresh();
+                });
+                self.refresh_corrections(cx);
+            }
             Err(error) => self.fail(&error, cx),
         }
     }

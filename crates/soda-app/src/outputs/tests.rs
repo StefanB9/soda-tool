@@ -4,9 +4,10 @@ use anyhow::{Context, Result, bail};
 use rust_decimal::Decimal;
 use rust_xlsxwriter::Workbook as Writer;
 use soda_core::{Hold, OutputKind, Quarter};
-use soda_store::Store;
+use soda_store::{Correction, SavedCorrection, Store};
 
 use super::{
+    corrections::{Billed, Reason},
     files::{open_book, prepare, write_all},
     past::load_past,
     *,
@@ -29,6 +30,7 @@ fn list(conditions: &[[&str; 4]]) -> Result<OutputList> {
         Vec::new(),
         Vec::new(),
         Recorded::default(),
+        Vec::new(),
     ))
 }
 
@@ -148,6 +150,28 @@ fn test_list_ticks_a_supplier_and_adds_up() -> Result<()> {
         .copied()
         .context("no change")?;
     list.tick(changed, true);
+    assert_eq!(totals(&list), both, "a changed amount needs a reason");
+    let correction = list
+        .correction(changed, " wrong base ", DAY)
+        .context("no correction")?;
+    assert_eq!(
+        (correction.before, correction.after),
+        (Decimal::from(5), six)
+    );
+    assert_eq!(correction.reason, "wrong base");
+    let saved = |correction| SavedCorrection {
+        file: None,
+        correction,
+    };
+    let outdated = Correction {
+        after: 7.into(),
+        ..correction.clone()
+    };
+    list.set_corrections(vec![saved(outdated)]);
+    assert_eq!(totals(&list), both, "the amount changed again");
+    assert_eq!(list.reason(changed), Reason::Before("wrong base"));
+    list.set_corrections(vec![saved(correction)]);
+    assert_eq!(list.reason(changed), Reason::Given("wrong base"));
     // A corrected service is billed again in full.
     assert_eq!(totals(&list)[1], (OutputKind::Service, 2, six + six));
     list.tick_supplier(changed, false);
@@ -174,7 +198,13 @@ fn test_files_are_written_remembered_and_offered_once() -> Result<()> {
         ["W-3", "Service", "6", ""],
     ])?;
     let opened = open_book(bytes, q3()?)?;
-    let mut list = OutputList::new(opened, Vec::new(), Vec::new(), Recorded::default());
+    let mut list = OutputList::new(
+        opened,
+        Vec::new(),
+        Vec::new(),
+        Recorded::default(),
+        Vec::new(),
+    );
     assert_eq!(list.chosen().len(), 3);
     list.set_files(store.outputs()?);
     assert_eq!(list.chosen().len(), 2, "W-2 is in the older file");
@@ -277,5 +307,68 @@ fn test_an_older_file_keeps_the_newer_layout() -> Result<()> {
     load_past(&[path], DAY)?.save(&mut store)?;
     assert_eq!(store.outputs()?.len(), 3);
     assert_eq!(store.layouts()?, before);
+    Ok(())
+}
+
+/// The listed corrections and how they are billed.
+fn shown<'a>(list: &'a OutputList, search: &str) -> Vec<(String, Billed<'a>)> {
+    let lines = list.corrections(None, search).into_iter();
+    lines
+        .map(|line| (line.correction.condition.clone(), line.billed))
+        .collect()
+}
+
+#[test]
+fn test_corrections_are_listed_once_a_file_bills_them() -> Result<()> {
+    let dir = TempDir::new("outputs-corrections")?;
+    let mut store = Store::in_memory()?;
+    load_past(&past_files(&dir)?, DAY)?.save(&mut store)?;
+    let mut codes = store.service_codes()?;
+    codes.reasons.percent = "R0".to_owned();
+    codes.reasons.fixed = "R1".to_owned();
+    // The older file billed 6 for W-2, and SAP 5 for W-3.
+    let mut list = list(&[["W-2", "Service", "4", ""], ["W-3", "Service", "0", "5"]])?;
+    // Excel is right about both.
+    list.doubted.clear();
+    list.set_files(store.outputs()?);
+    let first = |list: &OutputList, tab| list.shown(tab, "").first().copied();
+    let changed = first(&list, OutputTab::Changed).context("nothing changed")?;
+    let gone = first(&list, OutputTab::Held).context("nothing held")?;
+    let noted = [
+        list.correction(changed, "wrong base", DAY).context("W-2")?,
+        list.correction(gone, "ended early", DAY).context("W-3")?,
+    ];
+    store.note_corrections(&noted)?;
+    list.set_corrections(store.corrections()?);
+    let by_hand = ("W-3".to_owned(), Billed::ByAccounting);
+    assert_eq!(
+        shown(&list, ""),
+        std::slice::from_ref(&by_hand),
+        "W-2 is in no file yet"
+    );
+    list.tick(changed, true);
+    let order = list.order(dir.path().join("book.xlsm"), store.layouts()?, codes, DAY);
+    let written = write_all(&prepare(&order)?, dir.path())?;
+    store.save_outputs(&written.outputs)?;
+    list.set_files(store.outputs()?);
+    list.set_corrections(store.corrections()?);
+    let output = written.outputs.first().context("no file")?;
+    let name = &output.name;
+    let billed = ("W-2".to_owned(), Billed::In(name));
+    assert_eq!(shown(&list, ""), [billed.clone(), by_hand]);
+    assert_eq!(shown(&list, "BASE"), [billed]);
+    assert_eq!(list.corrected_quarters(), [q3()?]);
+    let first = Quarter::new(2026, 1).context("Q1")?;
+    assert_eq!(list.corrections(Some(first), "").len(), 0);
+    let id = store.outputs()?.last().context("no file")?.id;
+    store.use_output(id, false)?;
+    list.set_files(store.outputs()?);
+    assert_eq!(
+        shown(&list, "w-2"),
+        [("W-2".to_owned(), Billed::NotUsed(name))]
+    );
+    let changed = list.shown(OutputTab::Changed, "").first().copied();
+    let changed = changed.context("it is open again")?;
+    assert_eq!(list.reason(changed), Reason::Before("wrong base"));
     Ok(())
 }

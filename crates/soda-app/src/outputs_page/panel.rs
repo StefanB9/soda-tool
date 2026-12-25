@@ -43,6 +43,9 @@ impl OutputsPage {
                     .into_iter()
                     .map(|note| div().text_color(cx.theme().warning).child(note)),
             )
+            .when(self.list(cx).needs_reason(index), |panel| {
+                panel.child(self.reason_section(index, cx))
+            })
             .child(figures(item, condition, cx))
             .when_some(open(item), |panel, billing| {
                 panel.when(!billing.split.shares.is_empty(), |panel| {
