@@ -20,18 +20,21 @@ use crate::{
 /// A column: its name, its width and whether it holds amounts.
 type Head = (&'static str, f32, bool);
 
-const SUMMARY: [Head; 5] = [
+const SUMMARY: [Head; 7] = [
     ("Company", 100., false),
     ("Type", 160., false),
     ("Supplier", 280., false),
-    ("IFRS €", 160., true),
-    ("HGB €", 160., true),
+    ("To be invoiced IFRS €", 185., true),
+    ("To be invoiced HGB €", 185., true),
+    ("Accrual IFRS €", 160., true),
+    ("Accrual HGB €", 160., true),
 ];
-const LINES: [Head; 7] = [
+const LINES: [Head; 8] = [
     ("Condition", 95., false),
     ("Supplier", 170., false),
     ("IFRS €", 125., true),
     ("HGB €", 125., true),
+    ("To be invoiced €", 140., true),
     ("Counts for", 110., false),
     ("Type", 120., false),
     ("Description", 300., false),
@@ -76,6 +79,7 @@ fn line_texts(line: &ClosingLine) -> Vec<SharedString> {
         line.supplier.clone(),
         text::amount_or_dash(open.ifrs),
         text::amount_or_dash(open.hgb),
+        text::amount(line.parts().to_invoice.ifrs),
         counts(line.counts).to_owned(),
         line.kind.map_or("Not known", words::kind).to_owned(),
         line.description.clone(),
@@ -126,8 +130,10 @@ impl Rows {
                         line.company,
                         words::kind(line.kind).to_owned(),
                         line.supplier,
-                        text::amount(line.ifrs),
-                        text::amount(line.hgb),
+                        text::amount(line.parts.to_invoice.ifrs),
+                        text::amount(line.parts.to_invoice.hgb),
+                        text::amount(line.parts.accrual.ifrs),
+                        text::amount(line.parts.accrual.hgb),
                     ]);
                     (None, texts)
                 })

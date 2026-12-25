@@ -12,7 +12,7 @@ use rust_decimal::Decimal;
 pub use self::{
     closing::{
         Accounts, AccrualChange, Adjustment, Closing, ClosingLine, Counts, Decision, KeptLine,
-        Source, SummaryLine, Totals,
+        Parts, Source, SummaryLine, Totals,
     },
     proposals::{Draft, Estimate, ProposalSheets, Proposals},
 };
@@ -89,6 +89,8 @@ pub struct Accrual {
     pub signed: bool,
     /// What is earned up to the month.
     pub earned: Earned,
+    /// What was due up to its quarter; `None` if that is not known.
+    pub due: Option<Decimal>,
     /// What was invoiced up to its quarter.
     pub invoiced: Decimal,
 }
@@ -203,10 +205,14 @@ pub fn accruals(
             .collect()
     };
     let (year_by_id, so_far_by_id) = (by_id(year), by_id(so_far));
-    let mut invoiced: HashMap<usize, Decimal> = HashMap::new();
+    let mut billed: HashMap<usize, (Option<Decimal>, Decimal)> = HashMap::new();
     for item in items {
         if item.quarter <= month.quarter() {
-            *invoiced.entry(item.condition).or_default() += item.invoiced.unwrap_or_default();
+            let (due, invoiced) = billed
+                .entry(item.condition)
+                .or_insert((Some(Decimal::ZERO), Decimal::ZERO));
+            *due = due.zip(item.due).map(|(sum, due)| sum + due);
+            *invoiced += item.invoiced.unwrap_or_default();
         }
     }
     book.conditions
@@ -215,15 +221,21 @@ pub fn accruals(
         .filter_map(|(index, condition)| {
             let own = year.get(*year_by_id.get(&condition.id)?)?;
             let own_so_far = so_far.get(*so_far_by_id.get(&condition.id)?)?;
-            let billed = invoiced.get(&index).copied().unwrap_or_default();
+            let (due, invoiced) = billed
+                .get(&index)
+                .copied()
+                .unwrap_or((Some(Decimal::ZERO), Decimal::ZERO));
+            let euros = |amount: Decimal| {
+                own.rate
+                    .and_then(|rate| amount.checked_div(rate))
+                    .unwrap_or(amount)
+            };
             Some(Accrual {
                 condition: index,
                 signed: own.terms.as_ref().is_none_or(|terms| terms.signed),
                 earned: earned(own, own_so_far, condition.period, month),
-                invoiced: own
-                    .rate
-                    .and_then(|rate| billed.checked_div(rate))
-                    .unwrap_or(billed),
+                due: due.map(euros),
+                invoiced: euros(invoiced),
             })
         })
         .collect()

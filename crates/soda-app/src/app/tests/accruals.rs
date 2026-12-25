@@ -6,7 +6,9 @@ use anyhow::{Result, bail};
 use gpui_kit::{Context, TestAppContext, Window};
 
 use super::{super::*, Harness, check};
-use crate::{accruals::AccrualTab, calculating::test_support::output_book};
+use crate::{
+    accruals::AccrualTab, calculating::test_support::output_book, invoices::test_support::sap_file,
+};
 
 impl Harness<'_> {
     /// Opens the accruals of two conditions with 6 EUR open.
@@ -111,6 +113,82 @@ fn accruals_ask_about_earlier_adjustments(cx: &mut TestAppContext) -> Result<()>
     app.click("accruals-drop-1")?;
     assert!(!app.shows("accruals-unanswered")?);
     Ok(())
+}
+
+fn accruals_take_invoices_from_sap_and_link_a_split(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("sap-closing", cx)?;
+    app.accruals()?;
+    assert!(
+        app.shows("accruals-no-sap")?,
+        "the workbook may be out of date"
+    );
+    app.click("accruals-back")?;
+    let broken = app.dir.file("broken.xlsx", b"no workbook")?;
+    app.choose("open-postings", broken)?;
+    assert!(app.shows("open-error")?);
+    // W-9 is an old number; its invoice belongs to W-1.
+    let postings = [("W-9/26Q3", -6), ("Bonus Q3", -30), ("Something", 1)];
+    let file = app.dir.file("sap.xlsx", &sap_file(&postings)?)?;
+    app.choose("open-postings", file)?;
+    assert!(app.shows("open-note")?);
+    app.click("open-accruals")?;
+    assert!(!app.shows("accruals-no-sap")?);
+    app.accrual_tab(6)?;
+    assert!(app.shows("accruals-sap")?);
+    for (id, text) in [
+        ("accruals-link-from", "W-9"),
+        ("accruals-link-to", "W-8"),
+        ("accruals-link-note", "split"),
+    ] {
+        app.click(id)?;
+        app.type_text(text)?;
+    }
+    app.click("accruals-link")?;
+    assert!(app.shows("accruals-error")?, "there is no W-8");
+    app.on_accruals(|page, window, cx| page.set_link_target("W-1", window, cx))?;
+    app.click("accruals-link")?;
+    assert!(!app.shows("accruals-error")?);
+    assert!(app.shows(("accruals-remove-link", 0_usize))?);
+    app.click("accruals-back")?;
+    app.click("open-outputs")?;
+    assert!(app.shows("outputs-sap")?);
+    app.click("outputs-back")?;
+    app.click("open-accruals")?;
+    app.accrual_tab(6)?;
+    assert!(!app.shows("accruals-foreign")?, "all are in euros");
+    app.click(("accruals-remove-link", 0_usize))?;
+    assert!(!app.shows(("accruals-remove-link", 0_usize))?);
+    Ok(())
+}
+
+fn accruals_suggest_a_split(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("suggest-split", cx)?;
+    let bytes = output_book(&[["W-1", "", "0", "7"], ["W-2", "", "7", ""]])?;
+    let book = app.dir.file("accruals.xlsx", &bytes)?;
+    app.choose("open-workbook", book)?;
+    app.click("open-accruals")?;
+    app.accrual_tab(6)?;
+    app.click(("accruals-fill-link", 0_usize))?;
+    app.click("accruals-link-note")?;
+    app.type_text("split into two rows")?;
+    app.click("accruals-link")?;
+    assert!(!app.shows("accruals-error")?);
+    assert!(
+        !app.shows(("accruals-fill-link", 0_usize))?,
+        "it is settled"
+    );
+    assert!(app.shows(("accruals-remove-link", 0_usize))?);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn test_accruals_take_invoices_from_sap_and_link_a_split(cx: &mut TestAppContext) {
+    check(&accruals_take_invoices_from_sap_and_link_a_split(cx));
+}
+
+#[gpui_kit::test]
+fn test_accruals_suggest_a_split(cx: &mut TestAppContext) {
+    check(&accruals_suggest_a_split(cx));
 }
 
 #[gpui_kit::test]

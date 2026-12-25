@@ -19,6 +19,7 @@ mod rates;
 mod report;
 mod row;
 mod rule;
+mod sap;
 mod snapshot;
 mod source;
 mod split;
@@ -33,8 +34,8 @@ use rust_decimal::Decimal;
 pub use crate::{
     accrual::{
         Accounts, Accrual, AccrualChange, Adjustment, Closing, ClosingLine, Counts,
-        Decision as AccrualDecision, Draft, Earned, Estimate, KeptLine, Month, ProposalSheets,
-        Proposals, Source as AccrualSource, SummaryLine, Totals, accruals, earned,
+        Decision as AccrualDecision, Draft, Earned, Estimate, KeptLine, Month, Parts,
+        ProposalSheets, Proposals, Source as AccrualSource, SummaryLine, Totals, accruals, earned,
     },
     amount::{AmountFormula, amount_text},
     calculate::{
@@ -63,6 +64,7 @@ pub use crate::{
     report::{Report, ReportFormat, ReportKey, ReportLine, ReportedVat},
     row::{AutoshipRow, Figure, RowKey},
     rule::{Decision, MatchKey, PriceBasis, Rule},
+    sap::{Postings, SapAccrual, SapInvoiced, SapLoose, SplitLink, follow_links},
     snapshot::{
         ChangeKind, ConditionFigures, Difference, Field, FigureName, Shown, Snapshot, Subject,
     },

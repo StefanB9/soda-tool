@@ -13,6 +13,7 @@ mod check_page;
 mod checking;
 mod files;
 mod findings;
+mod invoices;
 mod log;
 mod open;
 mod outputs;

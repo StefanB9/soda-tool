@@ -1,13 +1,15 @@
 //! A closing: everything that is accrued up to a month, and its file.
 
+mod line;
 mod sheets;
 #[cfg(test)]
 mod tests;
 
 use std::collections::{BTreeMap, HashMap};
 
-use rust_decimal::{Decimal, RoundingStrategy};
+use rust_decimal::Decimal;
 
+pub use self::line::{ClosingLine, Parts, Source, SummaryLine, Totals};
 use super::{
     Accrual, Earned, Month,
     proposals::{Estimate, Proposals},
@@ -49,70 +51,6 @@ pub struct Adjustment {
     pub counts: Counts,
     /// Why it is needed.
     pub reason: String,
-}
-
-/// Where a line of a closing comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Source {
-    /// A signed condition.
-    Condition,
-    /// A condition that is not signed.
-    Draft,
-    /// A supplier's estimate above or below the recorded conditions.
-    Estimate,
-    /// The user.
-    Adjustment,
-}
-
-/// One amount of a closing, in euros.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ClosingLine {
-    /// What identifies it, for decisions and comparisons.
-    pub key: String,
-    /// Where it comes from.
-    pub source: Source,
-    /// The number of the company.
-    pub company: String,
-    /// The kind; `None` if nobody knows.
-    pub kind: Option<OutputKind>,
-    /// The supplier.
-    pub supplier: String,
-    /// The condition's number; empty if there is none.
-    pub condition: String,
-    /// What it is for.
-    pub description: String,
-    /// What is earned up to the month.
-    pub earned: Earned,
-    /// What was invoiced.
-    pub invoiced: Decimal,
-    /// Where it counts.
-    pub counts: Counts,
-    /// The user's note or reason.
-    pub note: String,
-}
-
-/// An amount for each standard, in euros and whole cents.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Totals {
-    /// Under IFRS.
-    pub ifrs: Decimal,
-    /// Under HGB.
-    pub hgb: Decimal,
-}
-
-/// The accruals of a supplier on an account.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SummaryLine {
-    /// The number of the company.
-    pub company: String,
-    /// The kind, which decides the account.
-    pub kind: OutputKind,
-    /// The supplier.
-    pub supplier: String,
-    /// Under IFRS.
-    pub ifrs: Decimal,
-    /// Under HGB.
-    pub hgb: Decimal,
 }
 
 /// What to remember of a written line.
@@ -167,43 +105,6 @@ pub struct Closing {
     pub lines: Vec<ClosingLine>,
 }
 
-fn cents(amount: Decimal) -> Decimal {
-    amount.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
-}
-
-impl ClosingLine {
-    /// Earned and not invoiced, whether it counts or not.
-    pub fn open(&self) -> Earned {
-        let open = |earned: Option<Decimal>| earned.map(|earned| cents(earned - self.invoiced));
-        Earned {
-            ifrs: open(self.earned.ifrs),
-            hgb: open(self.earned.hgb),
-        }
-    }
-
-    /// What is accrued.
-    pub fn totals(&self) -> Totals {
-        let open = self.open();
-        // Without an account an amount cannot be booked.
-        let counted = |counts: bool, open: Option<Decimal>| {
-            open.filter(|_| counts && self.kind.is_some())
-                .unwrap_or_default()
-        };
-        Totals {
-            ifrs: counted(self.counts.ifrs, open.ifrs),
-            hgb: counted(self.counts.hgb, open.hgb),
-        }
-    }
-
-    /// True if it should count, but its amount or kind is not known.
-    pub fn is_unknown(&self) -> bool {
-        let open = self.open();
-        (self.counts.ifrs && open.ifrs.is_none())
-            || (self.counts.hgb && open.hgb.is_none())
-            || (self.counts != Counts::default() && self.kind.is_none())
-    }
-}
-
 /// What a decision lets count: nothing without a note.
 fn decided(decisions: &BTreeMap<String, Decision>, key: &str) -> Decision {
     let mut decision = decisions.get(key).cloned().unwrap_or_default();
@@ -234,6 +135,7 @@ fn estimated(
                 ifrs: amount,
                 hgb: amount,
             },
+            due: None,
             invoiced: Decimal::ZERO,
             counts: decision.counts,
             note: decision.note.clone(),
@@ -299,6 +201,7 @@ impl Closing {
                 condition: condition.id.clone(),
                 description: condition.description.clone(),
                 earned: accrual.earned,
+                due: accrual.due.filter(|_| accrual.signed),
                 invoiced: accrual.invoiced,
                 counts: decision.counts,
                 note: decision.note,
@@ -320,6 +223,7 @@ impl Closing {
                     ifrs: amount,
                     hgb: amount,
                 },
+                due: None,
                 invoiced: Decimal::ZERO,
                 counts: decision.counts,
                 note: decision.note,
@@ -344,6 +248,7 @@ impl Closing {
                     ifrs: amount,
                     hgb: amount,
                 },
+                due: None,
                 invoiced: Decimal::ZERO,
                 counts: adjustment.counts,
                 note: adjustment.reason.clone(),
@@ -359,26 +264,23 @@ impl Closing {
 
     /// What is accrued by company, kind and supplier.
     pub fn summary(&self) -> Vec<SummaryLine> {
-        let mut sums: BTreeMap<(&str, OutputKind, &str), Totals> = BTreeMap::new();
+        let mut sums: BTreeMap<(&str, OutputKind, &str), Parts> = BTreeMap::new();
         for line in &self.lines {
-            let (Some(kind), totals) = (line.kind, line.totals()) else {
+            let (Some(kind), parts) = (line.kind, line.parts()) else {
                 continue;
             };
-            if totals != Totals::default() {
-                let sum = sums
+            if parts != Parts::default() {
+                *sums
                     .entry((&line.company, kind, &line.supplier))
-                    .or_default();
-                sum.ifrs += totals.ifrs;
-                sum.hgb += totals.hgb;
+                    .or_default() += parts;
             }
         }
         sums.into_iter()
-            .map(|((company, kind, supplier), sum)| SummaryLine {
+            .map(|((company, kind, supplier), parts)| SummaryLine {
                 company: company.to_owned(),
                 kind,
                 supplier: supplier.to_owned(),
-                ifrs: sum.ifrs,
-                hgb: sum.hgb,
+                parts,
             })
             .collect()
     }
@@ -392,8 +294,7 @@ impl Closing {
                 let (_, sum) = kept
                     .entry(&line.key)
                     .or_insert((&line.supplier, Totals::default()));
-                sum.ifrs += totals.ifrs;
-                sum.hgb += totals.hgb;
+                *sum += totals;
             }
         }
         kept.into_iter()

@@ -23,6 +23,7 @@ fn accrual(condition: usize, signed: bool, ifrs: &str, hgb: &str, invoiced: &str
         condition,
         signed,
         earned: both(ifrs, hgb),
+        due: None,
         invoiced: number(invoiced),
     }
 }
@@ -85,7 +86,8 @@ fn totals(closing: &Closing) -> (Decimal, Decimal) {
         .summary()
         .iter()
         .fold(Default::default(), |(ifrs, hgb), line| {
-            (ifrs + line.ifrs, hgb + line.hgb)
+            let total = line.parts.total();
+            (ifrs + total.ifrs, hgb + total.hgb)
         })
 }
 
@@ -108,6 +110,38 @@ fn test_closing_counts_signed_conditions_only() -> Result<()> {
     let ticked = [("draft|W-2", decision(IFRS))];
     let open = closing(&accruals, &Proposals::default(), &ticked, &[])?;
     assert_eq!(totals(&open), (number("60"), number("4")));
+    Ok(())
+}
+
+#[test]
+fn test_closing_parts_what_is_due_from_what_is_not() -> Result<()> {
+    let parts = |earned: &str, due: Option<&str>, invoiced: &str| {
+        let one = Accrual {
+            due: due.map(number),
+            ..accrual(0, true, earned, earned, invoiced)
+        };
+        let open = closing(&[one], &Proposals::default(), &[], &[])?;
+        let parts = open.lines.first().context("no line")?.parts();
+        Ok::<_, anyhow::Error>((parts.to_invoice.ifrs, parts.accrual.ifrs))
+    };
+    for (earned, due, invoiced, to_invoice, accrual) in [
+        ("12", Some("10"), "0", "10", "2"),
+        ("12", Some("10"), "10", "0", "2"),
+        ("12", None, "2", "0", "10"),
+        // Due in advance: only what is earned can be booked.
+        ("12", Some("30"), "0", "12", "0"),
+        ("12", Some("30"), "30", "0", "-18"),
+        // Too much was invoiced.
+        ("12", Some("12"), "15", "-3", "0"),
+        ("20", Some("10"), "15", "0", "5"),
+    ] {
+        let expected = (number(to_invoice), number(accrual));
+        assert_eq!(
+            parts(earned, due, invoiced)?,
+            expected,
+            "{earned} {due:?} {invoiced}"
+        );
+    }
     Ok(())
 }
 
@@ -139,7 +173,7 @@ fn test_closing_splits_an_estimate_by_kind() -> Result<()> {
     let found: Vec<_> = open
         .summary()
         .into_iter()
-        .map(|line| (line.company, line.kind, line.ifrs))
+        .map(|line| (line.company, line.kind, line.parts.accrual.ifrs))
         .collect();
     // 9 of 12 months; the company is known from the conditions.
     let company = || "10".to_owned();
@@ -207,7 +241,10 @@ fn test_closing_sheets_agree() -> Result<()> {
     };
     let accruals = [
         accrual(0, true, "12", "6", "2"),
-        accrual(1, true, "50", "40", "0"),
+        Accrual {
+            due: Some(number("45")),
+            ..accrual(1, true, "50", "40", "0")
+        },
     ];
     let open = closing(&accruals, &Proposals::default(), &[], &[])?;
     let [summary, details] = open.sheets(&accounts);
@@ -224,6 +261,10 @@ fn test_closing_sheets_agree() -> Result<()> {
             text("82"),
             text("Service"),
             text("Acme"),
+            amount("45"),
+            amount("40"),
+            amount("5"),
+            amount("0"),
             amount("50"),
             amount("40"),
         ]),
@@ -231,7 +272,7 @@ fn test_closing_sheets_agree() -> Result<()> {
         summary.rows
     );
     let last = summary.rows.last().context("no total")?;
-    assert_eq!(last.get(4..), Some([amount("60"), amount("44")].as_slice()));
+    assert_eq!(last.get(8..), Some([amount("60"), amount("44")].as_slice()));
     assert_eq!(details.rows.len(), 3);
     for row in &details.rows {
         assert_eq!(row.len(), details.rows.first().map_or(0, Vec::len));
@@ -283,7 +324,8 @@ proptest! {
 
     #[test]
     fn test_closing_loses_no_cent(
-        amounts in prop::collection::vec((0_usize..2, any::<i32>(), any::<i32>(), 0..=6_u32), 0..20)
+        amounts in prop::collection::vec((0_usize..2, any::<i32>(), any::<i32>(), 0..=6_u32), 0..20),
+        due in prop::option::of(any::<i32>()),
     ) {
         let accruals: Vec<_> = amounts
             .iter()
@@ -294,6 +336,7 @@ proptest! {
                     ifrs: Some(Decimal::new(earned.into(), digits)),
                     hgb: Some(Decimal::new(earned.into(), digits)),
                 },
+                due: due.map(|due| Decimal::new(due.into(), 3)),
                 invoiced: Decimal::new(invoiced.into(), 2),
             })
             .collect();
@@ -308,7 +351,16 @@ proptest! {
                 _ => None,
             }).collect::<Vec<_>>()
         };
-        let total = last(&summary, 4).pop().unwrap_or_default();
-        prop_assert_eq!(total, last(&details, 11).into_iter().sum::<Decimal>());
+        for (own, detail) in (4..10).zip(12..18) {
+            let total = last(&summary, own).pop().unwrap_or_default();
+            prop_assert_eq!(total, last(&details, detail).into_iter().sum::<Decimal>());
+        }
+        for line in &open.lines {
+            let (parts, total) = (line.parts(), line.totals());
+            prop_assert_eq!(parts.total(), total);
+            // Neither part exceeds what is open.
+            prop_assert!(parts.to_invoice.ifrs.abs() <= total.ifrs.abs());
+            prop_assert!(parts.accrual.ifrs.abs() <= total.ifrs.abs());
+        }
     }
 }

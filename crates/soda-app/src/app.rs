@@ -106,7 +106,7 @@ impl Soda {
                     Screen::Outputs(page, closed)
                 }
                 Ready::Accruals(path, opened) => {
-                    // Without the files, amounts could be accrued although
+                    // Without the postings, amounts could be accrued although
                     // they are invoiced.
                     let list = match AccrualList::open(*opened, &store.borrow()) {
                         Ok(list) => list,

@@ -46,3 +46,14 @@ A direct connection to SAP, and invoices for conditions of earlier years.
 
 The September closing is compared with the fast close and the final booking, and every larger
 difference is explained.
+
+## Settled while building it
+
+- What is still to be invoiced counts only as far as it is earned, and only in the direction of
+  what is open. The rest of the open amount is the accrual, below 0 if more was invoiced than is
+  earned.
+- An invoice in another currency than its condition's is converted with the workbook's rate. The
+  accruals page lists these invoices, because the currency may be a mistake.
+- A link moves all invoices of a condition for a quarter, not a part of them.
+- Differences of up to 5 cents come from rounding each account's line and are ignored.
+- The comparison with accounting is per quarter and month of posting, for all accounts together.

@@ -90,7 +90,7 @@ pub(super) fn amounts(shares: &[Share], amount: Decimal) -> Vec<Decimal> {
 }
 
 /// An amount rounded to cents as Excel does.
-pub(super) fn cents(amount: Decimal) -> Decimal {
+pub(crate) fn cents(amount: Decimal) -> Decimal {
     rounded(amount, 2)
 }
 

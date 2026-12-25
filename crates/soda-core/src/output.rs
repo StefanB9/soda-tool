@@ -20,6 +20,7 @@ pub use self::{
     read::{OutputBook, OutputCondition, OutputSheets},
     shares::{Share, Tidied},
 };
+pub(crate) use self::{history::is_rounding, shares::cents};
 
 /// The two files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

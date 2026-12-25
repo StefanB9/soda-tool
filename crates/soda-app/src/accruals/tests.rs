@@ -1,11 +1,14 @@
 use rust_decimal::Decimal;
-use soda_core::OutputKind;
+use soda_core::{OutputKind, Totals};
 
 use super::{
     files::{accrual_bytes, open_accruals, write_accruals},
     *,
 };
-use crate::calculating::test_support::output_book;
+use crate::{
+    calculating::test_support::output_book,
+    invoices::{read_postings, test_support::sap_file},
+};
 
 fn september() -> Result<Month> {
     Month::new(2026, 9).context("September")
@@ -35,6 +38,10 @@ fn accounts() -> Accounts {
     }
 }
 
+fn total(list: &AccrualList) -> Totals {
+    list.totals().total()
+}
+
 fn totals(ifrs: i64, hgb: i64) -> Totals {
     Totals {
         ifrs: ifrs.into(),
@@ -46,14 +53,14 @@ fn totals(ifrs: i64, hgb: i64) -> Totals {
 fn test_accrual_list_accrues_what_is_not_invoiced() -> Result<()> {
     let store = Store::in_memory()?;
     let mut list = list(&store)?;
-    assert_eq!(list.totals(), totals(6, 6));
+    assert_eq!(total(&list), totals(6, 6));
     assert_eq!(list.count(AccrualTab::Conditions), 2);
     assert_eq!(list.shown(AccrualTab::Conditions, "w-2").len(), 1);
     assert_eq!(list.count(AccrualTab::Summary), 1);
     // In the first half of the year both are invoiced.
     let june = Month::new(2026, 6).context("June")?;
     list.set(Remembered::read(&store, june)?, june);
-    assert_eq!(list.totals(), totals(0, 0));
+    assert_eq!(total(&list), totals(0, 0));
     assert_eq!(list.quarters().len(), 3);
     Ok(())
 }
@@ -96,7 +103,7 @@ fn test_accrual_list_counts_a_ticked_estimate() -> Result<()> {
     store.save_accrual_decision(september()?, &key, &tick("agreed by mail"))?;
     let ticked = list(&store)?;
     // 9 months of 40 EUR a year.
-    assert_eq!(ticked.totals(), totals(36, 6));
+    assert_eq!(total(&ticked), totals(36, 6));
     assert_eq!(ticked.decision(&key), tick("agreed by mail"));
     let december = Month::new(2026, 12).context("December")?;
     let later = Remembered::read(&store, december)?;
@@ -135,7 +142,7 @@ fn test_accrual_file_is_remembered_and_compared() -> Result<()> {
     };
     store.add_adjustment(september()?, &adjustment)?;
     let second = list(&store)?;
-    assert_eq!(second.totals(), totals(4, 4));
+    assert_eq!(total(&second), totals(4, 4));
     let [change] = second.changes("")[..] else {
         anyhow::bail!("{:?}", second.changes(""));
     };
@@ -166,4 +173,38 @@ fn test_typed_amount_refuses_what_is_ambiguous() {
     ] {
         assert_eq!(read(text), None, "{text}");
     }
+}
+
+#[test]
+fn test_accrual_list_takes_the_invoices_from_sap() -> Result<()> {
+    let dir = crate::book::test_support::TempDir::new("accrual-sap")?;
+    let mut store = Store::in_memory()?;
+    // The workbook says that 12 and 6 are invoiced; SAP knows more.
+    let postings = [
+        ("W-1/26Q1", -2),
+        ("W-1/26Q2", -4),
+        ("W-9/26Q3", -6),
+        ("W-2/26Q1", -2),
+        ("Bonus Q3", -30),
+    ];
+    let path = dir.file("sap.xlsx", &sap_file(&postings)?)?;
+    store.save_sap(&read_postings(&path)?)?;
+    let first = list(&store)?;
+    // W-1 lacks Q3; W-2 lacks Q2 and Q3.
+    assert_eq!(first.totals().to_invoice, totals(16, 16));
+    assert_eq!(first.totals().accrual, totals(0, 0));
+    let third = september()?.quarter();
+    let link = SplitLink {
+        from: "W-9".to_owned(),
+        quarter: third,
+        to: "W-1".to_owned(),
+        note: "split".to_owned(),
+    };
+    assert_eq!(first.problem(&link), None);
+    store.save_split_link(&link)?;
+    let linked = list(&store)?;
+    assert_eq!(linked.totals().to_invoice, totals(10, 10));
+    let postings = linked.invoices().postings().context("no postings")?;
+    assert_eq!(postings.accrued(third).len(), 1);
+    Ok(())
 }

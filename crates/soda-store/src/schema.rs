@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 10] = [
+pub(crate) const STEPS: [&str; 11] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -270,6 +270,55 @@ pub(crate) const STEPS: [&str; 10] = [
         ifrs TEXT NOT NULL,
         hgb TEXT NOT NULL,
         PRIMARY KEY (file, key)
+    ) STRICT, WITHOUT ROWID;
+",
+    "
+    -- What SAP has posted, from the file that was loaded last.
+    CREATE TABLE sap_file (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        name TEXT NOT NULL,
+        -- The latest posting, in days from 1970-01-01.
+        last_day INTEGER NOT NULL
+    ) STRICT;
+
+    CREATE TABLE sap_invoiced (
+        condition TEXT NOT NULL,
+        year INTEGER NOT NULL,
+        quarter INTEGER NOT NULL CHECK (quarter BETWEEN 1 AND 4),
+        currency TEXT NOT NULL,
+        -- Decimal numbers as text.
+        amount TEXT NOT NULL,
+        euros TEXT NOT NULL,
+        PRIMARY KEY (condition, year, quarter, currency)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE sap_accrual (
+        year INTEGER NOT NULL,
+        quarter INTEGER NOT NULL CHECK (quarter BETWEEN 1 AND 4),
+        -- The month of posting.
+        posted_year INTEGER NOT NULL,
+        posted_month INTEGER NOT NULL CHECK (posted_month BETWEEN 1 AND 12),
+        account TEXT NOT NULL,
+        euros TEXT NOT NULL,
+        PRIMARY KEY (year, quarter, posted_year, posted_month, account)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE sap_loose (
+        text TEXT NOT NULL,
+        account TEXT NOT NULL,
+        count INTEGER NOT NULL,
+        euros TEXT NOT NULL,
+        PRIMARY KEY (text, account)
+    ) STRICT, WITHOUT ROWID;
+
+    -- Invoices that count for another condition than the one they name.
+    CREATE TABLE split_link (
+        invoiced_as TEXT NOT NULL,
+        year INTEGER NOT NULL,
+        quarter INTEGER NOT NULL CHECK (quarter BETWEEN 1 AND 4),
+        counts_for TEXT NOT NULL,
+        note TEXT NOT NULL,
+        PRIMARY KEY (invoiced_as, year, quarter)
     ) STRICT, WITHOUT ROWID;
 ",
 ];

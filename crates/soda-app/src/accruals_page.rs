@@ -2,6 +2,7 @@
 
 mod adjustments;
 mod panel;
+mod sap;
 mod table;
 mod write;
 
@@ -27,7 +28,7 @@ use gpui_kit::{
 use soda_core::{AccrualDecision, AccrualSource, Counts, Month};
 use tracing::error;
 
-use self::{adjustments::Form, table::Rows};
+use self::{adjustments::Form, sap::LinkForm, table::Rows};
 use crate::{
     accruals::{AccrualList, AccrualTab, Remembered, closing_month},
     app::{SharedStore, Today},
@@ -59,9 +60,10 @@ pub(crate) struct AccrualsPage {
     /// Where it shall count.
     counts: Counts,
     form: Form,
+    link: LinkForm,
     writing: bool,
     message: Option<Message>,
-    _subscriptions: [Subscription; 4],
+    _subscriptions: [Subscription; 5],
 }
 
 impl EventEmitter<Closed> for AccrualsPage {}
@@ -77,6 +79,7 @@ impl AccrualsPage {
         cx: &mut Context<Self>,
     ) -> Self {
         let form = Form::new(&list, window, cx);
+        let link = LinkForm::new(list.month().quarter(), window, cx);
         let accounts = store.borrow().accrual_accounts();
         let problem = accounts
             .map(|accounts| form.set_accounts(&accounts, window, cx))
@@ -111,6 +114,7 @@ impl AccrualsPage {
             // The buttons depend on the texts.
             cx.subscribe(&note, redraw),
             cx.subscribe(form.reason(), redraw),
+            cx.subscribe(link.note(), redraw),
         ];
         Self {
             path,
@@ -122,6 +126,7 @@ impl AccrualsPage {
             note,
             counts: Counts::default(),
             form,
+            link,
             writing: false,
             message: problem.map(|error| Message::Error(format!("{error:#}").into())),
             _subscriptions: subscriptions,
@@ -227,6 +232,7 @@ impl AccrualsPage {
                     AccrualTab::Estimates => "Estimates",
                     AccrualTab::Adjustments => "Adjustments",
                     AccrualTab::Changes => "Changes",
+                    AccrualTab::Sap => "SAP",
                 };
                 Button::new(("accruals-tab", index))
                     .ghost()
@@ -318,7 +324,10 @@ impl AccrualsPage {
         let list = self.list(cx);
         let totals = list.totals();
         let unknown = list.closing().unknown();
-        let mut warnings = Vec::new();
+        let (invoices, mut warnings) = match list.invoices().state() {
+            Ok(state) => (Some(state), Vec::new()),
+            Err(warning) => (None, vec![("accruals-no-sap", warning.to_owned())]),
+        };
         if list.month().quarter() >= self.today.quarter {
             warnings.push(("accruals-early", "⚠ The quarter isn't over yet".to_owned()));
         }
@@ -339,8 +348,21 @@ impl AccrualsPage {
                     .min_w_0()
                     .flex_wrap()
                     .gap_x_4()
-                    .child(format!("IFRS: {} EUR", text::amount(totals.ifrs)))
-                    .child(format!("HGB: {} EUR", text::amount(totals.hgb)))
+                    .children(
+                        [
+                            ("To be invoiced", totals.to_invoice),
+                            ("Accrual", totals.accrual),
+                        ]
+                        .map(|(name, part)| {
+                            let (ifrs, hgb) = (text::amount(part.ifrs), text::amount(part.hgb));
+                            format!("{name}: IFRS {ifrs} · HGB {hgb} EUR")
+                        }),
+                    )
+                    .children(
+                        invoices.map(|state| {
+                            div().text_color(cx.theme().muted_foreground).child(state)
+                        }),
+                    )
                     .children(warnings.into_iter().map(|(id, warning)| {
                         div()
                             .id(id)
@@ -378,6 +400,9 @@ impl AccrualsPage {
                 ),
                 None => "No file was written for this closing yet.".to_owned(),
             },
+            AccrualTab::Conditions => "What is due and not invoiced is still to be invoiced; the \
+                                       rest of what is earned is the accrual."
+                .to_owned(),
             _ => return None,
         })
     }
@@ -405,6 +430,7 @@ impl Render for AccrualsPage {
                 AccrualTab::Summary | AccrualTab::Changes => {
                     page.child(div().flex_1().min_h_0().child(table))
                 }
+                AccrualTab::Sap => page.child(self.sap_view(cx)),
                 AccrualTab::Adjustments => page.child(self.adjustments_view(cx)),
                 _ => page.child(beside(table, "accruals-panel", self.panel(cx), cx)),
             })

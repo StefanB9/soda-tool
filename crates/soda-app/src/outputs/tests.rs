@@ -15,6 +15,7 @@ use super::{
 use crate::{
     book::test_support::{TempDir, fill},
     calculating::test_support::output_book,
+    invoices::Invoices,
 };
 
 const DAY: u32 = 20_700;
@@ -31,6 +32,7 @@ fn list(conditions: &[[&str; 4]]) -> Result<OutputList> {
         Vec::new(),
         Recorded::default(),
         Vec::new(),
+        Invoices::default(),
     ))
 }
 
@@ -204,6 +206,7 @@ fn test_files_are_written_remembered_and_offered_once() -> Result<()> {
         Vec::new(),
         Recorded::default(),
         Vec::new(),
+        Invoices::default(),
     );
     assert_eq!(list.chosen().len(), 3);
     list.set_files(store.outputs()?);

@@ -7,19 +7,19 @@ pub(crate) mod tests;
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, BTreeSet},
-    sync::Arc,
 };
 
 use anyhow::{Context, Result};
 use rust_decimal::Decimal;
 use soda_core::{
-    Accounts, AccrualChange, AccrualDecision, AccrualSource, Adjustment, Billed, Calculated,
-    Calculation, Closing, ClosingLine, Counts, Month, OutputBook, Proposals, Quarter, SummaryLine,
-    Totals, accruals, items,
+    Accounts, AccrualChange, AccrualDecision, AccrualSource, Adjustment, Calculated, Calculation,
+    Closing, ClosingLine, Counts, Month, OutputBook, Parts, Proposals, Quarter, SplitLink,
+    SummaryLine, accruals, items,
 };
 use soda_store::{AccrualFile, Recorded, Store};
 
 use self::files::{AccrualOrder, OpenedAccruals};
+use crate::invoices::Invoices;
 
 /// The lists of the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,17 +36,20 @@ pub(crate) enum AccrualTab {
     Adjustments,
     /// What is not as in the last file.
     Changes,
+    /// What accounting has booked, and split conditions.
+    Sap,
 }
 
 impl AccrualTab {
     /// All of them, in order.
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Summary,
         Self::Conditions,
         Self::Drafts,
         Self::Estimates,
         Self::Adjustments,
         Self::Changes,
+        Self::Sap,
     ];
 
     /// Where the lines of the list come from; `None` if it has no lines.
@@ -56,7 +59,7 @@ impl AccrualTab {
             Self::Drafts => Some(AccrualSource::Draft),
             Self::Estimates => Some(AccrualSource::Estimate),
             Self::Adjustments => Some(AccrualSource::Adjustment),
-            Self::Summary | Self::Changes => None,
+            Self::Summary | Self::Changes | Self::Sap => None,
         }
     }
 }
@@ -64,8 +67,9 @@ impl AccrualTab {
 /// What the database knows about a month's closing.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Remembered {
-    /// What went into files that count as invoiced, the oldest file first.
-    billed: Vec<Vec<Billed>>,
+    /// Only what SAP shows counts as invoiced: the books do not have an
+    /// amount before that.
+    invoices: Invoices,
     recorded: Recorded,
     decisions: BTreeMap<String, AccrualDecision>,
     /// Notes from closings before, by key.
@@ -80,12 +84,7 @@ impl Remembered {
     /// Reads everything about a month's closing.
     pub(crate) fn read(store: &Store, month: Month) -> Result<Self> {
         Ok(Self {
-            billed: store
-                .outputs()?
-                .into_iter()
-                .filter(|output| output.used)
-                .map(|output| output.file.lines)
-                .collect(),
+            invoices: Invoices::read(store)?,
             recorded: store.recorded()?,
             decisions: store.accrual_decisions(month)?,
             notes: store.earlier_accrual_notes(month)?,
@@ -104,7 +103,10 @@ pub(crate) fn closing_month(quarter: Quarter) -> Option<Month> {
 /// A closing with everything that decides about it.
 #[derive(Debug, Clone)]
 pub(crate) struct AccrualList {
-    book: Arc<OutputBook>,
+    /// With the workbook's own invoiced amounts.
+    original: OutputBook,
+    /// With those that count.
+    book: OutputBook,
     calculation: Calculation,
     proposals: Proposals,
     remembered: Remembered,
@@ -122,7 +124,8 @@ impl AccrualList {
     /// The closing of a month.
     pub(crate) fn new(opened: OpenedAccruals, remembered: Remembered, month: Month) -> Self {
         let mut list = Self {
-            book: Arc::new(opened.book),
+            book: opened.book.clone(),
+            original: opened.book,
             calculation: opened.calculation,
             proposals: opened.proposals,
             remembered: Remembered::default(),
@@ -142,7 +145,8 @@ impl AccrualList {
         let agreements = remembered.recorded.agreements();
         let year: &[Calculated] = &self.calculation.conditions;
         let so_far = self.calculation.so_far(quarter).with(&agreements);
-        let items = items(&self.book, quarter, &remembered.billed, &BTreeSet::new());
+        self.book = remembered.invoices.apply(&self.original, &self.calculation);
+        let items = items(&self.book, quarter, &[], &BTreeSet::new());
         let accruals = accruals(&self.book, year, &so_far, &items, month);
         self.closing = Closing::new(
             &self.book,
@@ -185,6 +189,26 @@ impl AccrualList {
 
     pub(crate) fn adjustments(&self) -> &[Adjustment] {
         &self.remembered.adjustments
+    }
+
+    /// Where the invoiced amounts come from.
+    pub(crate) fn invoices(&self) -> &Invoices {
+        &self.remembered.invoices
+    }
+
+    /// Conditions that were probably split.
+    pub(crate) fn suggestions(&self) -> Vec<SplitLink> {
+        self.book.split_suggestions()
+    }
+
+    /// Why a link cannot be saved.
+    pub(crate) fn problem(&self, link: &SplitLink) -> Option<String> {
+        self.invoices().problem(&self.original, link)
+    }
+
+    /// The workbook's conditions with the invoices that count.
+    pub(crate) fn book(&self) -> &OutputBook {
+        &self.book
     }
 
     /// The numbers of our companies, for adjustments.
@@ -246,6 +270,7 @@ impl AccrualList {
         match tab {
             AccrualTab::Summary => self.closing.summary().len(),
             AccrualTab::Changes => self.changes.len(),
+            AccrualTab::Sap => self.suggestions().len(),
             _ => self.shown(tab, "").len(),
         }
     }
@@ -268,12 +293,10 @@ impl AccrualList {
     }
 
     /// What is accrued in all.
-    pub(crate) fn totals(&self) -> Totals {
-        let mut totals = Totals::default();
+    pub(crate) fn totals(&self) -> Parts {
+        let mut totals = Parts::default();
         for line in &self.closing.lines {
-            let line = line.totals();
-            totals.ifrs += line.ifrs;
-            totals.hgb += line.hgb;
+            totals += line.parts();
         }
         totals
     }

@@ -82,6 +82,6 @@ pub(super) fn invoiced<'a>(entries: &[Entry<'a>], sap: Decimal) -> Option<Invoic
 }
 
 /// True if a difference comes from rounding each account's line.
-pub(super) fn is_rounding(difference: Decimal) -> bool {
+pub(crate) fn is_rounding(difference: Decimal) -> bool {
     difference.abs() <= Decimal::new(5, 2)
 }

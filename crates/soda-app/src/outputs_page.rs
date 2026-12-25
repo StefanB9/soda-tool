@@ -311,6 +311,10 @@ impl OutputsPage {
         let totals = list.totals();
         let unfinished = list.quarter() >= self.today.quarter;
         let empty = totals.is_empty();
+        let (state, unsure) = match list.invoices().state() {
+            Ok(state) => (state, false),
+            Err(warning) => (warning.to_owned(), true),
+        };
         // Many currencies need several lines; the button stays in view.
         let totals = h_flex()
             .flex_1()
@@ -330,6 +334,17 @@ impl OutputsPage {
                         total.currency
                     ))
             }))
+            .child(
+                div()
+                    .id("outputs-sap")
+                    .test_support()
+                    .text_color(if unsure {
+                        cx.theme().warning
+                    } else {
+                        cx.theme().muted_foreground
+                    })
+                    .child(state),
+            )
             .when(unfinished, |footer| {
                 footer.child(
                     div()

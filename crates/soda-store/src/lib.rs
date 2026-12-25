@@ -10,6 +10,7 @@ mod error;
 mod findings;
 mod outputs;
 mod rules;
+mod sap;
 mod schema;
 mod sources;
 mod supplier;
@@ -27,6 +28,7 @@ pub use crate::{
     error::StoreError,
     findings::Accepted,
     outputs::{NewOutput, Output},
+    sap::SapFile,
 };
 
 /// The setting that holds the autoshipment query.

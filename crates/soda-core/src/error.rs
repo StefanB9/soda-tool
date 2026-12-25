@@ -41,6 +41,17 @@ pub enum CoreError {
         /// What is wrong with it.
         reason: &'static str,
     },
+    /// A posting from SAP cannot be read.
+    #[error("row {row} of the SAP postings has {reason}")]
+    BadPosting {
+        /// The row, counted from 1.
+        row: u32,
+        /// What is wrong with it.
+        reason: &'static str,
+    },
+    /// There are no postings.
+    #[error("the file has no SAP postings")]
+    NoPostings,
 }
 
 #[cfg(test)]
@@ -84,6 +95,14 @@ mod tests {
                 },
                 "row 5 of the file has no amount",
             ),
+            (
+                CoreError::BadPosting {
+                    row: 6,
+                    reason: "no amount",
+                },
+                "row 6 of the SAP postings has no amount",
+            ),
+            (CoreError::NoPostings, "the file has no SAP postings"),
         ] {
             assert_eq!(error.to_string(), message);
         }

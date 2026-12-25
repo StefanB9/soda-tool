@@ -26,7 +26,9 @@ use crate::{
     accruals::files::OpenedAccruals,
     app::SharedStore,
     files::{self, CalculatedBook, Checked, Chosen, Loaded, Saved},
+    invoices::{Invoices, read_postings},
     outputs::OutputList,
+    text,
 };
 
 /// The files were read; [`OpenScreen::take_ready`] has them.
@@ -56,6 +58,7 @@ enum Work {
     Calculate,
     Outputs,
     Accruals,
+    Postings,
 }
 
 /// Which file is being chosen.
@@ -64,6 +67,7 @@ enum Choice {
     Workbook,
     Result,
     Reports,
+    Postings,
 }
 
 /// The first screen.
@@ -75,6 +79,8 @@ pub(crate) struct OpenScreen {
     workbook: Option<PathBuf>,
     result: Option<PathBuf>,
     reports: Vec<PathBuf>,
+    /// The file with the SAP postings that was loaded last, and its last day.
+    postings: Option<(String, u32)>,
     working: Option<Work>,
     ready: Option<Ready>,
     /// What went wrong last.
@@ -95,7 +101,10 @@ impl OpenScreen {
         } else {
             vec![year]
         };
+        // A broken database shows its error once it is used.
+        let postings = store.borrow().sap().ok().flatten();
         Self {
+            postings: postings.map(|file| (file.name, file.postings.last_day)),
             store,
             today,
             years,
@@ -176,6 +185,7 @@ impl OpenScreen {
                 // The user changed their mind.
                 Ok(paths) if paths.is_empty() => {}
                 Ok(paths) => {
+                    this.error = None;
                     match choice {
                         Choice::Workbook => this.workbook = paths.into_iter().next(),
                         Choice::Result => this.result = paths.into_iter().next(),
@@ -185,11 +195,44 @@ impl OpenScreen {
                             this.reports.sort();
                             this.reports.dedup();
                         }
+                        Choice::Postings => {
+                            if let Some(path) = paths.into_iter().next() {
+                                this.load_postings(path, cx);
+                            }
+                        }
                     }
-                    this.error = None;
                     cx.notify();
                 }
                 Err(error) => this.report(Err(error), cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Reads the postings in the background and keeps them in the database.
+    fn load_postings(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.working = Some(Work::Postings);
+        self.note = None;
+        let read = cx.background_spawn(async move { read_postings(&path) });
+        cx.spawn(async move |this, cx| {
+            let read = read.await;
+            this.update(cx, |this, cx| {
+                this.working = None;
+                let saved = read.and_then(|file| {
+                    this.store.borrow_mut().save_sap(&file)?;
+                    Ok(file)
+                });
+                let note = saved.map(|file| {
+                    let last = file.postings.last_day;
+                    info!(
+                        invoiced = file.postings.invoiced.len(),
+                        "loaded the postings"
+                    );
+                    this.postings = Some((file.name, last));
+                    format!("The SAP postings up to {} are saved.", text::day(last)).into()
+                });
+                this.report(note, cx);
             })
             .ok();
         })
@@ -248,17 +291,19 @@ impl OpenScreen {
                         store.accepted()?,
                         store.recorded()?,
                         store.corrections()?,
+                        Invoices::read(&store)?,
                     ))
                 };
                 read()
             };
-            let (files, accepted, recorded, corrections) = match remembered {
+            let (files, accepted, recorded, corrections, invoices) = match remembered {
                 Ok(remembered) => remembered,
                 Err(error) => return self.report(Err(error), cx),
             };
             self.start(Work::Outputs, cx, move || {
                 let opened = files::outputs(&workbook, today)?;
-                let list = OutputList::new(opened, files, accepted, recorded, corrections);
+                let list =
+                    OutputList::new(opened, files, accepted, recorded, corrections, invoices);
                 Ok(Ready::Outputs(workbook, Box::new(list)))
             });
         }
@@ -343,7 +388,7 @@ impl OpenScreen {
             "1",
             "Query",
             text,
-            h_flex().gap_2().children(copy).child(paste),
+            h_flex().flex_wrap().gap_2().children(copy).child(paste),
             cx,
         )
     }
@@ -365,8 +410,16 @@ impl OpenScreen {
                 "open-reports",
                 self.reports.as_slice(),
             ),
-            Choice::Workbook => (
+            Choice::Postings => (
                 "4",
+                "SAP postings",
+                "The file with the current SAP postings, for accruals and accounting. The app \
+                 keeps it until you choose a newer one.",
+                "open-postings",
+                [].as_slice(),
+            ),
+            Choice::Workbook => (
+                "5",
                 "Workbook copy",
                 "A copy of the master file. It stays unchanged: filling writes a new copy, and \
                  checking and calculating only read it.",
@@ -374,23 +427,35 @@ impl OpenScreen {
                 self.workbook.as_slice(),
             ),
         };
-        let names: Vec<String> = paths.iter().map(|path| files::file_name(path)).collect();
+        let loaded = matches!(choice, Choice::Postings);
+        let names: Vec<String> = if loaded {
+            let kept = self.postings.iter();
+            kept.map(|(name, last)| format!("{name}, up to {}", text::day(*last)))
+                .collect()
+        } else {
+            paths.iter().map(|path| files::file_name(path)).collect()
+        };
         let color = if names.is_empty() {
             cx.theme().muted_foreground
         } else {
             cx.theme().foreground
         };
-        let removable = !names.is_empty() && !matches!(choice, Choice::Workbook);
+        let removable = !names.is_empty() && matches!(choice, Choice::Result | Choice::Reports);
         let label = if matches!(choice, Choice::Reports) {
             "Add files…"
         } else {
             "Choose file…"
         };
-        let action = h_flex()
+        let buttons = h_flex()
             .gap_3()
             .child(
                 Button::new(id)
                     .label(label)
+                    .when(loaded, |button| {
+                        button
+                            .loading(self.working == Some(Work::Postings))
+                            .disabled(self.is_busy_with_other(Work::Postings))
+                    })
                     .on_click(cx.listener(move |_, _, _, cx| Self::choose(choice, cx))),
             )
             .when(removable, |action| {
@@ -407,15 +472,14 @@ impl OpenScreen {
                             cx.notify();
                         })),
                 )
-            })
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .text_color(color)
-                    .when(names.is_empty(), |list| list.child("No file chosen"))
-                    .children(names.into_iter().map(|name| div().truncate().child(name))),
-            );
+            });
+        // Long names stay below the buttons.
+        let action = v_flex().gap_1().child(buttons).child(
+            v_flex()
+                .text_color(color)
+                .when(names.is_empty(), |list| list.child("No file chosen"))
+                .children(names.into_iter().map(|name| div().truncate().child(name))),
+        );
         step(number, title, text, action, cx)
     }
 }
@@ -440,7 +504,7 @@ fn step(
     h_flex()
         .items_start()
         .gap_4()
-        .p_4()
+        .p_3()
         .border_1()
         .border_color(theme.border)
         .rounded(theme.radius_lg)
@@ -461,11 +525,11 @@ fn step(
                 .flex_1()
                 // Lets long texts wrap inside the frame.
                 .min_w_0()
-                .gap_2()
+                .gap_1()
                 .child(div().text_base().child(title))
-                .child(div().text_color(theme.muted_foreground).child(text))
-                .child(action),
+                .child(div().text_color(theme.muted_foreground).child(text)),
         )
+        .child(div().w(px(380.)).flex_none().child(action))
 }
 
 impl Render for OpenScreen {
@@ -508,12 +572,13 @@ impl Render for OpenScreen {
             .child(
                 v_flex()
                     .my_auto()
-                    .w(px(640.))
-                    .gap_4()
+                    .w(px(940.))
+                    .gap_3()
                     .child(div().text_2xl().child("Quarterly figures"))
                     .child(self.query_step(cx))
                     .child(self.file_step(Choice::Result, cx))
                     .child(self.file_step(Choice::Reports, cx))
+                    .child(self.file_step(Choice::Postings, cx))
                     .child(self.file_step(Choice::Workbook, cx))
                     .children(
                         self.error.clone().map(|error| {

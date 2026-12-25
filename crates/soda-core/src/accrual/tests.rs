@@ -249,6 +249,8 @@ fn test_accruals_take_off_what_was_invoiced() -> Result<()> {
         (only.condition, only.signed, only.invoiced),
         (0, false, number("2"))
     );
+    // 20 pounds are due in Q3, at 2 for a euro.
+    assert_eq!(only.due, Some(number("10")));
     check(only.open(), "4", "1");
     let first = Month::new(2026, 3).context("March")?;
     let so_far = calculation.so_far(first.quarter());
@@ -261,6 +263,7 @@ fn test_accruals_take_off_what_was_invoiced() -> Result<()> {
     );
     let only = found.first().context("nothing")?;
     assert_eq!(only.invoiced, number("1"), "Q2 is later");
+    assert_eq!(only.due, Some(Decimal::ZERO));
     Ok(())
 }
 

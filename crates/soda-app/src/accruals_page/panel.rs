@@ -112,15 +112,20 @@ fn warnings(line: &ClosingLine) -> impl Iterator<Item = &'static str> {
 }
 
 fn figures(one: &ClosingLine) -> Div {
-    let open = one.open();
+    let (open, parts) = (one.open(), one.parts());
     let mut lines = vec![
         ("Company", one.company.clone()),
         ("Type", one.kind.map_or("Not known", words::kind).to_owned()),
         ("Earned, IFRS", text::amount_or_dash(one.earned.ifrs)),
         ("Earned, HGB", text::amount_or_dash(one.earned.hgb)),
+        ("Due so far", text::amount_or_dash(one.due)),
         ("Invoiced", text::amount(one.invoiced)),
         ("Open, IFRS", text::amount_or_dash(open.ifrs)),
         ("Open, HGB", text::amount_or_dash(open.hgb)),
+        ("To be invoiced, IFRS", text::amount(parts.to_invoice.ifrs)),
+        ("To be invoiced, HGB", text::amount(parts.to_invoice.hgb)),
+        ("Accrual, IFRS", text::amount(parts.accrual.ifrs)),
+        ("Accrual, HGB", text::amount(parts.accrual.hgb)),
         ("Counts for", table::counts(one.counts).to_owned()),
     ];
     if !one.note.is_empty() {

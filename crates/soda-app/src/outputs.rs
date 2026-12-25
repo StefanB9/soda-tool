@@ -25,7 +25,7 @@ use self::{
     corrections::Reason,
     files::{OpenedBook, Order},
 };
-use crate::calculation::CalculationList;
+use crate::{calculation::CalculationList, invoices::Invoices};
 
 /// The lists of amounts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +75,7 @@ pub(crate) struct OutputList {
     items: Vec<OutputItem>,
     /// By quarter, then the oldest first.
     corrections: Vec<SavedCorrection>,
+    invoices: Invoices,
     /// The ticks the user set or removed.
     ticks: HashMap<(usize, Quarter), bool>,
 }
@@ -87,16 +88,19 @@ impl OutputList {
         accepted: Vec<Accepted>,
         recorded: Recorded,
         corrections: Vec<SavedCorrection>,
+        invoices: Invoices,
     ) -> Self {
         let quarter = opened.book.quarter;
+        let book = invoices.apply(&opened.book, &opened.calculation);
         let conditions = CalculationList::new(opened.calculation, quarter, accepted, recorded);
         let mut list = Self {
             workbook: Arc::new(opened.workbook),
-            book: Arc::new(opened.book),
+            book: Arc::new(book),
             doubted: conditions.unconfirmed(),
             files: Vec::new(),
             items: Vec::new(),
             corrections,
+            invoices,
             ticks: HashMap::new(),
         };
         list.set_files(files);
@@ -105,13 +109,19 @@ impl OutputList {
 
     /// Looks again what is open with these files.
     pub(crate) fn set_files(&mut self, files: Vec<Output>) {
-        let billed: Vec<_> = files
+        let mut billed: Vec<_> = files
             .iter()
             .filter(|output| output.used)
             .map(|output| output.file.lines.clone())
             .collect();
+        self.invoices.follow(&mut billed);
         self.items = items(&self.book, self.book.quarter, &billed, &self.doubted);
         self.files = files;
+    }
+
+    /// Where the invoiced amounts come from.
+    pub(crate) fn invoices(&self) -> &Invoices {
+        &self.invoices
     }
 
     /// The files, the oldest first.

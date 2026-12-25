@@ -2,8 +2,24 @@
 
 use rust_decimal::Decimal;
 
-use super::{Accounts, Closing, Source, Totals, cents};
-use crate::output::{OutputCell, OutputKind, OutputSheet};
+use super::{Accounts, Closing, Parts, Source, Totals};
+use crate::output::{OutputCell, OutputKind, OutputSheet, cents};
+
+/// The headers of the amounts.
+const AMOUNTS: [&str; 6] = [
+    "To be invoiced IFRS €",
+    "To be invoiced HGB €",
+    "Accrual IFRS €",
+    "Accrual HGB €",
+    "Total IFRS €",
+    "Total HGB €",
+];
+
+fn amounts(parts: &Parts) -> impl Iterator<Item = OutputCell> {
+    [parts.to_invoice, parts.accrual, parts.total()]
+        .into_iter()
+        .flat_map(|totals| [amount(totals.ifrs), amount(totals.hgb)])
+}
 
 impl Closing {
     /// The sheets of the file: a summary, and every line that counts.
@@ -16,30 +32,29 @@ impl Closing {
         let mut rows = Vec::with_capacity(summary.len() + 3);
         let month = format!("{:02}/{}", self.month.number(), self.month.year());
         rows.push(vec![text("Accruals up to"), text(&month)]);
-        rows.push(texts(&[
-            "Company", "Account", "Type", "Supplier", "IFRS €", "HGB €",
-        ]));
-        let mut total = Totals::default();
+        let mut head = texts(&["Company", "Account", "Type", "Supplier"]);
+        head.extend(texts(&AMOUNTS));
+        rows.push(head);
+        let mut total = Parts::default();
         for line in &summary {
-            total.ifrs += line.ifrs;
-            total.hgb += line.hgb;
-            rows.push(vec![
+            total += line.parts;
+            let mut row = vec![
                 text(&line.company),
                 text(accounts.of(line.kind)),
                 text(name(line.kind)),
                 text(&line.supplier),
-                amount(line.ifrs),
-                amount(line.hgb),
-            ]);
+            ];
+            row.extend(amounts(&line.parts));
+            rows.push(row);
         }
-        rows.push(vec![
+        let mut last = vec![
             text("Total"),
             OutputCell::Empty,
             OutputCell::Empty,
             OutputCell::Empty,
-            amount(total.ifrs),
-            amount(total.hgb),
-        ]);
+        ];
+        last.extend(amounts(&total));
+        rows.push(last);
         OutputSheet {
             name: "Summary".to_owned(),
             rows,
@@ -47,7 +62,7 @@ impl Closing {
     }
 
     fn details_sheet(&self, accounts: &Accounts) -> OutputSheet {
-        let mut rows = vec![texts(&[
+        let mut head = texts(&[
             "Company",
             "Account",
             "Type",
@@ -57,16 +72,17 @@ impl Closing {
             "Source",
             "Earned IFRS €",
             "Earned HGB €",
+            "Due €",
             "Invoiced €",
             "Remark",
-            "Accrual IFRS €",
-            "Accrual HGB €",
-        ])];
+        ]);
+        head.extend(texts(&AMOUNTS));
+        let mut rows = vec![head];
         let known =
             |value: Option<Decimal>| value.map_or(OutputCell::Empty, |value| amount(cents(value)));
         for line in &self.lines {
-            let totals = line.totals();
-            if totals == Totals::default() && !line.is_unknown() {
+            let parts = line.parts();
+            if line.totals() == Totals::default() && !line.is_unknown() {
                 continue;
             }
             let remark = match (line.is_unknown(), line.note.trim()) {
@@ -74,7 +90,7 @@ impl Closing {
                 (true, "") => "Not included: cannot be calculated".to_owned(),
                 (true, note) => format!("Not included: cannot be calculated. {note}"),
             };
-            rows.push(vec![
+            let mut row = vec![
                 text(&line.company),
                 text(line.kind.map_or("", |kind| accounts.of(kind))),
                 text(line.kind.map_or("", name)),
@@ -89,11 +105,12 @@ impl Closing {
                 }),
                 known(line.earned.ifrs),
                 known(line.earned.hgb),
+                known(line.due),
                 known(Some(line.invoiced)),
                 text(&remark),
-                amount(totals.ifrs),
-                amount(totals.hgb),
-            ]);
+            ];
+            row.extend(amounts(&parts));
+            rows.push(row);
         }
         OutputSheet {
             name: "Details".to_owned(),
