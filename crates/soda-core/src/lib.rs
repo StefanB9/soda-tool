@@ -31,7 +31,11 @@ mod vat;
 use rust_decimal::Decimal;
 
 pub use crate::{
-    accrual::{Accrual, Earned, Month, accruals, earned},
+    accrual::{
+        Accounts, Accrual, AccrualChange, Adjustment, Closing, ClosingLine, Counts,
+        Decision as AccrualDecision, Draft, Earned, Estimate, KeptLine, Month, ProposalSheets,
+        Proposals, Source as AccrualSource, SummaryLine, Totals, accruals, earned,
+    },
     amount::{AmountFormula, amount_text},
     calculate::{
         Agreements, Calculated, Calculation, CalculationSheets, Combined, Invoicing, Level,

@@ -1,18 +1,27 @@
 //! What suppliers owe up to a month and have not been invoiced for.
 
+mod closing;
+mod proposals;
+#[cfg(test)]
+mod tests;
+
 use std::collections::HashMap;
 
 use rust_decimal::Decimal;
 
+pub use self::{
+    closing::{
+        Accounts, AccrualChange, Adjustment, Closing, ClosingLine, Counts, Decision, KeptLine,
+        Source, SummaryLine, Totals,
+    },
+    proposals::{Draft, Estimate, ProposalSheets, Proposals},
+};
 use crate::{
     calculate::{Calculated, Calculation, Invoicing, Terms, Unit, results},
     calendar,
     output::{OutputBook, OutputItem, Period},
     quarter::Quarter,
 };
-
-#[cfg(test)]
-mod tests;
 
 /// The month up to which amounts are earned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
