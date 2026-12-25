@@ -34,8 +34,9 @@ use rust_decimal::Decimal;
 pub use crate::{
     accrual::{
         Accounts, Accrual, AccrualChange, Adjustment, Closing, ClosingLine, Counts,
-        Decision as AccrualDecision, Draft, Earned, Estimate, KeptLine, Month, Parts,
-        ProposalSheets, Proposals, Source as AccrualSource, SummaryLine, Totals, accruals, earned,
+        Decision as AccrualDecision, Draft, Earned, Estimate, KeptLine, Missing, MissingReports,
+        Month, Parts, ProposalSheets, Proposals, Source as AccrualSource, SummaryLine, Totals,
+        accruals, earned, no_purchases, no_purchases_key,
     },
     amount::{AmountFormula, amount_text},
     calculate::{

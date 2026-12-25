@@ -5,7 +5,7 @@ mod sheets;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rust_decimal::Decimal;
 
@@ -105,6 +105,24 @@ pub struct Closing {
     pub lines: Vec<ClosingLine>,
 }
 
+/// The start of the keys of suppliers that nothing was bought from.
+const NO_PURCHASES: &str = "no-purchases|";
+
+/// The key of the decision that nothing was bought from a supplier. It
+/// applies if it counts for IFRS and has a note.
+pub fn no_purchases_key(supplier: &str) -> String {
+    format!("{NO_PURCHASES}{supplier}")
+}
+
+/// The suppliers that nothing was bought from, as the user decided.
+pub fn no_purchases(decisions: &BTreeMap<String, Decision>) -> BTreeSet<&str> {
+    decisions
+        .iter()
+        .filter(|(_, decision)| decision.counts.ifrs && !decision.note.trim().is_empty())
+        .filter_map(|(key, _)| key.strip_prefix(NO_PURCHASES))
+        .collect()
+}
+
 /// What a decision lets count: nothing without a note.
 fn decided(decisions: &BTreeMap<String, Decision>, key: &str) -> Decision {
     let mut decision = decisions.get(key).cloned().unwrap_or_default();
@@ -135,6 +153,7 @@ fn estimated(
                 ifrs: amount,
                 hgb: amount,
             },
+            missing: None,
             due: None,
             invoiced: Decimal::ZERO,
             counts: decision.counts,
@@ -201,6 +220,7 @@ impl Closing {
                 condition: condition.id.clone(),
                 description: condition.description.clone(),
                 earned: accrual.earned,
+                missing: accrual.missing,
                 due: accrual.due.filter(|_| accrual.signed),
                 invoiced: accrual.invoiced,
                 counts: decision.counts,
@@ -223,6 +243,7 @@ impl Closing {
                     ifrs: amount,
                     hgb: amount,
                 },
+                missing: None,
                 due: None,
                 invoiced: Decimal::ZERO,
                 counts: decision.counts,
@@ -248,6 +269,7 @@ impl Closing {
                     ifrs: amount,
                     hgb: amount,
                 },
+                missing: None,
                 due: None,
                 invoiced: Decimal::ZERO,
                 counts: adjustment.counts,

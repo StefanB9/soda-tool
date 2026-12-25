@@ -7,7 +7,9 @@ use gpui_kit::{Context, TestAppContext, Window};
 
 use super::{super::*, Harness, check};
 use crate::{
-    accruals::AccrualTab, calculating::test_support::output_book, invoices::test_support::sap_file,
+    accruals::AccrualTab,
+    calculating::test_support::{output_book, output_book_without_q3},
+    invoices::test_support::sap_file,
 };
 
 impl Harness<'_> {
@@ -184,6 +186,29 @@ fn accruals_suggest_a_split(cx: &mut TestAppContext) -> Result<()> {
 #[gpui_kit::test]
 fn test_accruals_take_invoices_from_sap_and_link_a_split(cx: &mut TestAppContext) {
     check(&accruals_take_invoices_from_sap_and_link_a_split(cx));
+}
+
+fn accruals_estimate_until_nothing_was_bought(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("missing-reports", cx)?;
+    let bytes = output_book_without_q3(&[["W-1", "", "0", ""]])?;
+    let book = app.dir.file("accruals.xlsx", &bytes)?;
+    app.choose("open-workbook", book)?;
+    app.click("open-accruals")?;
+    app.first_line(AccrualTab::Missing)?;
+    app.click("accruals-no-purchases")?;
+    app.click("accruals-why")?;
+    app.type_text("delisted in July")?;
+    app.click("accruals-decide")?;
+    assert!(!app.shows("accruals-error")?);
+    let mut estimated = true;
+    app.on_accruals(|page, _, cx| estimated = page.is_estimated(cx))?;
+    assert!(!estimated, "nothing was bought");
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn test_accruals_estimate_until_nothing_was_bought(cx: &mut TestAppContext) {
+    check(&accruals_estimate_until_nothing_was_bought(cx));
 }
 
 #[gpui_kit::test]

@@ -90,6 +90,15 @@ pub(crate) mod test_support {
     /// has Q1 and Q2. Each has a number, "Service" or another kind, what
     /// Excel wants to invoice for Q3 and what SAP shows for it; 6 is right.
     pub(crate) fn output_book(conditions: &[[&str; 4]]) -> Result<Vec<u8>> {
+        outputs(conditions, "Acme-X", "300")
+    }
+
+    /// The same before the purchases of Q3 are known.
+    pub(crate) fn output_book_without_q3(conditions: &[[&str; 4]]) -> Result<Vec<u8>> {
+        outputs(conditions, "Acme-late", "0")
+    }
+
+    fn outputs(conditions: &[[&str; 4]], marker: &str, third: &str) -> Result<Vec<u8>> {
         const EXTRA: [&str; 20] = [
             "Contractor",
             "SAP No.",
@@ -122,7 +131,7 @@ pub(crate) mod test_support {
                 let calculated = [
                     id,
                     "Acme",
-                    "Acme-X",
+                    marker,
                     "EUR",
                     "Bonus",
                     "quarterly",
@@ -161,7 +170,7 @@ pub(crate) mod test_support {
                     kind,
                     "100",
                     "200",
-                    "300",
+                    third,
                     "0",
                     "",
                     "2",
@@ -239,6 +248,7 @@ pub(crate) mod test_support {
                         "Sum of PV 2026 YE (est.)",
                     ],
                     &["Acme-X", "100", "200", "300", "0", "800", "1000"],
+                    &["Acme-late", "100", "200", "0", "0", "800", "1000"],
                 ],
             ),
             (

@@ -49,6 +49,14 @@ const CHANGES: [Head; 7] = [
     ("HGB now", 130., true),
 ];
 
+const MISSING: [Head; 5] = [
+    ("Supplier", 240., false),
+    ("Missing since", 120., false),
+    ("Conditions", 100., true),
+    ("Depends on it €", 150., true),
+    ("Now", 170., false),
+];
+
 /// The closing and which of its lines are shown.
 pub(super) struct Rows {
     pub(super) list: AccrualList,
@@ -155,6 +163,26 @@ impl Rows {
                     (None, texts)
                 })
                 .collect(),
+            AccrualTab::Missing => self
+                .list
+                .missing(search)
+                .into_iter()
+                .map(|(index, one)| {
+                    let now = if one.estimated {
+                        "Estimated"
+                    } else {
+                        "No purchases"
+                    };
+                    let texts = texts([
+                        one.supplier.clone(),
+                        text::quarter(one.since),
+                        one.conditions.to_string(),
+                        text::amount(one.amount),
+                        now.to_owned(),
+                    ]);
+                    (Some(index), texts)
+                })
+                .collect(),
             tab => self
                 .list
                 .shown(tab, search)
@@ -168,6 +196,7 @@ impl Rows {
         match self.tab {
             AccrualTab::Summary => &SUMMARY,
             AccrualTab::Changes => &CHANGES,
+            AccrualTab::Missing => &MISSING,
             _ => &LINES,
         }
     }

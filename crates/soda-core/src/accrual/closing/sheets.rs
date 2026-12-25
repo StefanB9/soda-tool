@@ -2,7 +2,7 @@
 
 use rust_decimal::Decimal;
 
-use super::{Accounts, Closing, Parts, Source, Totals};
+use super::{Accounts, Closing, ClosingLine, Parts, Source, Totals};
 use crate::output::{OutputCell, OutputKind, OutputSheet, cents};
 
 /// The headers of the amounts.
@@ -85,11 +85,7 @@ impl Closing {
             if line.totals() == Totals::default() && !line.is_unknown() {
                 continue;
             }
-            let remark = match (line.is_unknown(), line.note.trim()) {
-                (false, note) => note.to_owned(),
-                (true, "") => "Not included: cannot be calculated".to_owned(),
-                (true, note) => format!("Not included: cannot be calculated. {note}"),
-            };
+            let remark = remark(line);
             let mut row = vec![
                 text(&line.company),
                 text(line.kind.map_or("", |kind| accounts.of(kind))),
@@ -117,6 +113,26 @@ impl Closing {
             rows,
         }
     }
+}
+
+/// What a reader of the file should know about a line.
+fn remark(line: &ClosingLine) -> String {
+    let mut remarks = Vec::new();
+    if line.is_unknown() {
+        remarks.push("Not included: cannot be calculated".to_owned());
+    }
+    if let Some(missing) = line.missing {
+        let (number, year) = (missing.since.number(), missing.since.year());
+        remarks.push(if missing.estimated {
+            format!("Purchases missing since Q{number} {year}, partly estimated")
+        } else {
+            format!("No purchases since Q{number} {year}")
+        });
+    }
+    if !line.note.trim().is_empty() {
+        remarks.push(line.note.trim().to_owned());
+    }
+    remarks.join(". ")
 }
 
 fn name(kind: OutputKind) -> &'static str {

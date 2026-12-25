@@ -6,7 +6,7 @@ use super::{
     *,
 };
 use crate::{
-    calculating::test_support::output_book,
+    calculating::test_support::{output_book, output_book_without_q3},
     invoices::{read_postings, test_support::sap_file},
 };
 
@@ -112,6 +112,28 @@ fn test_accrual_list_counts_a_ticked_estimate() -> Result<()> {
     let reminder = ticked.decision(&key);
     assert_eq!(reminder.counts, Counts::default(), "it is asked again");
     assert_eq!(reminder.note, "agreed by mail");
+    Ok(())
+}
+
+#[test]
+fn test_accrual_list_estimates_missing_purchases() -> Result<()> {
+    let store = Store::in_memory()?;
+    let bytes = output_book_without_q3(&[["W-1", "", "0", ""], ["W-2", "", "0", ""]])?;
+    let opened = open_accruals(bytes, september()?.quarter())?;
+    let mut list = AccrualList::open(opened, &store)?;
+    // 2% of 1000 a year: 300 were bought, and 250 are expected in Q3. 6 are
+    // invoiced for each of the two.
+    assert_eq!(total(&list), totals(10, 0));
+    assert_eq!(list.count(AccrualTab::Missing), 1);
+    assert_eq!(list.missing("bolt"), []);
+    let (_, one) = *list.missing("acme").first().context("nothing is missing")?;
+    assert_eq!((one.since.number(), one.conditions), (3, 2));
+    assert_eq!(one.amount, Decimal::from(10));
+    let key = list.key(AccrualTab::Missing, 0).context("no key")?;
+    store.save_accrual_decision(september()?, &key, &tick("delisted in July"))?;
+    list.set(Remembered::read(&store, september()?)?, september()?);
+    assert_eq!(total(&list), totals(0, 0));
+    assert_eq!(list.count(AccrualTab::Missing), 1, "it can be undone");
     Ok(())
 }
 

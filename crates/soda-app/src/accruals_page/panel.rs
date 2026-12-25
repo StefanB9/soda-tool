@@ -51,6 +51,38 @@ impl AccrualsPage {
             })
     }
 
+    /// A supplier whose purchases were never reported.
+    pub(super) fn missing_panel(&self, cx: &Context<Self>) -> Div {
+        let muted = cx.theme().muted_foreground;
+        let missing = self.list(cx).missing("");
+        let one = self.selected.and_then(|index| missing.get(index));
+        let Some((_, one)) = one else {
+            return v_flex()
+                .p_4()
+                .text_color(muted)
+                .child("Select a supplier to say that nothing was bought.");
+        };
+        let ticked = self.counts.ifrs;
+        let empty = self.note.read(cx).value().trim().is_empty();
+        v_flex()
+            .p_4()
+            .gap_3()
+            .child(div().text_base().child(one.supplier.clone()))
+            .child(line("Missing since", text::quarter(one.since)))
+            .child(line("Conditions", one.conditions.to_string()))
+            .child(line("Depends on it, IFRS", text::amount(one.amount)))
+            .child(
+                Checkbox::new("accruals-no-purchases")
+                    .label("No purchases: nothing is estimated")
+                    .checked(ticked)
+                    .on_change(cx.listener(|this, ticked: &bool, _, cx| {
+                        this.counts.ifrs = *ticked;
+                        cx.notify();
+                    })),
+            )
+            .child(self.note_and_save(ticked && empty, cx))
+    }
+
     fn decision(&self, cx: &Context<Self>) -> Div {
         let counts = self.counts;
         let missing = counts != Counts::default() && self.note.read(cx).value().trim().is_empty();
@@ -78,28 +110,31 @@ impl AccrualsPage {
                             })),
                     ),
             )
+            .child(self.note_and_save(missing, cx))
+    }
+
+    /// Where the user types why, and saves it.
+    fn note_and_save(&self, missing: bool, cx: &Context<Self>) -> Div {
+        h_flex()
+            .gap_2()
             .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .id("accruals-why")
-                            .test_support()
-                            .flex_1()
-                            .child(Input::new(&self.note)),
-                    )
-                    .child(
-                        Button::new("accruals-decide")
-                            .primary()
-                            .label("Save")
-                            .disabled(missing)
-                            .on_click(cx.listener(|this, _, _, cx| this.decide(cx))),
-                    ),
+                div()
+                    .id("accruals-why")
+                    .test_support()
+                    .flex_1()
+                    .child(Input::new(&self.note)),
+            )
+            .child(
+                Button::new("accruals-decide")
+                    .primary()
+                    .label("Save")
+                    .disabled(missing)
+                    .on_click(cx.listener(|this, _, _, cx| this.decide(cx))),
             )
     }
 }
 
-fn warnings(line: &ClosingLine) -> impl Iterator<Item = &'static str> {
+fn warnings(line: &ClosingLine) -> impl Iterator<Item = String> {
     let open = line.open();
     let below = open.ifrs.is_some_and(|open| open.is_sign_negative());
     [
@@ -109,6 +144,18 @@ fn warnings(line: &ClosingLine) -> impl Iterator<Item = &'static str> {
     ]
     .into_iter()
     .flatten()
+    .map(str::to_owned)
+    .chain(line.missing.map(|missing| {
+        let since = text::quarter(missing.since);
+        if missing.estimated {
+            let amount = text::amount(missing.amount);
+            format!(
+                "Purchases are missing since {since}. {amount} of the IFRS amount is estimated."
+            )
+        } else {
+            format!("No purchases since {since}.")
+        }
+    }))
 }
 
 fn figures(one: &ClosingLine) -> Div {

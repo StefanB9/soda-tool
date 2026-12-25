@@ -2,9 +2,12 @@ use anyhow::{Context, Result};
 use proptest::prelude::*;
 
 use super::*;
-use crate::output::{
-    OutputCell, OutputSheet,
-    tests::{book, line},
+use crate::{
+    accrual::Missing,
+    output::{
+        OutputCell, OutputSheet,
+        tests::{book, line},
+    },
 };
 
 fn number(text: &str) -> Decimal {
@@ -23,6 +26,7 @@ fn accrual(condition: usize, signed: bool, ifrs: &str, hgb: &str, invoiced: &str
         condition,
         signed,
         earned: both(ifrs, hgb),
+        missing: None,
         due: None,
         invoiced: number(invoiced),
     }
@@ -281,6 +285,54 @@ fn test_closing_sheets_agree() -> Result<()> {
 }
 
 #[test]
+fn test_closing_lists_missing_purchases_by_supplier() -> Result<()> {
+    let since = |number, amount: &str| -> Result<Option<Missing>> {
+        Ok(Some(Missing {
+            since: crate::Quarter::new(2026, number).context("a quarter")?,
+            amount: amount.parse()?,
+            estimated: true,
+        }))
+    };
+    let accruals = [
+        Accrual {
+            missing: since(3, "4")?,
+            ..accrual(0, true, "12", "6", "2")
+        },
+        Accrual {
+            missing: since(2, "1")?,
+            ..accrual(1, true, "50", "40", "0")
+        },
+    ];
+    let open = closing(&accruals, &Proposals::default(), &[], &[])?;
+    let found = open.missing();
+    let [only] = found.as_slice() else {
+        anyhow::bail!("{found:?}");
+    };
+    assert_eq!((only.supplier.as_str(), only.conditions), ("Acme", 2));
+    assert_eq!((only.since.number(), only.amount), (2, number("5")));
+    assert!(only.estimated);
+    let [_, details] = open.sheets(&Accounts::default());
+    let remark = details.rows.get(1).and_then(|row| row.get(11));
+    let expected = "Purchases missing since Q3 2026, partly estimated";
+    assert_eq!(remark, Some(&OutputCell::Text(expected.to_owned())));
+    let ticks = [
+        (no_purchases_key("Acme"), decision(IFRS)),
+        (
+            no_purchases_key("Bolt"),
+            Decision {
+                note: " ".to_owned(),
+                ..decision(IFRS)
+            },
+        ),
+        (no_purchases_key("Dune"), decision(Counts::default())),
+        ("draft|W-2".to_owned(), decision(IFRS)),
+    ]
+    .into();
+    assert_eq!(no_purchases(&ticks), ["Acme"].into());
+    Ok(())
+}
+
+#[test]
 fn test_closing_says_what_changed() -> Result<()> {
     let first = closing(
         &[
@@ -336,6 +388,7 @@ proptest! {
                     ifrs: Some(Decimal::new(earned.into(), digits)),
                     hgb: Some(Decimal::new(earned.into(), digits)),
                 },
+                missing: None,
                 due: due.map(|due| Decimal::new(due.into(), 3)),
                 invoiced: Decimal::new(invoiced.into(), 2),
             })

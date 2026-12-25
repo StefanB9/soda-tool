@@ -6,7 +6,7 @@ use rust_decimal::Decimal;
 
 use super::Counts;
 use crate::{
-    accrual::Earned,
+    accrual::{Earned, Missing},
     output::{OutputKind, cents},
 };
 
@@ -42,6 +42,8 @@ pub struct ClosingLine {
     pub description: String,
     /// What is earned up to the month.
     pub earned: Earned,
+    /// Purchases that were never reported.
+    pub missing: Option<Missing>,
     /// What was due by then; `None` if nothing can be invoiced or it is not
     /// known.
     pub due: Option<Decimal>,

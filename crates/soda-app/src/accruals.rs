@@ -13,8 +13,8 @@ use anyhow::{Context, Result};
 use rust_decimal::Decimal;
 use soda_core::{
     Accounts, AccrualChange, AccrualDecision, AccrualSource, Adjustment, Calculated, Calculation,
-    Closing, ClosingLine, Counts, Month, OutputBook, Parts, Proposals, Quarter, SplitLink,
-    SummaryLine, accruals, items,
+    Closing, ClosingLine, Counts, MissingReports, Month, OutputBook, Parts, Proposals, Quarter,
+    SplitLink, SummaryLine, accruals, items, no_purchases, no_purchases_key,
 };
 use soda_store::{AccrualFile, Recorded, Store};
 
@@ -38,11 +38,13 @@ pub(crate) enum AccrualTab {
     Changes,
     /// What accounting has booked, and split conditions.
     Sap,
+    /// Suppliers whose purchases were never reported.
+    Missing,
 }
 
 impl AccrualTab {
     /// All of them, in order.
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::Summary,
         Self::Conditions,
         Self::Drafts,
@@ -50,6 +52,7 @@ impl AccrualTab {
         Self::Adjustments,
         Self::Changes,
         Self::Sap,
+        Self::Missing,
     ];
 
     /// Where the lines of the list come from; `None` if it has no lines.
@@ -59,7 +62,7 @@ impl AccrualTab {
             Self::Drafts => Some(AccrualSource::Draft),
             Self::Estimates => Some(AccrualSource::Estimate),
             Self::Adjustments => Some(AccrualSource::Adjustment),
-            Self::Summary | Self::Changes | Self::Sap => None,
+            Self::Summary | Self::Changes | Self::Sap | Self::Missing => None,
         }
     }
 }
@@ -112,6 +115,7 @@ pub(crate) struct AccrualList {
     remembered: Remembered,
     closing: Closing,
     changes: Vec<AccrualChange>,
+    missing: Vec<MissingReports>,
 }
 
 impl AccrualList {
@@ -134,6 +138,7 @@ impl AccrualList {
                 lines: Vec::new(),
             },
             changes: Vec::new(),
+            missing: Vec::new(),
         };
         list.set(remembered, month);
         list
@@ -147,7 +152,14 @@ impl AccrualList {
         let so_far = self.calculation.so_far(quarter).with(&agreements);
         self.book = remembered.invoices.apply(&self.original, &self.calculation);
         let items = items(&self.book, quarter, &[], &BTreeSet::new());
-        let accruals = accruals(&self.book, year, &so_far, &items, month);
+        let accruals = accruals(
+            &self.book,
+            year,
+            &so_far,
+            &items,
+            month,
+            &no_purchases(&remembered.decisions),
+        );
         self.closing = Closing::new(
             &self.book,
             &accruals,
@@ -156,6 +168,7 @@ impl AccrualList {
             &remembered.adjustments,
             month,
         );
+        self.missing = self.closing.missing();
         self.changes = remembered
             .last
             .as_ref()
@@ -194,6 +207,26 @@ impl AccrualList {
     /// Where the invoiced amounts come from.
     pub(crate) fn invoices(&self) -> &Invoices {
         &self.remembered.invoices
+    }
+
+    /// The suppliers with missing purchases that fit the search, with their
+    /// positions.
+    pub(crate) fn missing(&self, search: &str) -> Vec<(usize, &MissingReports)> {
+        self.missing
+            .iter()
+            .enumerate()
+            .filter(|(_, one)| fits(search, &[&one.supplier]))
+            .collect()
+    }
+
+    /// The key of the decision about a line of a list.
+    pub(crate) fn key(&self, tab: AccrualTab, index: usize) -> Option<String> {
+        if tab == AccrualTab::Missing {
+            let one = self.missing.get(index)?;
+            Some(no_purchases_key(&one.supplier))
+        } else {
+            Some(self.line(index)?.key.clone())
+        }
     }
 
     /// Conditions that were probably split.
@@ -271,6 +304,7 @@ impl AccrualList {
             AccrualTab::Summary => self.closing.summary().len(),
             AccrualTab::Changes => self.changes.len(),
             AccrualTab::Sap => self.suggestions().len(),
+            AccrualTab::Missing => self.missing.len(),
             _ => self.shown(tab, "").len(),
         }
     }

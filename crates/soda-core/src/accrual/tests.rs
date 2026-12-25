@@ -100,7 +100,7 @@ fn up_to(calculation: &Calculation, period: Option<Period>, month: u8) -> Result
     let so_far = calculation.so_far(month.quarter()).with(&agreements);
     let year = calculation.conditions.first().context("no condition")?;
     let so_far = so_far.first().context("no condition")?;
-    Ok(earned(year, so_far, period, month))
+    Ok(earned(year, so_far, period, month, true))
 }
 
 fn check(earned: Earned, ifrs: &str, hgb: &str) {
@@ -206,6 +206,62 @@ fn test_earned_is_unknown_without_a_result() -> Result<()> {
     Ok(())
 }
 
+/// The terms with these purchases a quarter.
+fn bought_in(volumes: [&str; 4]) -> Terms {
+    Terms {
+        volumes: volumes.map(number),
+        ..terms()
+    }
+}
+
+#[test]
+fn test_missing_purchases_are_estimated_under_ifrs_only() -> Result<()> {
+    // 2% of the 1000 expected; every empty quarter counts as 250 of them.
+    for (volumes, month, ifrs, hgb) in [
+        (["0", "0", "0", "0"], 9, "15", "0"),
+        (["200", "0", "0", "0"], 9, "14", "2"),
+        (["200", "200", "0", "0"], 9, "13", "4"),
+        (["200", "200", "0", "0"], 6, "8", "4"),
+        // Never more than the year.
+        (["900", "0", "0", "0"], 9, "20", "18"),
+        // More than expected was bought; nothing is taken away.
+        (["1100", "0", "0", "0"], 9, "22", "22"),
+        // A quarter before others with purchases was really empty.
+        (["0", "200", "200", "0"], 9, "8", "4"),
+        (["0", "200", "0", "0"], 3, "0", "0"),
+    ] {
+        let found = up_to(&calculated(&bought_in(volumes), "1"), None, month)?;
+        check(found, ifrs, hgb);
+    }
+    Ok(())
+}
+
+#[test]
+fn test_missing_purchases_say_since_when() -> Result<()> {
+    let year = |terms: &Terms| calculated(terms, "2").conditions;
+    let quarter = |number| Quarter::new(2026, number).context("a quarter");
+    let find = |terms: &Terms| -> Result<Option<Missing>> {
+        let conditions = year(terms);
+        let condition = conditions.first().context("no condition")?;
+        Ok(missing(condition, quarter(3)?))
+    };
+    let found = find(&bought_in(["200", "0", "0", "0"]))?.context("Q2 is missing")?;
+    // 500 of 1000 are estimated, worth 20 pounds a year, at 2 for a euro.
+    assert_eq!((found.since, found.amount), (quarter(2)?, number("5")));
+    assert_eq!(find(&terms())?, None);
+    let without_base = Terms {
+        estimate: Decimal::ZERO,
+        ..bought_in(["0", "0", "0", "0"])
+    };
+    assert_eq!(find(&without_base)?, None);
+    let fixed = Terms {
+        volumes: [Decimal::ZERO; 4],
+        ..fixed(&[("0", "120")])
+    };
+    assert_eq!(find(&fixed)?, None, "it does not depend on purchases");
+    Ok(())
+}
+
 #[test]
 fn test_month_knows_its_quarter() -> Result<()> {
     let last = Month::new(2026, 12).context("December")?;
@@ -240,6 +296,7 @@ fn test_accruals_take_off_what_was_invoiced() -> Result<()> {
         &so_far.conditions,
         &items,
         month,
+        &BTreeSet::new(),
     );
     // W-2 is not calculated, so nothing can be said about it.
     let [only] = found.as_slice() else {
@@ -260,6 +317,7 @@ fn test_accruals_take_off_what_was_invoiced() -> Result<()> {
         &so_far.conditions,
         &items,
         first,
+        &BTreeSet::new(),
     );
     let only = found.first().context("nothing")?;
     assert_eq!(only.invoiced, number("1"), "Q2 is later");
@@ -272,7 +330,7 @@ proptest! {
 
     #[test]
     fn test_earned_never_exceeds_the_year(
-        volumes in prop::array::uniform4(0_u32..1_000_000),
+        volumes in prop::array::uniform4(prop_oneof![Just(0), 0_u32..1_000_000]),
         from in 0_u32..4_000_000,
         month in 1_u8..=12,
     ) {

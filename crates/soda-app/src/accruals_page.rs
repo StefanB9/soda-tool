@@ -144,7 +144,8 @@ impl AccrualsPage {
     /// Shows a line next to the table, with what the user decided about it.
     pub(crate) fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let list = self.list(cx);
-        let decision = list.line(index).map(|line| list.decision(&line.key));
+        let key = list.key(self.tab(cx), index);
+        let decision = key.map(|key| list.decision(&key));
         let AccrualDecision { counts, note } = decision.unwrap_or_default();
         self.selected = Some(index);
         self.counts = counts;
@@ -169,6 +170,13 @@ impl AccrualsPage {
     pub(crate) fn first(&self, cx: &App) -> usize {
         let first = self.table.read(cx).delegate().at(0);
         first.unwrap_or_default()
+    }
+
+    /// True if missing purchases of any supplier are estimated.
+    #[cfg(test)]
+    pub(crate) fn is_estimated(&self, cx: &App) -> bool {
+        let missing = self.list(cx).missing("");
+        missing.iter().any(|(_, one)| one.estimated)
     }
 
     /// Shows a list.
@@ -204,7 +212,8 @@ impl AccrualsPage {
     /// Remembers what the user decided about the selected line.
     fn decide(&mut self, cx: &mut Context<Self>) {
         let list = self.list(cx);
-        let Some(line) = self.selected.and_then(|index| list.line(index)) else {
+        let tab = self.tab(cx);
+        let Some(key) = self.selected.and_then(|index| list.key(tab, index)) else {
             return;
         };
         let decision = AccrualDecision {
@@ -212,7 +221,7 @@ impl AccrualsPage {
             note: self.note.read(cx).value().trim().to_owned(),
         };
         let store = self.store.borrow();
-        let saved = store.save_accrual_decision(list.month(), &line.key, &decision);
+        let saved = store.save_accrual_decision(list.month(), &key, &decision);
         drop(store);
         self.message = None;
         self.saved(saved, cx);
@@ -233,6 +242,7 @@ impl AccrualsPage {
                     AccrualTab::Adjustments => "Adjustments",
                     AccrualTab::Changes => "Changes",
                     AccrualTab::Sap => "SAP",
+                    AccrualTab::Missing => "Missing reports",
                 };
                 Button::new(("accruals-tab", index))
                     .ghost()
@@ -392,6 +402,10 @@ impl AccrualsPage {
             AccrualTab::Estimates => "What a supplier is expected to give besides the recorded \
                                       conditions. Nothing counts without a tick and a note."
                 .to_owned(),
+            AccrualTab::Missing => "No purchases in the latest quarters. For IFRS each of them \
+                                    counts as a quarter of the expected year, until the report is \
+                                    in the workbook."
+                .to_owned(),
             AccrualTab::Changes => match list.last() {
                 Some(file) => format!(
                     "Compared with {}, written on {}.",
@@ -432,7 +446,14 @@ impl Render for AccrualsPage {
                 }
                 AccrualTab::Sap => page.child(self.sap_view(cx)),
                 AccrualTab::Adjustments => page.child(self.adjustments_view(cx)),
-                _ => page.child(beside(table, "accruals-panel", self.panel(cx), cx)),
+                tab => {
+                    let panel = if tab == AccrualTab::Missing {
+                        self.missing_panel(cx)
+                    } else {
+                        self.panel(cx)
+                    };
+                    page.child(beside(table, "accruals-panel", panel, cx))
+                }
             })
             .child(self.footer(cx))
     }

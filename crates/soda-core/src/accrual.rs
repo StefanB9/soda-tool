@@ -1,19 +1,22 @@
 //! What suppliers owe up to a month and have not been invoiced for.
 
 mod closing;
+mod missing;
 mod proposals;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use rust_decimal::Decimal;
 
+use self::missing::{expected_share, missing};
 pub use self::{
     closing::{
         Accounts, AccrualChange, Adjustment, Closing, ClosingLine, Counts, Decision, KeptLine,
-        Parts, Source, SummaryLine, Totals,
+        Parts, Source, SummaryLine, Totals, no_purchases, no_purchases_key,
     },
+    missing::{Missing, MissingReports},
     proposals::{Draft, Estimate, ProposalSheets, Proposals},
 };
 use crate::{
@@ -89,6 +92,8 @@ pub struct Accrual {
     pub signed: bool,
     /// What is earned up to the month.
     pub earned: Earned,
+    /// Purchases that were never reported.
+    pub missing: Option<Missing>,
     /// What was due up to its quarter; `None` if that is not known.
     pub due: Option<Decimal>,
     /// What was invoiced up to its quarter.
@@ -132,12 +137,14 @@ impl Calculation {
 
 /// What a condition has earned up to a month. `so_far` is the same condition
 /// from [`Calculation::so_far`] of the month's quarter; `period` is the one a
-/// one-off is for.
+/// one-off is for. With `estimate`, purchases that were never reported count
+/// as expected.
 pub fn earned(
     year: &Calculated,
     so_far: &Calculated,
     period: Option<Period>,
     month: Month,
+    estimate: bool,
 ) -> Earned {
     let Some(terms) = &year.terms else {
         return Earned::default();
@@ -166,7 +173,14 @@ pub fn earned(
             }
         }
         (Unit::Percent, _) => Earned {
-            ifrs: times(expected, Some(bought(terms, month.quarter()))),
+            ifrs: times(
+                expected,
+                Some(if estimate {
+                    expected_share(terms, month.quarter())
+                } else {
+                    bought(terms, month.quarter())
+                }),
+            ),
             hgb: reached_value,
         },
     };
@@ -189,13 +203,15 @@ fn bought(terms: &Terms, quarter: Quarter) -> Decimal {
 
 /// The accrual of every condition in the book. `year` and `so_far` are the
 /// calculated conditions for the whole year and up to the month's quarter;
-/// `items` has what was invoiced up to that quarter.
+/// `items` has what was invoiced up to that quarter. Nothing is estimated for
+/// the suppliers in `no_purchases`.
 pub fn accruals(
     book: &OutputBook,
     year: &[Calculated],
     so_far: &[Calculated],
     items: &[OutputItem],
     month: Month,
+    no_purchases: &BTreeSet<&str>,
 ) -> Vec<Accrual> {
     let by_id = |conditions: &[Calculated]| -> HashMap<String, usize> {
         conditions
@@ -230,10 +246,15 @@ pub fn accruals(
                     .and_then(|rate| amount.checked_div(rate))
                     .unwrap_or(amount)
             };
+            let estimated = !no_purchases.contains(condition.supplier.as_str());
             Some(Accrual {
                 condition: index,
                 signed: own.terms.as_ref().is_none_or(|terms| terms.signed),
-                earned: earned(own, own_so_far, condition.period, month),
+                earned: earned(own, own_so_far, condition.period, month, estimated),
+                missing: missing(own, month.quarter()).map(|missing| Missing {
+                    estimated,
+                    ..missing
+                }),
                 due: due.map(euros),
                 invoiced: euros(invoiced),
             })
