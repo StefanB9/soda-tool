@@ -91,7 +91,7 @@ impl AccrualsPage {
                 .sortable(false)
         });
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
-        let note = cx.new(|cx| InputState::new(window, cx).placeholder("Why does it count?"));
+        let note = cx.new(|cx| InputState::new(window, cx).placeholder("Why? A note is needed"));
         let redraw = |_: &mut Self, _, event: &InputEvent, cx: &mut Context<Self>| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
