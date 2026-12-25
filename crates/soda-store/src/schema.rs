@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 9] = [
+pub(crate) const STEPS: [&str; 10] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -223,6 +223,54 @@ pub(crate) const STEPS: [&str; 9] = [
         -- The file that bills it; NULL as long as there is none.
         file INTEGER REFERENCES output_file ON DELETE CASCADE
     ) STRICT;
+",
+    "
+    -- What the user decided about drafts and estimates in a closing.
+    CREATE TABLE accrual_decision (
+        year INTEGER NOT NULL,
+        month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
+        key TEXT NOT NULL,
+        ifrs INTEGER NOT NULL,
+        hgb INTEGER NOT NULL,
+        note TEXT NOT NULL,
+        PRIMARY KEY (year, month, key)
+    ) STRICT;
+
+    CREATE TABLE accrual_adjustment (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        year INTEGER NOT NULL,
+        month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
+        company TEXT NOT NULL,
+        service INTEGER NOT NULL,
+        supplier TEXT NOT NULL,
+        -- A decimal number as text.
+        amount TEXT NOT NULL,
+        ifrs INTEGER NOT NULL,
+        hgb INTEGER NOT NULL,
+        reason TEXT NOT NULL,
+        -- 0 if it only says that the earlier one no longer applies.
+        applies INTEGER NOT NULL,
+        -- The one of an earlier closing that this one answers.
+        earlier INTEGER REFERENCES accrual_adjustment ON DELETE SET NULL
+    ) STRICT;
+
+    CREATE TABLE accrual_file (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        year INTEGER NOT NULL,
+        month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
+        -- Days from 1970-01-01.
+        written_on INTEGER NOT NULL
+    ) STRICT;
+
+    CREATE TABLE accrual_line (
+        file INTEGER NOT NULL REFERENCES accrual_file ON DELETE CASCADE,
+        key TEXT NOT NULL,
+        supplier TEXT NOT NULL,
+        ifrs TEXT NOT NULL,
+        hgb TEXT NOT NULL,
+        PRIMARY KEY (file, key)
+    ) STRICT, WITHOUT ROWID;
 ",
 ];
 

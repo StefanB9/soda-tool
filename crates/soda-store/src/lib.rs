@@ -2,6 +2,7 @@
 //! stays the master: the figures of checked copies
 //! are kept only to show what changed.
 
+mod accruals;
 mod agreements;
 mod copies;
 mod corrections;
@@ -19,6 +20,7 @@ use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension};
 
 pub use crate::{
+    accruals::AccrualFile,
     agreements::Recorded,
     copies::CheckedCopy,
     corrections::{Correction, SavedCorrection},
