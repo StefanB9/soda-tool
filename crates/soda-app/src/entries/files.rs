@@ -26,6 +26,7 @@ fn new_cell(cell: &EntryCell) -> NewCell {
     match cell {
         EntryCell::Empty => NewCell::Empty,
         EntryCell::Number(number) => NewCell::Number(*number),
+        EntryCell::Share(share) => NewCell::Share(*share),
         EntryCell::Text(text) => NewCell::Text(text.clone()),
         EntryCell::Day(day) => NewCell::Day(*day),
     }
@@ -35,9 +36,10 @@ fn new_cell(cell: &EntryCell) -> NewCell {
 fn is_same(cell: &EntryCell, found: Option<&StoredValue>) -> bool {
     match (cell, found) {
         (EntryCell::Empty, None) => true,
-        (EntryCell::Number(number), Some(StoredValue::Number(found))) => {
-            number.round_dp(12) == found.round_dp(12)
-        }
+        (
+            EntryCell::Number(number) | EntryCell::Share(number),
+            Some(StoredValue::Number(found)),
+        ) => number.round_dp(12) == found.round_dp(12),
         (EntryCell::Text(text), Some(StoredValue::Text(found))) => text == found,
         (EntryCell::Day(day), Some(StoredValue::Number(found))) => {
             *found == (day + EXCEL_TO_1970).into()

@@ -27,6 +27,10 @@ fn number(value: i64, scale: u32) -> EntryCell {
     EntryCell::Number(Decimal::new(value, scale).normalize())
 }
 
+fn percent(value: i64, scale: u32) -> EntryCell {
+    EntryCell::Share(Decimal::new(value, scale).normalize())
+}
+
 fn file(drafts: &[EntryDraft]) -> Result<EntryFile> {
     let file = entry_file(&book()?, drafts, &[], DAY);
     file.map_err(|(index, problems)| anyhow::anyhow!("{index}: {problems:?}"))
@@ -68,7 +72,7 @@ fn test_file_has_the_typed_columns_only() -> Result<()> {
         ("Levels in € / %", text("in €")),
         ("Growth level 1", number(0, 0)),
         ("Discount in € / %", text("in %")),
-        ("Discount level 1", number(3, 2)),
+        ("Discount level 1", percent(3, 2)),
         ("Discount level 2", EntryCell::Empty),
         ("Condition date (one-off)", EntryCell::Empty),
         // Formulas of the template row.
@@ -114,9 +118,9 @@ fn test_file_writes_levels_drafts_and_one_offs() -> Result<()> {
         ("Comment consideration", text("Not Signed Yet")),
         ("Levels in € / %", text("in %")),
         ("Interpolation", text("yes")),
-        ("Growth level 1", number(1, 1)),
-        ("Growth level 2", number(2, 1)),
-        ("Discount level 2", number(25, 3)),
+        ("Growth level 1", percent(1, 1)),
+        ("Growth level 2", percent(2, 1)),
+        ("Discount level 2", percent(25, 3)),
         ("Condition date (one-off)", EntryCell::Day(20_726)),
     ] {
         assert_eq!(at(row, header)?, cell, "{header}");
@@ -198,8 +202,8 @@ fn test_changes_name_only_cells_that_differ() -> Result<()> {
         .collect();
     let expected = [
         ("Levels in € / %", "in €", "in %"),
-        ("Growth level 1", "0", "0.1"),
-        ("Discount level 1", "0.02", "0.03"),
+        ("Growth level 1", "0%", "10%"),
+        ("Discount level 1", "2%", "3%"),
         ("Interpolation", "no", "yes"),
     ];
     let expected = expected.map(|(header, old, new)| (header, old.to_owned(), new.to_owned()));

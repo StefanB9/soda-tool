@@ -58,8 +58,13 @@ fn old_cell(value: Option<&Value>, new: &EntryCell) -> EntryCell {
             });
             // Excel's fractions are not exact.
             let number: Decimal = number.round_dp(6).normalize();
-            day.flatten()
-                .map_or(EntryCell::Number(number), EntryCell::Day)
+            // A larger number is an amount.
+            let is_share = matches!(new, EntryCell::Share(_)) && number.abs() <= Decimal::TEN;
+            match day.flatten() {
+                Some(day) => EntryCell::Day(day),
+                None if is_share => EntryCell::Share(number),
+                None => EntryCell::Number(number),
+            }
         }
         Some(Value::Text(text) | Value::Error(text)) => match text.trim() {
             "" => EntryCell::Empty,

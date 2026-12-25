@@ -25,7 +25,7 @@ pub use self::{
     numbers::Numbers,
     sheets::{EntryFile, entry_file},
 };
-use crate::calendar;
+use crate::{calendar, contract::Offer};
 
 /// What the user fills in for a new condition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -203,6 +203,9 @@ pub enum EntryCell {
     Empty,
     /// A number.
     Number(Decimal),
+    /// A share, shown in percent: typed as a number, Excel could take it for
+    /// a hundredth of it.
+    Share(Decimal),
     /// A text.
     Text(String),
     /// A day, counted from 1970-01-01.
@@ -214,6 +217,7 @@ impl Display for EntryCell {
         match self {
             Self::Empty => Ok(()),
             Self::Number(number) => write!(f, "{}", number.normalize()),
+            Self::Share(share) => write!(f, "{}", Offer::Share(*share)),
             Self::Text(text) => f.write_str(text),
             Self::Day(day) => f.write_str(&day_text(*day)),
         }

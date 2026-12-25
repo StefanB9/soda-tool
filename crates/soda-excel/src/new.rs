@@ -16,6 +16,8 @@ pub enum NewCell {
     Number(Decimal),
     /// A number shown with thousands separators and cents.
     Amount(Decimal),
+    /// A share, shown in percent.
+    Share(Decimal),
     /// A text, even if it looks like a number.
     Text(String),
     /// A day, counted from 1970-01-01.
@@ -40,6 +42,7 @@ pub fn new_workbook(sheets: &[NewSheet<'_>]) -> Result<Vec<u8>> {
     let amount = Format::new().set_num_format("#,##0.00");
     let bold_amount = amount.clone().set_bold();
     let date = Format::new().set_num_format("dd.mm.yyyy");
+    let share = Format::new().set_num_format("0.00##%");
     let mut book = Workbook::new();
     for new in sheets {
         let sheet = book
@@ -64,6 +67,10 @@ pub fn new_workbook(sheets: &[NewSheet<'_>]) -> Result<Vec<u8>> {
                             &amount
                         };
                         sheet.write_number_with_format(row, column, number, format)?;
+                    }
+                    NewCell::Share(number) => {
+                        let number = number.to_f64().context("a number is too large")?;
+                        sheet.write_number_with_format(row, column, number, &share)?;
                     }
                     NewCell::Text(text) => {
                         sheet.write_string_with_format(row, column, text, format)?;
@@ -97,6 +104,7 @@ mod tests {
                 NewCell::Text("0107".to_owned()),
                 NewCell::Day(20_635),
                 NewCell::Amount(Decimal::new(-1_234_567, 2)),
+                NewCell::Share(Decimal::new(412, 4)),
             ],
         ];
         let sheets = [
@@ -125,6 +133,7 @@ mod tests {
             Some(StoredValue::Number(Decimal::new(690_029_855, 2)))
         );
         assert_eq!(value("B2"), Some(StoredValue::Text("0107".to_owned())));
+        assert_eq!(value("E2"), Some(StoredValue::Number(Decimal::new(412, 4))));
         assert_eq!(value("C2"), Some(StoredValue::Number(46_204.into())));
         Ok(())
     }

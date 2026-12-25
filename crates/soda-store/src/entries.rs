@@ -42,6 +42,7 @@ fn cell_texts(cell: &EntryCell) -> (&'static str, String) {
     match cell {
         EntryCell::Empty => ("empty", String::new()),
         EntryCell::Number(number) => ("number", number.to_string()),
+        EntryCell::Share(share) => ("share", share.to_string()),
         EntryCell::Text(text) => ("text", text.clone()),
         EntryCell::Day(day) => ("day", day.to_string()),
     }
@@ -53,6 +54,7 @@ fn read_change(row: &Row<'_>) -> Result<PlannedChange> {
     let new = match kind.as_str() {
         "empty" => EntryCell::Empty,
         "number" => EntryCell::Number(value.parse().map_err(|_| bad())?),
+        "share" => EntryCell::Share(value.parse().map_err(|_| bad())?),
         "day" => EntryCell::Day(value.parse().map_err(|_| bad())?),
         _ => EntryCell::Text(value),
     };
@@ -324,6 +326,7 @@ mod tests {
             change("b", EntryCell::Text("7".to_owned())),
             change("c", EntryCell::Day(20_000)),
             change("d", EntryCell::Number(Decimal::ONE)),
+            change("e", EntryCell::Share(Decimal::new(412, 4))),
         ];
         store.save_entry_changes(&changes)?;
         assert_eq!(store.entries()?.changes, changes);

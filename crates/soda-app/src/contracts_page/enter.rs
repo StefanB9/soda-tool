@@ -194,11 +194,11 @@ impl ContractsPage {
                 }
                 this.enter(drafts, window, cx);
             }));
-        let replace = if is_same { replace } else { replace.primary() };
         let why = if is_same {
             "The name is the same, so the number stays and only its cells change."
         } else {
-            "If the condition has a new name, cancel this row and give the new one its own number."
+            "The names differ. If only the wording changed, change the cells. If it is a new \
+             condition, replace the row: it is cancelled and the new one gets its own number."
         };
         let muted = cx.theme().muted_foreground;
         Some(

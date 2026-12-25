@@ -263,14 +263,19 @@ impl EntryBook {
             };
             EntryCell::Text(word.to_owned())
         };
+        let cell = |value: Option<Decimal>, unit| match (value, unit) {
+            (None, _) => EntryCell::Empty,
+            (Some(value), Unit::Percent) => EntryCell::Share(value),
+            (Some(value), Unit::Amount) => EntryCell::Number(value),
+        };
         let mut cells = vec![(columns.levels_in, unit(levels_in))];
         let mut levels = levels.into_iter();
         let mut discounts = vec![(columns.discount_in, unit(discount_in))];
         for (from, discount) in &columns.levels {
             let level = levels.next();
-            let cell = |value: Option<Decimal>| value.map_or(EntryCell::Empty, EntryCell::Number);
-            cells.push((*from, cell(level.map(|level| level.from))));
-            discounts.push((*discount, cell(level.map(|level| level.discount))));
+            cells.push((*from, cell(level.map(|level| level.from), levels_in)));
+            let own = level.map(|level| level.discount);
+            discounts.push((*discount, cell(own, discount_in)));
         }
         cells.append(&mut discounts);
         Ok(cells)

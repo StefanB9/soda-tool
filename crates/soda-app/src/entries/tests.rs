@@ -148,7 +148,7 @@ fn test_entry_list_forgets_changes_that_are_done() -> Result<()> {
         header: header.to_owned(),
         new,
     };
-    let open = change("Discount level 1", EntryCell::Number(Decimal::new(1, 2)));
+    let open = change("Discount level 1", EntryCell::Share(Decimal::new(1, 2)));
     let done = change("Invoicing", EntryCell::Text("quarterly".to_owned()));
     store.save_entry_changes(&[open.clone(), done])?;
     let list = EntryList::open(book("entry-list-changes", &ROWS)?, &mut store)?;
@@ -156,7 +156,7 @@ fn test_entry_list_forgets_changes_that_are_done() -> Result<()> {
     let changes = list.changes();
     assert!(list.has_changes(&changes));
     let change = changes.first().context("no change")?;
-    assert_eq!((change.row, change.old.to_string()), (5, "0.03".to_owned()));
+    assert_eq!((change.row, change.old.to_string()), (5, "3%".to_owned()));
     Ok(())
 }
 

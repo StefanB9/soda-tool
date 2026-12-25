@@ -73,7 +73,8 @@ fn is_fixed(field: EntryField) -> bool {
 fn hint(field: EntryField) -> &'static str {
     match field {
         EntryField::Grants => "3%, 80,000 or from 10%: 3%, from 20%: 4%",
-        EntryField::Due | EntryField::From | EntryField::Until => "31.12.2026",
+        EntryField::Due | EntryField::From | EntryField::Until => "Day.month.year",
+        EntryField::ContractYear => "Four digits",
         EntryField::Validity => "permanent or only 2026",
         EntryField::Ticket | EntryField::Replaces => "If there is one",
         _ => "",
