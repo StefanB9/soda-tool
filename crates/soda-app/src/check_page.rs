@@ -23,7 +23,7 @@ use gpui_kit::{
     div,
     prelude::FluentBuilder,
 };
-use soda_core::{Finding, Place, Snapshot};
+use soda_core::{Check, Finding, Place, Snapshot};
 use soda_store::CheckedCopy;
 use tracing::error;
 
@@ -61,6 +61,8 @@ pub(crate) struct CheckPage {
     sources: Vec<SourceLine>,
     /// True while the workbook is checked again.
     checking: bool,
+    /// True if the discounts of this copy are the first that were seen.
+    first_discounts: bool,
     rechecked: Option<Checked>,
     _subscriptions: [Subscription; 3],
 }
@@ -80,6 +82,15 @@ impl CheckPage {
             Ok(accepted) => (accepted, None),
             Err(error) => (Vec::new(), Some(format!("{error:#}").into())),
         };
+        let first_discounts =
+            compare_discounts(store, &mut checked.check).unwrap_or_else(|problem| {
+                error!(
+                    error = format!("{problem:#}"),
+                    "cannot compare the discounts"
+                );
+                error = Some(format!("{problem:#}").into());
+                false
+            });
         let snapshot = mem::take(&mut checked.check.snapshot);
         let name = files::file_name(&checked.path);
         let changes = match remember(store, &name, today, &snapshot) {
@@ -128,6 +139,7 @@ impl CheckPage {
             error,
             sources: checked.sources,
             checking: false,
+            first_discounts,
             rechecked: None,
             _subscriptions: subscriptions,
         }
@@ -179,6 +191,26 @@ impl CheckPage {
         self.changed(undone, cx);
     }
 
+    /// Remembers that a high discount is right, or takes that back.
+    fn confirm(&mut self, index: usize, confirmed: bool, cx: &mut Context<Self>) {
+        let list = &self.table.read(cx).delegate().list;
+        let Some((condition, percent)) = list.discount(index) else {
+            return;
+        };
+        let result = if confirmed {
+            let discount = [(condition, percent)];
+            self.store.borrow_mut().save_discounts(&discount)
+        } else {
+            self.store.borrow().forget_discount(&condition, percent)
+        };
+        if result.is_ok() {
+            self.table.update(cx, |table, _| {
+                table.delegate_mut().list.set_confirmed(index, confirmed);
+            });
+        }
+        self.changed(result, cx);
+    }
+
     /// Shows what the database has after a change.
     fn changed(&mut self, result: Result<()>, cx: &mut Context<Self>) {
         match result.and_then(|()| self.store.borrow().accepted()) {
@@ -211,6 +243,7 @@ impl CheckPage {
             .map(|(index, tab)| {
                 let name = match tab {
                     FindingTab::Affects => "Affects a condition",
+                    FindingTab::Unusual => "Unusual entries",
                     FindingTab::Outdated => "Data out of date",
                     FindingTab::Harmless => "Harmless",
                     FindingTab::Accepted => "Accepted",
@@ -262,6 +295,30 @@ impl CheckPage {
                 .child("Select a finding to see where it shows and what to do.");
         };
         let words = words(finding);
+        let settle = if list.discount(index).is_some() {
+            let confirmed = list.is_confirmed(index);
+            let label = if confirmed {
+                "Take back"
+            } else {
+                "Matches the contract"
+            };
+            h_flex().child(
+                Button::new("check-confirm")
+                    .label(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.confirm(index, !confirmed, cx);
+                    })),
+            )
+        } else {
+            decision(
+                list.standing(finding),
+                list.quarter(),
+                &self.reason,
+                cx.listener(move |this, _, _, cx| this.accept(index, cx)),
+                cx.listener(move |this, _, _, cx| this.undo(index, cx)),
+                cx,
+            )
+        };
         let more = finding.places.len().saturating_sub(MOST_PLACES);
         let places: Vec<_> = finding.places.iter().take(MOST_PLACES).map(place).collect();
         v_flex()
@@ -270,14 +327,7 @@ impl CheckPage {
             .child(div().text_base().child(words.title))
             .child(words.why)
             .child(div().text_color(muted).child(words.advice))
-            .child(decision(
-                list.standing(finding),
-                list.quarter(),
-                &self.reason,
-                cx.listener(move |this, _, _, cx| this.accept(index, cx)),
-                cx.listener(move |this, _, _, cx| this.undo(index, cx)),
-                cx,
-            ))
+            .child(settle)
             .child(v_flex().gap_2().children(places))
             .when(more > 0, |panel| panel.child(format!("… and {more} more")))
     }
@@ -305,6 +355,9 @@ fn place(place: &Place) -> Div {
 
 impl Render for CheckPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let shows_first = self.first_discounts
+            && !self.shows_changes
+            && self.table.read(cx).delegate().tab() == FindingTab::Unusual;
         let error = self.error.clone().map(|error| {
             div()
                 .id("check-error")
@@ -317,6 +370,16 @@ impl Render for CheckPage {
             .gap_3()
             .child(self.header(cx))
             .children(error)
+            .children(shows_first.then(|| {
+                div()
+                    .id("check-first-discounts")
+                    .test_support()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(
+                        "The discounts of this copy count as known. From the next copy on, new or \
+                         changed discounts above 5% are listed here.",
+                    )
+            }))
             .children(self.shows_sources(cx).then(|| self.source_section(cx)))
             .child(if self.shows_changes {
                 self.changes.clone().into_any_element()
@@ -325,6 +388,16 @@ impl Render for CheckPage {
                 beside(table, "check-panel", self.panel(cx), cx).into_any_element()
             })
     }
+}
+
+/// Adds findings for high discounts that are new or changed, and remembers the
+/// others. Returns true if none were known before.
+fn compare_discounts(store: &SharedStore, check: &mut Check) -> Result<bool> {
+    let mut store = store.borrow_mut();
+    let known = store.known_discounts()?;
+    let remember = check.compare_discounts(&known);
+    store.save_discounts(&remember)?;
+    Ok(known.is_empty() && !remember.is_empty())
 }
 
 /// Remembers a checked copy; returns its number and all copies.

@@ -139,6 +139,11 @@ pub(crate) mod test_support {
     /// "Autoship", which stands in Bolt's row 3: 2% of 100 are at stake in
     /// each. The sheet "Pivot" shows an error in B2.
     pub(crate) fn check_book(lost: &[&str]) -> Result<Vec<u8>> {
+        check_book_with(lost, "0.02")
+    }
+
+    /// The same with another discount in each condition.
+    pub(crate) fn check_book_with(lost: &[&str], discount: &str) -> Result<Vec<u8>> {
         let mut writer = Writer::new();
         let head = [
             "Condition ID",
@@ -163,17 +168,21 @@ pub(crate) mod test_support {
             "Nettowert Q4",
             "Δ Invoiced (curr.) Total ",
             "Check Service",
+            "Discount in € / %",
+            "Growth level 1",
+            "Discount level 1",
         ];
         let line = |id, identifier, base| {
             [
                 id, "Acme", "Acme-X", "Discount", "Service", "certain", "", "Manual", identifier,
-                "1", base, "0.02", base, "ok", "", "DE", "", "", "", "", "", "-",
+                "1", base, "0.02", base, "ok", "", "DE", "", "", "", "", "", "-", "in %", "0",
+                discount,
             ]
         };
         let lines: Vec<_> = lost.iter().map(|id| line(id, "Autoship", "0")).collect();
         let first = line("W-1", "Total", "50");
         let mut rows: Vec<&[&str]> = vec![&["reporting Quarter", "Q3"], &head, &first];
-        rows.extend(lines.iter().map(<[_; 22]>::as_slice));
+        rows.extend(lines.iter().map(<[_; 25]>::as_slice));
         let sheets: [(&str, &[&[&str]]); 6] = [
             ("Combined - Details", &rows),
             (

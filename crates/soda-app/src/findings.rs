@@ -4,7 +4,10 @@
 mod tests;
 pub(crate) mod words;
 
-use soda_core::{Acceptance, Check, Finding, Group, Quarter};
+use std::collections::BTreeSet;
+
+use rust_decimal::Decimal;
+use soda_core::{Acceptance, Cause, Check, Finding, Group, Quarter};
 use soda_store::Accepted;
 
 /// The lists of findings.
@@ -12,6 +15,8 @@ use soda_store::Accepted;
 pub(crate) enum FindingTab {
     /// A condition's amount is or may be wrong.
     Affects,
+    /// An entry is probably a typing mistake.
+    Unusual,
     /// A sheet is older than its source.
     Outdated,
     /// No condition depends on it.
@@ -22,8 +27,9 @@ pub(crate) enum FindingTab {
 
 impl FindingTab {
     /// All of them, in order.
-    pub(crate) const ALL: [Self; 4] = [
+    pub(crate) const ALL: [Self; 5] = [
         Self::Affects,
+        Self::Unusual,
         Self::Outdated,
         Self::Harmless,
         Self::Accepted,
@@ -67,6 +73,8 @@ pub(crate) struct FindingList {
     quarter: Quarter,
     /// The latest quarter first.
     accepted: Vec<Accepted>,
+    /// The high discounts that were confirmed on this page.
+    confirmed: BTreeSet<usize>,
 }
 
 impl FindingList {
@@ -77,6 +85,7 @@ impl FindingList {
             findings: check.findings,
             quarter: check.quarter.unwrap_or(today),
             accepted,
+            confirmed: BTreeSet::new(),
         }
     }
 
@@ -95,6 +104,30 @@ impl FindingList {
         self.accepted = accepted;
     }
 
+    /// The condition and percentage of a high discount.
+    pub(crate) fn discount(&self, index: usize) -> Option<(String, Decimal)> {
+        match &self.get(index)?.cause {
+            Cause::HighDiscount {
+                condition, percent, ..
+            } => Some((condition.clone(), *percent)),
+            _ => None,
+        }
+    }
+
+    /// True if the user confirmed this high discount.
+    pub(crate) fn is_confirmed(&self, index: usize) -> bool {
+        self.confirmed.contains(&index)
+    }
+
+    /// Notes whether the user confirmed a high discount.
+    pub(crate) fn set_confirmed(&mut self, index: usize, confirmed: bool) {
+        if confirmed {
+            self.confirmed.insert(index);
+        } else {
+            self.confirmed.remove(&index);
+        }
+    }
+
     /// Where a finding stands.
     pub(crate) fn standing(&self, finding: &Finding) -> Standing<'_> {
         Standing::of(&self.accepted, self.quarter, &finding.acceptance())
@@ -105,16 +138,20 @@ impl FindingList {
         self.findings
             .iter()
             .enumerate()
-            .filter(|(_, finding)| self.tab_of(finding) == tab)
+            .filter(|(index, finding)| self.tab_of(*index, finding) == tab)
             .map(|(index, _)| index)
             .collect()
     }
 
-    fn tab_of(&self, finding: &Finding) -> FindingTab {
+    fn tab_of(&self, index: usize, finding: &Finding) -> FindingTab {
+        if self.is_confirmed(index) {
+            return FindingTab::Accepted;
+        }
         match (self.standing(finding), finding.group()) {
             (Standing::Accepted(_), _) => FindingTab::Accepted,
             (_, Group::Harmless) => FindingTab::Harmless,
             (_, Group::Outdated) => FindingTab::Outdated,
+            (_, Group::Unusual) => FindingTab::Unusual,
             (_, Group::Affects) => FindingTab::Affects,
         }
     }

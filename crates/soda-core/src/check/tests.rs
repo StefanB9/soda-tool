@@ -1,11 +1,13 @@
 use anyhow::{Context, Result};
 use proptest::prelude::*;
 
+mod unusual;
+
 use super::*;
 use crate::layout::{Content, Value, test_support::Cells};
 
-/// The conditions sheet's headers; the last column is one no rule knows.
-const HEAD: [&str; 26] = [
+/// The conditions sheet's headers; "Note" is one no rule knows.
+const HEAD: [&str; 33] = [
     "Condition ID",
     "Supplier (manual)",
     "Marker Supplier (manual)",
@@ -32,10 +34,17 @@ const HEAD: [&str; 26] = [
     "PV Value",
     "reporting Quarter",
     "Note",
+    "Discount in € / %",
+    "Growth level 1",
+    "Discount level 1",
+    "Growth level 2",
+    "Discount level 2",
+    "Growth level 3",
+    "Discount level 3",
 ];
 
 /// A condition of the supplier Acme without anything wrong.
-const GOOD: [&str; 26] = [
+const GOOD: [&str; 33] = [
     "W-1",
     "Acme",
     "Acme-X",
@@ -59,6 +68,13 @@ const GOOD: [&str; 26] = [
     "",
     "",
     "-",
+    "",
+    "",
+    "",
+    "in %",
+    "0",
+    "0.02",
+    "",
     "",
     "",
     "",

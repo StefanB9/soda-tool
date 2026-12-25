@@ -54,6 +54,10 @@ pub(crate) fn words(finding: &Finding) -> Words {
                 )
             }
         }
+        Cause::SameNumber { .. }
+        | Cause::LevelOrder { .. }
+        | Cause::SameStart { .. }
+        | Cause::HighDiscount { .. } => unusual(&finding.cause, finding.members.len()),
         Cause::Status => (
             format!("Status Check: {conditions}"),
             "The workbook's own check reports that signature, status and \"not considered\" don't \
@@ -104,6 +108,48 @@ pub(crate) fn words(finding: &Finding) -> Words {
         ),
     };
     Words { title, why, advice }
+}
+
+/// What, why and advice for entries that are probably typing mistakes.
+fn unusual(cause: &Cause, members: usize) -> (String, String, String) {
+    let (title, why, advice) = match cause {
+        Cause::SameNumber { condition } => (
+            format!("{condition}: number used {members} times"),
+            "Several conditions that count have this number. The app and SAP tell conditions \
+             apart by it, so their amounts can get mixed up.",
+            "Give each condition its own number, or mark the old one as not considered.",
+        ),
+        Cause::LevelOrder { supplier } => (
+            format!("{supplier}: levels out of order"),
+            "A level starts lower than the one before it, or a higher level has a lower discount.",
+            "Compare the levels and discounts of these conditions with the contract.",
+        ),
+        Cause::SameStart { supplier } => (
+            format!("{supplier}: levels with the same start"),
+            "Two or more levels start at the same value, so the lower ones have no effect.",
+            "Compare the starts with the contract. If they only fill the columns, accept this.",
+        ),
+        Cause::HighDiscount {
+            condition,
+            supplier,
+            percent,
+            before,
+        } => {
+            let now = text::share(*percent);
+            let change = before.map_or_else(
+                || format!("new with {now}"),
+                |before| format!("{} is now {now}", text::share(before)),
+            );
+            (
+                format!("{condition}, {supplier}: {change}"),
+                "A discount above 5% is new or has changed. Excel calculates with it, even if it \
+                 is a typing mistake.",
+                "Compare it with the contract. Correct it in Excel, or confirm it here.",
+            )
+        }
+        _ => return Default::default(),
+    };
+    (title, why.to_owned(), advice.to_owned())
 }
 
 /// What, why and advice for figures without a row.

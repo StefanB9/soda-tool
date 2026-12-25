@@ -16,7 +16,7 @@ use crate::{
         Book,
         test_support::{TempDir, report_book, report_file, workbook},
     },
-    checking::test_support::check_book,
+    checking::test_support::check_book_with,
     reports::EntryState,
     review::{AutoshipPage, ReportsPage},
     session::{State, Tab},
@@ -175,7 +175,14 @@ impl<'a> Harness<'a> {
 
     /// Checks a workbook where these conditions have no figures.
     fn check(&mut self, lost: &[&str]) -> Result<()> {
-        let book = self.dir.file("check.xlsx", &check_book(lost)?)?;
+        self.check_with(lost, "0.02")
+    }
+
+    /// The same with another discount in each condition.
+    fn check_with(&mut self, lost: &[&str], discount: &str) -> Result<()> {
+        let book = self
+            .dir
+            .file("check.xlsx", &check_book_with(lost, discount)?)?;
         self.choose("open-workbook", book)?;
         self.click("open-check")
     }
@@ -241,7 +248,7 @@ fn check_accepts_a_finding_until_it_gets_worse(cx: &mut TestAppContext) -> Resul
     app.check(&["W-2"])?;
     app.select_finding(0)?;
     app.click("accept-save")?;
-    app.click(("check-tab", 3_usize))?;
+    app.click(("check-tab", 4_usize))?;
     assert!(app.shows("check-empty")?, "a reason is needed");
     app.select_finding(0)?;
     app.click("accept-reason")?;
@@ -262,6 +269,40 @@ fn check_accepts_a_finding_until_it_gets_worse(cx: &mut TestAppContext) -> Resul
     app.select_finding(0)?;
     app.click("accept-undo")?;
     assert!(!app.shows("check-empty")?, "it is open again");
+    Ok(())
+}
+
+fn check_asks_once_about_a_high_discount(cx: &mut TestAppContext) -> Result<()> {
+    let unusual = ("check-tab", 1_usize);
+    let mut app = Harness::new("discounts", cx)?;
+    app.check(&[])?;
+    assert!(!app.shows("check-first-discounts")?, "only in its list");
+    app.click(unusual)?;
+    assert!(app.shows("check-first-discounts")?);
+    assert!(app.shows("check-empty")?);
+    for _ in 0..2 {
+        app.click("check-back")?;
+        app.check_with(&[], "0.2")?;
+        app.click(unusual)?;
+        assert!(!app.shows("check-first-discounts")?);
+        assert!(!app.shows("check-empty")?, "it stays until it is confirmed");
+    }
+    // The error of the sheet "Pivot" comes first.
+    app.select_finding(1)?;
+    assert!(!app.shows("accept-save")?, "no reason is needed");
+    app.click("check-confirm")?;
+    assert!(app.shows("check-empty")?);
+    app.click(("check-tab", 4_usize))?;
+    app.select_finding(1)?;
+    app.click("check-confirm")?;
+    app.click(unusual)?;
+    assert!(!app.shows("check-empty")?, "it was taken back");
+    app.select_finding(1)?;
+    app.click("check-confirm")?;
+    app.click("check-back")?;
+    app.check_with(&[], "0.2")?;
+    app.click(unusual)?;
+    assert!(app.shows("check-empty")?, "it is known now");
     Ok(())
 }
 
@@ -289,7 +330,7 @@ fn changes_compare_with_the_last_copy(cx: &mut TestAppContext) -> Result<()> {
 fn check_remembers_source_files(cx: &mut TestAppContext) -> Result<()> {
     let mut app = Harness::new("source-files", cx)?;
     app.check(&[])?;
-    app.click(("check-tab", 1_usize))?;
+    app.click(("check-tab", 2_usize))?;
     assert!(app.shows("check-empty")?, "no file was chosen");
     let wrong = app.dir.file("wrong.xlsx", &report_book()?)?;
     app.choose("sources-choose", wrong)?;
@@ -301,7 +342,7 @@ fn check_remembers_source_files(cx: &mut TestAppContext) -> Result<()> {
     app.click("check-back")?;
     app.check(&[])?;
     assert!(!app.shows("sources-choose")?, "findings come first");
-    app.click(("check-tab", 1_usize))?;
+    app.click(("check-tab", 2_usize))?;
     assert!(!app.shows("check-empty")?, "the file is remembered");
     Ok(())
 }
@@ -533,6 +574,11 @@ fn test_check_accepts_a_finding_until_it_gets_worse(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn test_check_says_why_a_workbook_is_refused(cx: &mut TestAppContext) {
     check(&check_says_why_a_workbook_is_refused(cx));
+}
+
+#[gpui_kit::test]
+fn test_check_asks_once_about_a_high_discount(cx: &mut TestAppContext) {
+    check(&check_asks_once_about_a_high_discount(cx));
 }
 
 #[gpui_kit::test]

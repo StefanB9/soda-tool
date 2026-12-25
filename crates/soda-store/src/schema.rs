@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 11] = [
+pub(crate) const STEPS: [&str; 12] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -320,6 +320,15 @@ pub(crate) const STEPS: [&str; 11] = [
         note TEXT NOT NULL,
         PRIMARY KEY (invoiced_as, year, quarter)
     ) STRICT, WITHOUT ROWID;
+",
+    "
+    -- The discounts a condition was seen with; the largest id is the latest.
+    CREATE TABLE known_discount (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        condition TEXT NOT NULL,
+        percent TEXT NOT NULL,
+        UNIQUE (condition, percent)
+    ) STRICT;
 ",
 ];
 

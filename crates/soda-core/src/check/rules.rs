@@ -195,7 +195,7 @@ impl Findings {
 }
 
 /// A place in a condition's line.
-fn place(condition: &Condition, column: u32, shows: String) -> Place {
+pub(super) fn place(condition: &Condition, column: u32, shows: String) -> Place {
     Place {
         sheet: CONDITIONS.to_owned(),
         cell: format!("{}{}", column_letters(column), condition.row),

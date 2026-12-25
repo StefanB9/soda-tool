@@ -16,7 +16,7 @@ const ID: &str = "Condition ID";
 pub(super) struct Columns {
     /// The row of the headers.
     pub(super) head: u32,
-    id: u32,
+    pub(super) id: u32,
     supplier: u32,
     key: u32,
     description: u32,
@@ -35,6 +35,9 @@ pub(super) struct Columns {
     net: [u32; 4],
     open: u32,
     pub(super) service_check: u32,
+    pub(super) discount_in: u32,
+    /// Where each level starts, and its discount.
+    pub(super) levels: Vec<(u32, u32)>,
 }
 
 /// A condition's line.
@@ -159,6 +162,18 @@ pub(super) fn read(grid: &impl Grid) -> Result<(Columns, Vec<Condition>), CoreEr
         .max()
         .ok_or(CoreError::MissingHeader("column \"Base\" with a year"))?
         .1;
+    let level = |number: u32| {
+        let of = |kind| {
+            let name = format!("{kind} level {number}");
+            find(
+                &|text| text == name,
+                "column \"Growth level 1\" or \"Discount level 1\"",
+            )
+        };
+        Ok::<_, CoreError>((of("Growth")?, of("Discount")?))
+    };
+    let mut levels = vec![level(1)?];
+    levels.extend((2..).map_while(|number| level(number).ok()));
     let columns = Columns {
         head,
         id: named(ID, "column \"Condition ID\"")?,
@@ -204,6 +219,8 @@ pub(super) fn read(grid: &impl Grid) -> Result<(Columns, Vec<Condition>), CoreEr
             "column \"Δ Invoiced (curr.) Total\"",
         )?,
         service_check: named("Check Service", "column \"Check Service\"")?,
+        discount_in: named("Discount in € / %", "column \"Discount in € / %\"")?,
+        levels,
     };
     let conditions = (head + 1..=last_row)
         .filter_map(|row| condition(grid, &columns, row))

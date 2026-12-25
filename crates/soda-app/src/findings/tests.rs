@@ -23,6 +23,7 @@ fn list(members: &[&str], quarter: u8, accepted: Vec<Accepted>) -> Result<Findin
     let check = Check {
         quarter: Quarter::new(2026, quarter),
         snapshot: soda_core::Snapshot::default(),
+        discounts: Vec::new(),
         findings: vec![
             finding(Cause::NoBase, members),
             finding(Cause::BrokenChecks, &["Sum"]),
@@ -43,12 +44,12 @@ fn list(members: &[&str], quarter: u8, accepted: Vec<Accepted>) -> Result<Findin
 fn test_list_sorts_findings_into_tabs() -> Result<()> {
     let mut list = list(&["W-1"], 3, Vec::new())?;
     let shown = |list: &FindingList| FindingTab::ALL.map(|tab| list.shown(tab));
-    assert_eq!(shown(&list), [vec![0], vec![2], vec![1], vec![]]);
+    assert_eq!(shown(&list), [vec![0], vec![], vec![2], vec![1], vec![]]);
     assert_eq!(list.acceptance(0, "  ", 5), None, "a reason is needed");
     let accepted = list.acceptance(0, " no sales ", 5).context("no reason")?;
     assert_eq!((accepted.reason.as_str(), accepted.day), ("no sales", 5));
     list.set_accepted(vec![accepted]);
-    assert_eq!(shown(&list), [vec![], vec![2], vec![1], vec![0]]);
+    assert_eq!(shown(&list), [vec![], vec![], vec![2], vec![1], vec![0]]);
     Ok(())
 }
 
@@ -79,6 +80,43 @@ fn test_list_uses_today_without_a_quarter() -> Result<()> {
     let today = Quarter::new(2027, 1).context("a valid quarter")?;
     let list = FindingList::new(Check::default(), today, Vec::new());
     assert_eq!(list.quarter(), today);
+    Ok(())
+}
+
+fn high_discount(before: Option<Decimal>) -> Cause {
+    Cause::HighDiscount {
+        condition: "W-1".to_owned(),
+        supplier: "Acme".to_owned(),
+        percent: Decimal::new(20, 2),
+        before,
+    }
+}
+
+#[test]
+fn test_words_show_the_discount_before() {
+    let title = |before| words(&finding(high_discount(before), &["W-1"])).title;
+    assert_eq!(title(None), "W-1, Acme: new with 20%");
+    let before = Some(Decimal::new(2, 2));
+    assert_eq!(title(before), "W-1, Acme: 2% is now 20%");
+}
+
+#[test]
+fn test_list_moves_a_confirmed_discount() -> Result<()> {
+    let check = Check {
+        findings: vec![finding(high_discount(None), &["W-1"])],
+        ..Check::default()
+    };
+    let today = Quarter::new(2027, 1).context("a valid quarter")?;
+    let mut list = FindingList::new(check, today, Vec::new());
+    assert_eq!(
+        list.discount(0),
+        Some(("W-1".to_owned(), Decimal::new(20, 2)))
+    );
+    assert_eq!(list.shown(FindingTab::Unusual), [0]);
+    list.set_confirmed(0, true);
+    assert_eq!(list.shown(FindingTab::Accepted), [0]);
+    list.set_confirmed(0, false);
+    assert_eq!(list.shown(FindingTab::Unusual), [0]);
     Ok(())
 }
 
@@ -114,6 +152,16 @@ fn test_words_are_different_for_every_cause() {
             supplier: supplier(),
             no_country: false,
         },
+        Cause::SameNumber {
+            condition: supplier(),
+        },
+        Cause::LevelOrder {
+            supplier: supplier(),
+        },
+        Cause::SameStart {
+            supplier: supplier(),
+        },
+        high_discount(None),
         Cause::Status,
         Cause::Marker,
         Cause::Period,

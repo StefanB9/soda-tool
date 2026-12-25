@@ -5,11 +5,13 @@ mod errors;
 mod rules;
 #[cfg(test)]
 mod tests;
+mod unusual;
 
 use std::{cmp::Reverse, collections::BTreeSet};
 
 use rust_decimal::Decimal;
 
+pub use self::unusual::{Discount, KnownDiscounts};
 use self::{
     conditions::Condition,
     errors::Sorted,
@@ -72,6 +74,8 @@ pub struct CheckSheets<'a, G> {
 pub enum Group {
     /// A condition's amount is or may be wrong.
     Affects,
+    /// An entry is probably a typing mistake.
+    Unusual,
     /// A sheet is older than its source.
     Outdated,
     /// No condition depends on it.
@@ -129,6 +133,32 @@ pub enum Cause {
         supplier: String,
         /// The missing country leaves the tax rate empty.
         no_country: bool,
+    },
+    /// Conditions that count have the same number.
+    SameNumber {
+        /// The number.
+        condition: String,
+    },
+    /// A level starts lower or gives less than the one before it.
+    LevelOrder {
+        /// The conditions' supplier.
+        supplier: String,
+    },
+    /// Levels start at the same value, so the lower one has no effect.
+    SameStart {
+        /// The conditions' supplier.
+        supplier: String,
+    },
+    /// A high discount is new or has changed.
+    HighDiscount {
+        /// The condition.
+        condition: String,
+        /// Its supplier.
+        supplier: String,
+        /// The discount, such as 0.2 for 20%.
+        percent: Decimal,
+        /// What it was before.
+        before: Option<Decimal>,
     },
     /// The workbook's check of a condition's status.
     Status,
@@ -216,6 +246,8 @@ pub struct Check {
     pub findings: Vec<Finding>,
     /// The key figures, to compare them with another copy.
     pub snapshot: Snapshot,
+    /// The highest discount of each condition that counts.
+    pub discounts: Vec<Discount>,
 }
 
 impl Finding {
@@ -224,6 +256,10 @@ impl Finding {
         match self.cause {
             Cause::BrokenChecks | Cause::Errors { .. } => Group::Harmless,
             Cause::Outdated { .. } | Cause::QueryYear { .. } => Group::Outdated,
+            Cause::SameNumber { .. }
+            | Cause::LevelOrder { .. }
+            | Cause::SameStart { .. }
+            | Cause::HighDiscount { .. } => Group::Unusual,
             _ => Group::Affects,
         }
     }
@@ -253,6 +289,16 @@ impl Finding {
                 format!("error|{reason}|{}", supplier.to_lowercase())
             }
             Cause::Service { supplier, .. } => format!("service|{}", supplier.to_lowercase()),
+            Cause::SameNumber { condition } => {
+                format!("same number|{}", condition.to_lowercase())
+            }
+            Cause::LevelOrder { supplier } => {
+                format!("level order|{}", supplier.to_lowercase())
+            }
+            Cause::SameStart { supplier } => format!("same start|{}", supplier.to_lowercase()),
+            Cause::HighDiscount {
+                condition, percent, ..
+            } => format!("high discount|{condition}|{percent}"),
             Cause::Status => "status".to_owned(),
             Cause::Marker => "marker".to_owned(),
             Cause::Period => "period".to_owned(),
@@ -298,6 +344,7 @@ pub fn check<G: Grid>(sheets: &CheckSheets<'_, G>) -> Result<Check, CoreError> {
         &explained,
         &mut found,
     );
+    let discounts = unusual::unusual(sheets.conditions, &conditions, &columns, &mut found);
     errors.harmless(sheets.conditions, &columns, &mut found);
     let mut findings = found.into_list();
     // A wrong quarter makes everything else doubtful, so it comes first.
@@ -319,5 +366,6 @@ pub fn check<G: Grid>(sheets: &CheckSheets<'_, G>) -> Result<Check, CoreError> {
         quarter,
         findings,
         snapshot,
+        discounts,
     })
 }

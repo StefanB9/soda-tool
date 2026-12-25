@@ -46,8 +46,8 @@ pub use crate::{
     },
     calendar::date,
     check::{
-        Acceptance, CONDITIONS, Cause, Check, CheckSheets, Elsewhere, ErrorCell, ErrorReason,
-        Finding, Group, INFO, Place, SPLIT, check,
+        Acceptance, CONDITIONS, Cause, Check, CheckSheets, Discount, Elsewhere, ErrorCell,
+        ErrorReason, Finding, Group, INFO, KnownDiscounts, Place, SPLIT, check,
     },
     country::Country,
     detail::{DetailColumn, DetailColumns},

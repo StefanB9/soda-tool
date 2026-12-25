@@ -6,6 +6,7 @@ mod accruals;
 mod agreements;
 mod copies;
 mod corrections;
+mod discounts;
 mod error;
 mod findings;
 mod outputs;
