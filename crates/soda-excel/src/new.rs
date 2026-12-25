@@ -14,6 +14,8 @@ pub enum NewCell {
     Empty,
     /// A number, with the up to 15 digits Excel keeps.
     Number(Decimal),
+    /// A number shown with thousands separators and cents.
+    Amount(Decimal),
     /// A text, even if it looks like a number.
     Text(String),
     /// A day, counted from 1970-01-01.
@@ -35,6 +37,8 @@ pub struct NewSheet<'a> {
 pub fn new_workbook(sheets: &[NewSheet<'_>]) -> Result<Vec<u8>> {
     let bold = Format::new().set_bold();
     let plain = Format::new();
+    let amount = Format::new().set_num_format("#,##0.00");
+    let bold_amount = amount.clone().set_bold();
     let date = Format::new().set_num_format("dd.mm.yyyy");
     let mut book = Workbook::new();
     for new in sheets {
@@ -50,6 +54,15 @@ pub fn new_workbook(sheets: &[NewSheet<'_>]) -> Result<Vec<u8>> {
                     NewCell::Empty => {}
                     NewCell::Number(number) => {
                         let number = number.to_f64().context("a number is too large")?;
+                        sheet.write_number_with_format(row, column, number, format)?;
+                    }
+                    NewCell::Amount(number) => {
+                        let number = number.to_f64().context("a number is too large")?;
+                        let format = if row < new.head {
+                            &bold_amount
+                        } else {
+                            &amount
+                        };
                         sheet.write_number_with_format(row, column, number, format)?;
                     }
                     NewCell::Text(text) => {
@@ -83,6 +96,7 @@ mod tests {
                 NewCell::Number(Decimal::new(690_029_855, 2)),
                 NewCell::Text("0107".to_owned()),
                 NewCell::Day(20_635),
+                NewCell::Amount(Decimal::new(-1_234_567, 2)),
             ],
         ];
         let sheets = [

@@ -40,6 +40,15 @@ pub(crate) fn beside(table: impl IntoElement, id: &'static str, panel: Div, cx: 
         )
 }
 
+/// A name with its value on the right.
+pub(crate) fn line(name: impl Into<String>, value: String) -> Div {
+    h_flex()
+        .gap_3()
+        .items_start()
+        .child(div().w_40().flex_none().child(name.into()))
+        .child(div().flex_1().min_w_0().text_right().child(value))
+}
+
 /// Where the user accepts something with a reason or takes that back.
 pub(crate) fn decision(
     standing: Standing<'_>,

@@ -12,6 +12,7 @@ use soda_core::{
 };
 
 use crate::{
+    accruals::files::{OpenedAccruals, open_accruals},
     book::{Book, read_report},
     calculating::calculate_workbook,
     checking::check_workbook,
@@ -180,6 +181,13 @@ pub(crate) fn calculate(path: PathBuf) -> Result<CalculatedBook> {
 pub(crate) fn outputs(path: &Path, today: Quarter) -> Result<OpenedBook> {
     read(path)
         .and_then(|bytes| open_book(bytes, today))
+        .with_context(|| format!("cannot use {}", path.display()))
+}
+
+/// Reads what is accrued from the workbook in a file.
+pub(crate) fn accruals(path: &Path, today: Quarter) -> Result<OpenedAccruals> {
+    read(path)
+        .and_then(|bytes| open_accruals(bytes, today))
         .with_context(|| format!("cannot use {}", path.display()))
 }
 

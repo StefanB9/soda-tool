@@ -23,6 +23,7 @@ use soda_store::Store;
 use tracing::{error, info};
 
 use crate::{
+    accruals::files::OpenedAccruals,
     app::SharedStore,
     files::{self, CalculatedBook, Checked, Chosen, Loaded, Saved},
     outputs::OutputList,
@@ -43,6 +44,8 @@ pub(crate) enum Ready {
     Calculate(CalculatedBook),
     /// The file of a workbook and what goes to accounting from it.
     Outputs(PathBuf, Box<OutputList>),
+    /// The file of a workbook and what its closing needs.
+    Accruals(PathBuf, Box<OpenedAccruals>),
 }
 
 /// What the user started.
@@ -52,6 +55,7 @@ enum Work {
     Check,
     Calculate,
     Outputs,
+    Accruals,
 }
 
 /// Which file is being chosen.
@@ -111,7 +115,7 @@ impl OpenScreen {
     }
 
     /// Shows how something went: a note, or the error.
-    fn report(&mut self, result: Result<SharedString>, cx: &mut Context<Self>) {
+    pub(crate) fn report(&mut self, result: Result<SharedString>, cx: &mut Context<Self>) {
         self.error = None;
         self.note = None;
         match result {
@@ -258,6 +262,17 @@ impl OpenScreen {
                 Ok(Ready::Outputs(workbook, Box::new(list)))
             });
         }
+    }
+
+    fn accruals(&mut self, cx: &mut Context<Self>) {
+        let Some(workbook) = self.workbook.clone() else {
+            return;
+        };
+        let today = self.today;
+        self.start(Work::Accruals, cx, move || {
+            let opened = files::accruals(&workbook, today)?;
+            Ok(Ready::Accruals(workbook, Box::new(opened)))
+        });
     }
 
     /// True if other work than `work` is being done.
@@ -478,6 +493,11 @@ impl Render for OpenScreen {
             .disabled(self.workbook.is_none() || self.is_busy_with_other(Work::Outputs))
             .loading(self.working == Some(Work::Outputs))
             .on_click(cx.listener(|this, _, _, cx| this.outputs(cx)));
+        let accruals = Button::new("open-accruals")
+            .label("Accruals")
+            .disabled(self.workbook.is_none() || self.is_busy_with_other(Work::Accruals))
+            .loading(self.working == Some(Work::Accruals))
+            .on_click(cx.listener(|this, _, _, cx| this.accruals(cx)));
         // Scrolls once many reports are chosen.
         v_flex()
             .id("open")
@@ -512,6 +532,7 @@ impl Render for OpenScreen {
                             .child(check)
                             .child(calculate)
                             .child(outputs)
+                            .child(accruals)
                             .child(review),
                     ),
             )

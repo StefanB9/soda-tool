@@ -10,7 +10,7 @@ use gpui_kit::{
 use soda_core::{Billing, OutputCondition, OutputItem, Progress};
 
 use super::OutputsPage;
-use crate::{outputs::words, text};
+use crate::{outputs::words, panel::line, text};
 
 impl OutputsPage {
     pub(super) fn panel(&self, cx: &Context<Self>) -> Div {
@@ -66,14 +66,6 @@ fn open(item: &OutputItem) -> Option<&Billing> {
         Progress::Open(billing) => Some(billing),
         Progress::Held(_) | Progress::Done => None,
     }
-}
-
-fn line(name: impl Into<String>, value: String) -> Div {
-    h_flex()
-        .gap_3()
-        .items_start()
-        .child(div().w_40().flex_none().child(name.into()))
-        .child(div().flex_1().min_w_0().text_right().child(value))
 }
 
 fn figures(item: &OutputItem, condition: &OutputCondition, cx: &App) -> Div {

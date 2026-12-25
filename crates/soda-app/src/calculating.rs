@@ -74,12 +74,23 @@ pub(crate) mod test_support {
         "PV YE est. (curr.)",
     ];
 
+    /// 40 EUR a year more than recorded.
+    const ESTIMATES: &[&[&str]] = &[
+        &[
+            "Supplier (manual)",
+            "Contractor",
+            "Status SAT",
+            "Delta Actual",
+        ],
+        &["Acme", "Shop AG", "signed", "40"],
+    ];
+
     /// A workbook set to Q3 2026 for the outputs. Acme's conditions get 2% of
     /// 100, 200 and 300 EUR, spread 40 to 60 over the accounts 7 and 8; SAP
     /// has Q1 and Q2. Each has a number, "Service" or another kind, what
     /// Excel wants to invoice for Q3 and what SAP shows for it; 6 is right.
     pub(crate) fn output_book(conditions: &[[&str; 4]]) -> Result<Vec<u8>> {
-        const EXTRA: [&str; 19] = [
+        const EXTRA: [&str; 20] = [
             "Contractor",
             "SAP No.",
             "Different Invoice Recipient",
@@ -97,6 +108,7 @@ pub(crate) mod test_support {
             "Actually invoiced (curr.) Q2",
             "Actually invoiced (curr.) Q3",
             "Actually invoiced (curr.) Q4",
+            "value YE est. (€)",
             "DE Imports PV Share",
             "DE Local PV Share",
         ];
@@ -156,6 +168,7 @@ pub(crate) mod test_support {
                     "4",
                     sap,
                     "0",
+                    "20",
                     "0.4",
                     "0.6",
                 ];
@@ -171,7 +184,10 @@ pub(crate) mod test_support {
             &["1", "old"],
             &["1", "old"],
         ];
-        book(&rows, &[("SAP Upload ENTG", upload)])
+        book(
+            &rows,
+            &[("SAP Upload ENTG", upload), ("SAT_EST_CALC", ESTIMATES)],
+        )
     }
 
     /// A workbook set to Q3 2026 with conditions of 2% on Acme's 1000 EUR.

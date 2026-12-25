@@ -1,0 +1,141 @@
+use rust_decimal::Decimal;
+use soda_core::OutputKind;
+
+use super::{
+    files::{accrual_bytes, open_accruals, write_accruals},
+    *,
+};
+use crate::calculating::test_support::output_book;
+
+fn september() -> Result<Month> {
+    Month::new(2026, 9).context("September")
+}
+
+/// Two conditions that earned 12 EUR each; SAP has 12 and 6 of them.
+fn list(store: &Store) -> Result<AccrualList> {
+    let bytes = output_book(&[["W-1", "", "6", "6"], ["W-2", "Service", "6", ""]])?;
+    let opened = open_accruals(bytes, september()?.quarter())?;
+    AccrualList::open(opened, store)
+}
+
+fn tick(note: &str) -> AccrualDecision {
+    AccrualDecision {
+        counts: Counts {
+            ifrs: true,
+            hgb: false,
+        },
+        note: note.to_owned(),
+    }
+}
+
+fn accounts() -> Accounts {
+    Accounts {
+        price_reduction: "81".to_owned(),
+        service: "82".to_owned(),
+    }
+}
+
+fn totals(ifrs: i64, hgb: i64) -> Totals {
+    Totals {
+        ifrs: ifrs.into(),
+        hgb: hgb.into(),
+    }
+}
+
+#[test]
+fn test_accrual_list_accrues_what_is_not_invoiced() -> Result<()> {
+    let store = Store::in_memory()?;
+    let mut list = list(&store)?;
+    assert_eq!(list.totals(), totals(6, 6));
+    assert_eq!(list.count(AccrualTab::Conditions), 2);
+    assert_eq!(list.shown(AccrualTab::Conditions, "w-2").len(), 1);
+    assert_eq!(list.count(AccrualTab::Summary), 1);
+    // In the first half of the year both are invoiced.
+    let june = Month::new(2026, 6).context("June")?;
+    list.set(Remembered::read(&store, june)?, june);
+    assert_eq!(list.totals(), totals(0, 0));
+    assert_eq!(list.quarters().len(), 3);
+    Ok(())
+}
+
+#[test]
+fn test_accrual_list_counts_a_ticked_estimate() -> Result<()> {
+    let store = Store::in_memory()?;
+    let first = list(&store)?;
+    let shown = first.shown(AccrualTab::Estimates, "");
+    let line = shown.first().and_then(|index| first.line(*index));
+    let key = line.context("no estimate")?.key.clone();
+    store.save_accrual_decision(september()?, &key, &tick("agreed by mail"))?;
+    let ticked = list(&store)?;
+    // 9 months of 40 EUR a year.
+    assert_eq!(ticked.totals(), totals(36, 6));
+    assert_eq!(ticked.decision(&key), tick("agreed by mail"));
+    let december = Month::new(2026, 12).context("December")?;
+    let later = Remembered::read(&store, december)?;
+    let mut ticked = ticked;
+    ticked.set(later, december);
+    let reminder = ticked.decision(&key);
+    assert_eq!(reminder.counts, Counts::default(), "it is asked again");
+    assert_eq!(reminder.note, "agreed by mail");
+    Ok(())
+}
+
+#[test]
+fn test_accrual_file_is_remembered_and_compared() -> Result<()> {
+    let dir = crate::book::test_support::TempDir::new("write-accruals")?;
+    let mut store = Store::in_memory()?;
+    let first = list(&store)?;
+    let missing = first.order(Accounts::default(), 1);
+    assert!(accrual_bytes(&missing).is_err(), "no accounts");
+    let order = first.order(accounts(), 1);
+    let bytes = accrual_bytes(&order)?;
+    let (path, file) = write_accruals(&order, &bytes, dir.path())?;
+    assert!(path.exists());
+    assert_eq!(file.name, "Accruals_2026_09.xlsx");
+    store.save_accrual_file(&file)?;
+    let adjustment = Adjustment {
+        id: 0,
+        company: "10".to_owned(),
+        kind: OutputKind::Service,
+        supplier: "Acme".to_owned(),
+        amount: Decimal::from(-2),
+        counts: Counts {
+            ifrs: true,
+            hgb: true,
+        },
+        reason: "risk".to_owned(),
+    };
+    store.add_adjustment(september()?, &adjustment)?;
+    let second = list(&store)?;
+    assert_eq!(second.totals(), totals(4, 4));
+    let [change] = second.changes("")[..] else {
+        anyhow::bail!("{:?}", second.changes(""));
+    };
+    assert_eq!(
+        (change.before, change.after),
+        (totals(0, 0), totals(-2, -2))
+    );
+    let order = second.order(accounts(), 1);
+    let (_, file) = write_accruals(&order, &accrual_bytes(&order)?, dir.path())?;
+    assert_eq!(file.name, "Accruals_2026_09 (2).xlsx");
+    Ok(())
+}
+
+#[test]
+fn test_typed_amount_refuses_what_is_ambiguous() {
+    let read = |text| typed_amount(text).map(|amount| amount.to_string());
+    for (text, amount) in [
+        ("1234567", "1234567"),
+        (" -7000 ", "-7000"),
+        ("12.5", "12.5"),
+        ("12,50", "12.50"),
+        ("+3", "3"),
+    ] {
+        assert_eq!(read(text).as_deref(), Some(amount));
+    }
+    for text in [
+        "", "-", "1.000", "1,000", "1.000,50", "5 000", "0", "x", "1.", ".5",
+    ] {
+        assert_eq!(read(text), None, "{text}");
+    }
+}

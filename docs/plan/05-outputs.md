@@ -57,6 +57,18 @@ Amount earned up to the reporting month less the amount invoiced, in euros, per 
 - **File:** `Summary` by company, account and supplier; `Details` with one line per condition. It
   can be written several times per closing, and the app shows what changed.
 
+Settled while building it:
+
+- The value for the year is Excel's, as in the other files. What has been reached so far is
+  calculated by the app, as if the year ended with the closing's quarter.
+- Purchases are known by quarter, so a closing is for the last month of a quarter.
+- An estimate is split by type like the supplier's recorded conditions. Without any, it is the
+  type most of our company's conditions have.
+- Amounts that are due but not invoiced stay accrued until a file or SAP shows them, also those of
+  earlier quarters.
+- A file is not written while an earlier adjustment is unanswered. Lines that cannot be calculated
+  are named in the file and not counted.
+
 ## Dependency
 
 `rust_xlsxwriter` creates the new files. The tests use it already. The app's own writer only

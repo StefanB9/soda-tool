@@ -1,6 +1,8 @@
 //! The soda desktop app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod accruals;
+mod accruals_page;
 mod app;
 mod book;
 mod calculate_page;

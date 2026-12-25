@@ -215,10 +215,31 @@ fn same(expected: &Amounts, found: &Amounts, word: &str) -> Result<()> {
 
 fn workbook(sheets: &[OutputSheet], layout: &Layout) -> Result<Vec<u8>> {
     let head = u32::try_from(layout.head.len())?;
+    let head_of = |name: &str| if name == layout.sheet { head } else { 0 };
+    build(sheets, head_of, new_cell)
+}
+
+/// A workbook whose sheets start with these numbers of header rows, with its
+/// numbers shown as amounts.
+pub(crate) fn amounts_workbook(
+    sheets: &[OutputSheet],
+    head_of: impl Fn(&str) -> u32,
+) -> Result<Vec<u8>> {
+    build(sheets, head_of, |cell| match cell {
+        OutputCell::Number(number) => NewCell::Amount(*number),
+        other => new_cell(other),
+    })
+}
+
+fn build(
+    sheets: &[OutputSheet],
+    head_of: impl Fn(&str) -> u32,
+    new_cell: impl Fn(&OutputCell) -> NewCell,
+) -> Result<Vec<u8>> {
     let rows: Vec<Vec<Vec<NewCell>>> = sheets
         .iter()
         .map(|sheet| {
-            let row = |cells: &Vec<OutputCell>| cells.iter().map(new_cell).collect();
+            let row = |cells: &Vec<OutputCell>| cells.iter().map(&new_cell).collect();
             sheet.rows.iter().map(row).collect()
         })
         .collect();
@@ -227,7 +248,7 @@ fn workbook(sheets: &[OutputSheet], layout: &Layout) -> Result<Vec<u8>> {
         .zip(&rows)
         .map(|(sheet, rows)| NewSheet {
             name: &sheet.name,
-            head: if sheet.name == layout.sheet { head } else { 0 },
+            head: head_of(&sheet.name),
             rows,
         })
         .collect();
@@ -324,7 +345,8 @@ pub(crate) fn write_all(prepared: &Prepared, folder: &Path) -> Result<Written> {
     Ok(written)
 }
 
-fn free_name(folder: &Path, stem: &str, extension: &str) -> PathBuf {
+/// A name in the folder that no file has.
+pub(crate) fn free_name(folder: &Path, stem: &str, extension: &str) -> PathBuf {
     let first = folder.join(format!("{stem}.{extension}"));
     std::iter::once(first.clone())
         .chain((2..1000).map(|number| folder.join(format!("{stem} ({number}).{extension}"))))

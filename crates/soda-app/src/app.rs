@@ -13,6 +13,8 @@ use soda_core::Quarter;
 use soda_store::Store;
 
 use crate::{
+    accruals::AccrualList,
+    accruals_page::AccrualsPage,
     calculate_page::CalculatePage,
     check_page::{CheckPage, Rechecked},
     files::Checked,
@@ -62,6 +64,10 @@ enum Screen {
         Entity<OutputsPage>,
         #[expect(dead_code, reason = "listens while it is kept")] Subscription,
     ),
+    Accruals(
+        Entity<AccrualsPage>,
+        #[expect(dead_code, reason = "listens while it is kept")] Subscription,
+    ),
 }
 
 impl Soda {
@@ -98,6 +104,20 @@ impl Soda {
                         cx.new(|cx| OutputsPage::new(path, *list, &store, today, window, cx));
                     let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
                     Screen::Outputs(page, closed)
+                }
+                Ready::Accruals(path, opened) => {
+                    // Without the files, amounts could be accrued although
+                    // they are invoiced.
+                    let list = match AccrualList::open(*opened, &store.borrow()) {
+                        Ok(list) => list,
+                        Err(error) => {
+                            return open.update(cx, |open, cx| open.report(Err(error), cx));
+                        }
+                    };
+                    let page =
+                        cx.new(|cx| AccrualsPage::new(path, list, &store, today, window, cx));
+                    let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
+                    Screen::Accruals(page, closed)
                 }
             };
             cx.notify();
@@ -148,6 +168,7 @@ impl Soda {
             Screen::Check(page, _) => page.clone().into_any_element(),
             Screen::Calculate(page, _) => page.clone().into_any_element(),
             Screen::Outputs(page, _) => page.clone().into_any_element(),
+            Screen::Accruals(page, _) => page.clone().into_any_element(),
         }
     }
 }
