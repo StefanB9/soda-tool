@@ -102,6 +102,41 @@ impl ContractsPage {
         h_flex().flex_wrap().gap_2().children(files)
     }
 
+    /// Whether the contract is signed; drafts are entered as such.
+    pub(super) fn signed_line(&self, cx: &mut Context<Self>) -> Div {
+        let muted = cx.theme().muted_foreground;
+        let is_unsigned = self.list(cx).is_unsigned();
+        let choice = |id: &'static str, label: &'static str, is_signed: bool| {
+            Button::new(id)
+                .small()
+                .label(label)
+                .selected(is_unsigned != is_signed)
+                .on_click(cx.listener(move |this, _, _, cx| this.set_signed(is_signed, cx)))
+        };
+        let signed = choice("contracts-signed", "Signed", true);
+        let unsigned = choice("contracts-unsigned", "Not signed yet", false);
+        let line = h_flex()
+            .gap_3()
+            .child(h_flex().gap_1().child(signed).child(unsigned));
+        if !is_unsigned {
+            return line;
+        }
+        let missing = self.not_drafted(cx).len();
+        let enter = (missing > 0).then(|| {
+            Button::new("contracts-enter-drafts")
+                .small()
+                .primary()
+                .label(format!(
+                    "Enter {} as drafts",
+                    text::count(missing, "condition")
+                ))
+                .on_click(cx.listener(|this, _, window, cx| this.enter_drafts(window, cx)))
+        });
+        line.children(enter).child(div().text_color(muted).child(
+            "New rows become drafts, and the signed rows stay as they are until it is signed.",
+        ))
+    }
+
     /// Who the contract is with and how long it is valid.
     pub(super) fn contract_line(&self, contract: &Contract, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme();

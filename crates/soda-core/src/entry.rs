@@ -7,8 +7,10 @@ mod check;
 mod numbers;
 mod prefill;
 mod sheets;
+mod sign;
 #[cfg(test)]
 mod tests;
+mod uses;
 
 use std::{
     collections::BTreeMap,
@@ -24,6 +26,7 @@ pub use self::{
     check::{EntryCheck, EntryHint, EntryProblem},
     numbers::Numbers,
     sheets::{EntryFile, entry_file},
+    sign::{SignedDraft, Signing},
 };
 use crate::{calendar, contract::Offer};
 
@@ -210,6 +213,12 @@ pub enum EntryCell {
     Text(String),
     /// A day, counted from 1970-01-01.
     Day(u32),
+}
+
+impl EntryCell {
+    fn is(&self, text: &str) -> bool {
+        matches!(self, Self::Text(own) if own == text)
+    }
 }
 
 impl Display for EntryCell {

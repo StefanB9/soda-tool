@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
-use rusqlite::{OptionalExtension, Row, params};
-use soda_core::{EntryCell, EntryDraft, EntryField, PlannedChange};
+use rusqlite::{OptionalExtension, Row, Transaction, params};
+use soda_core::{EntryCell, EntryDraft, EntryField, PlannedChange, SignedDraft, Signing};
 
 use crate::{Store, StoreError};
 
@@ -35,6 +35,8 @@ pub struct SavedEntries {
     pub changes: Vec<PlannedChange>,
     /// The numbers that were given to conditions no longer listed.
     pub given: BTreeSet<String>,
+    /// The drafts of the workbook that were signed.
+    pub signed: Vec<SignedDraft>,
 }
 
 /// A cell's kind and text.
@@ -63,6 +65,20 @@ fn read_change(row: &Row<'_>) -> Result<PlannedChange> {
         header: row.get(1)?,
         new,
     })
+}
+
+fn insert_changes(transaction: &Transaction<'_>, changes: &[PlannedChange]) -> Result<()> {
+    for change in changes {
+        let (kind, value) = cell_texts(&change.new);
+        transaction
+            .execute(
+                "INSERT OR REPLACE INTO entry_change (condition, header, kind, value)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![change.id, change.header, kind, value],
+            )
+            .context(SAVE)?;
+    }
+    Ok(())
 }
 
 impl Store {
@@ -119,7 +135,88 @@ impl Store {
             .context(READ)?
             .collect::<Result<_, _>>()
             .context(READ)?;
+        saved.signed = self.signed_drafts()?;
         Ok(saved)
+    }
+
+    fn signed_drafts(&self) -> Result<Vec<SignedDraft>> {
+        self.connection
+            .prepare("SELECT draft, keeps, number, replaces FROM signed_draft ORDER BY rowid")
+            .context(READ)?
+            .query_map([], |row| {
+                let signing = match row.get(1)? {
+                    Some(id) => Signing::Keeps(id),
+                    None => Signing::Becomes {
+                        number: row.get(2)?,
+                        replaces: row.get(3)?,
+                    },
+                };
+                Ok(SignedDraft {
+                    draft: row.get(0)?,
+                    signing,
+                })
+            })
+            .context(READ)?
+            .collect::<Result<_, _>>()
+            .context(READ)
+    }
+
+    /// Remembers that a draft was signed, with the cells that change.
+    pub fn save_signed_draft(
+        &mut self,
+        signed: &SignedDraft,
+        changes: &[PlannedChange],
+    ) -> Result<()> {
+        let (keeps, number, replaces) = match &signed.signing {
+            Signing::Keeps(id) => (Some(id), None, None),
+            Signing::Becomes { number, replaces } => (None, Some(number), replaces.as_ref()),
+        };
+        let transaction = self.connection.transaction().context(SAVE)?;
+        transaction
+            .execute(
+                "INSERT OR REPLACE INTO signed_draft VALUES (?1, ?2, ?3, ?4)",
+                params![signed.draft, keeps, number, replaces],
+            )
+            .context(SAVE)?;
+        insert_changes(&transaction, changes)?;
+        transaction.commit().context(SAVE)
+    }
+
+    /// Forgets that a draft was signed, together with every listed change of
+    /// the rows it concerns.
+    pub fn take_back_signed_draft(&mut self, signed: &SignedDraft) -> Result<()> {
+        let other = match &signed.signing {
+            Signing::Keeps(id) => Some(id),
+            Signing::Becomes { replaces, .. } => replaces.as_ref(),
+        };
+        let transaction = self.connection.transaction().context(SAVE)?;
+        for id in [Some(&signed.draft), other].into_iter().flatten() {
+            transaction
+                .execute("DELETE FROM entry_change WHERE condition = ?1", [id])
+                .context(SAVE)?;
+        }
+        transaction
+            .execute("DELETE FROM signed_draft WHERE draft = ?1", [&signed.draft])
+            .context(SAVE)?;
+        transaction.commit().context(SAVE)
+    }
+
+    /// Forgets a signed draft that is no longer in the workbook. What is
+    /// still to change belongs to its new number.
+    pub fn finish_signed_draft(&mut self, signed: &SignedDraft) -> Result<()> {
+        let transaction = self.connection.transaction().context(SAVE)?;
+        if let Signing::Becomes { number, .. } = &signed.signing {
+            transaction
+                .execute(
+                    "UPDATE OR REPLACE entry_change SET condition = ?2 WHERE condition = ?1",
+                    [&signed.draft, number],
+                )
+                .context(SAVE)?;
+        }
+        transaction
+            .execute("DELETE FROM signed_draft WHERE draft = ?1", [&signed.draft])
+            .context(SAVE)?;
+        transaction.commit().context(SAVE)
     }
 
     /// Adds a new condition and returns its position.
@@ -224,16 +321,7 @@ impl Store {
     /// cells.
     pub fn save_entry_changes(&mut self, changes: &[PlannedChange]) -> Result<()> {
         let transaction = self.connection.transaction().context(SAVE)?;
-        for change in changes {
-            let (kind, value) = cell_texts(&change.new);
-            transaction
-                .execute(
-                    "INSERT OR REPLACE INTO entry_change (condition, header, kind, value)
-                     VALUES (?1, ?2, ?3, ?4)",
-                    params![change.id, change.header, kind, value],
-                )
-                .context(SAVE)?;
-        }
+        insert_changes(&transaction, changes)?;
         transaction.commit().context(SAVE)
     }
 
@@ -310,6 +398,52 @@ mod tests {
         let saved = store.entries()?;
         assert_eq!(saved.entries, []);
         assert_eq!(saved.given, BTreeSet::from(["W-1".to_owned()]));
+        Ok(())
+    }
+
+    #[test]
+    fn test_signed_drafts_are_kept_with_their_changes() -> Result<()> {
+        let mut store = Store::in_memory()?;
+        let change = |id: &str, header: &str| PlannedChange {
+            id: id.to_owned(),
+            header: header.to_owned(),
+            new: EntryCell::Empty,
+        };
+        let signed = |draft: &str, signing| SignedDraft {
+            draft: draft.to_owned(),
+            signing,
+        };
+        let kept = signed("T-1", Signing::Keeps("W-1".to_owned()));
+        let new = Signing::Becomes {
+            number: "W-9".to_owned(),
+            replaces: Some("W-2".to_owned()),
+        };
+        let new = signed("T-2", new);
+        let other = change("W-3", "a");
+        store.save_entry_changes(std::slice::from_ref(&other))?;
+        store.save_signed_draft(&kept, &[change("W-1", "a")])?;
+        store.save_signed_draft(&new, &[change("T-2", "a"), change("W-2", "a")])?;
+        assert_eq!(store.entries()?.signed, [kept.clone(), new.clone()]);
+        assert_eq!(store.entries()?.changes.len(), 4);
+        store.take_back_signed_draft(&kept)?;
+        assert_eq!(store.entries()?.signed, std::slice::from_ref(&new));
+        assert_eq!(store.entries()?.changes.len(), 3, "without that of W-1");
+        store.finish_signed_draft(&new)?;
+        let saved = store.entries()?;
+        assert_eq!(saved.signed, []);
+        assert_eq!(
+            saved.changes,
+            [other, change("W-9", "a"), change("W-2", "a")]
+        );
+        store.save_signed_draft(&new, &[change("T-2", "a"), change("W-2", "a")])?;
+        store.take_back_signed_draft(&new)?;
+        let ids: Vec<String> = store
+            .entries()?
+            .changes
+            .into_iter()
+            .map(|own| own.id)
+            .collect();
+        assert_eq!(ids, ["W-3", "W-9"]);
         Ok(())
     }
 

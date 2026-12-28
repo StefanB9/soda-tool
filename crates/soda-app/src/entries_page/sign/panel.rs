@@ -1,0 +1,350 @@
+//! The questions about a draft and what was decided.
+
+use gpui_kit::{
+    Context, Div, InteractiveElement, ParentElement, Styled,
+    base::TestSupportExt,
+    component::{
+        ActiveTheme, Disableable, Selectable, Sizable,
+        button::{Button, ButtonVariants},
+        h_flex,
+        input::Input,
+        select::Select,
+        v_flex,
+    },
+    div,
+};
+use soda_core::{
+    CellChange, Contract, ContractTerm, EntryBook, EntryCell, EntryField, EntryRow, SignedDraft,
+    Signing,
+};
+
+use super::{EntriesView, SignForm, Target, free, row_name};
+use crate::entries::EntryList;
+
+/// A cell's text; an empty one is named.
+fn shown(cell: &EntryCell) -> String {
+    match cell {
+        EntryCell::Empty => "empty".to_owned(),
+        cell => cell.to_string(),
+    }
+}
+
+fn change_lines(changes: &[CellChange]) -> Vec<Div> {
+    changes
+        .iter()
+        .map(|change| {
+            h_flex()
+                .gap_2()
+                .items_start()
+                .child(div().w_40().flex_none().child(change.header.clone()))
+                .child(div().flex_1().min_w_0().child(format!(
+                    "{} → {}",
+                    shown(&change.old),
+                    shown(&change.new)
+                )))
+        })
+        .collect()
+}
+
+impl EntriesView {
+    /// What was decided about a draft.
+    pub(in crate::entries_page) fn signed_panel(
+        &self,
+        signed: &SignedDraft,
+        cx: &Context<Self>,
+    ) -> Div {
+        let muted = cx.theme().muted_foreground;
+        let what = match &signed.signing {
+            Signing::Keeps(id) => format!(
+                "{id} takes over its terms, and its own row is deleted. The file lists both under \
+                 \"Changes\"."
+            ),
+            Signing::Becomes { number, replaces } => {
+                let replaces = replaces.as_ref();
+                let replaces = replaces.map(|id| format!(" {id} is cancelled."));
+                format!(
+                    "Its row counts from now on as {number}.{} The file lists the cells under \
+                     \"Changes\".",
+                    replaces.unwrap_or_default()
+                )
+            }
+        };
+        let own = signed.clone();
+        let hints = self.list(cx).signing_hints(signed);
+        let warning = cx.theme().warning;
+        v_flex()
+            .p_4()
+            .gap_3()
+            .child(
+                div()
+                    .text_base()
+                    .child(format!("{} was signed", signed.draft)),
+            )
+            .child(what)
+            .children(
+                hints
+                    .iter()
+                    .map(|one| div().text_color(warning).child(one.to_string())),
+            )
+            .child(div().text_color(muted).child(
+                "It leaves this list once a workbook in which it is done is opened here. Taking \
+                 it back removes every listed change of these rows.",
+            ))
+            .child(
+                h_flex().child(Button::new("sign-take-back").label("Take back").on_click(
+                    cx.listener(move |this, _, window, cx| {
+                        this.take_back(&own, window, cx);
+                    }),
+                )),
+            )
+    }
+
+    /// The questions about a draft of the workbook.
+    pub(in crate::entries_page) fn draft_panel(
+        &self,
+        index: usize,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        let list = self.list(cx);
+        let drafts = list.drafts();
+        let row = *drafts.get(index)?;
+        if let Some(signed) = list.signed_as(row.id()) {
+            return Some(self.signed_panel(signed, cx));
+        }
+        let form = self
+            .sign_form
+            .as_ref()
+            .filter(|form| form.draft == row.id())?;
+        let book = list.book().ok()?;
+        let theme = cx.theme();
+        let (muted, warning) = (theme.muted_foreground, theme.warning);
+        let (danger, border) = (theme.danger, theme.border);
+        let grants = book.grants(row.id());
+        let grants = grants.map_or_else(|| "unclear discount".to_owned(), |own| own.to_string());
+        let head = v_flex()
+            .gap_1()
+            .child(div().text_base().child(row_name(row)))
+            .child(div().text_color(muted).child(format!(
+                "Row {} · {} · {grants}",
+                row.row,
+                row.get(EntryField::Supplier)
+            )));
+        let term = self.term(book, row);
+        let panel = v_flex()
+            .p_4()
+            .gap_3()
+            .child(head)
+            .child(self.contract_words(book, row, term, cx));
+        let signed = form.signed(cx);
+        let problem = signed.as_ref().and_then(|signed| match &signed.signing {
+            Signing::Becomes { number, .. } => list.number_problem(row.id(), number),
+            Signing::Keeps(_) => None,
+        });
+        let changes = signed
+            .as_ref()
+            .map(|signed| book.sign(signed, term, self.today.day));
+        let hints = signed.as_ref().map(|signed| list.signing_hints(signed));
+        // Otherwise only its number was forgotten.
+        let is_draft = row.get(EntryField::Signed) == "no";
+        let is_ready = signed.is_some() && problem.is_none();
+        let confirm = Button::new("sign-confirm")
+            .primary()
+            .label(if is_draft {
+                "It is signed"
+            } else {
+                "Give it this number"
+            })
+            .disabled(!is_ready)
+            .on_click(cx.listener(|this, _, window, cx| this.sign(window, cx)));
+        let listed = changes.map(|changes| {
+            v_flex()
+                .gap_1()
+                .pt_3()
+                .border_t_1()
+                .border_color(border)
+                .child(div().text_color(muted).child("What changes"))
+                .children(change_lines(&changes))
+        });
+        Some(
+            panel
+                .child(Self::targets(form, list, book, row, cx))
+                .children(
+                    (form.target == Some(Target::Draft)).then(|| Self::own_row(form, row, cx)),
+                )
+                .children(
+                    problem.map(|problem| div().text_color(danger).child(problem.to_string())),
+                )
+                .children(
+                    hints
+                        .into_iter()
+                        .flatten()
+                        .map(|one| div().text_color(warning).child(one.to_string())),
+                )
+                .child(h_flex().child(confirm))
+                .children(listed)
+                .children(
+                    is_draft
+                        .then(|| Self::others(list, book, row, cx))
+                        .flatten(),
+                ),
+        )
+    }
+
+    /// Whether the terms come from the signed contract or the draft.
+    fn contract_words(
+        &self,
+        book: &EntryBook,
+        row: &EntryRow,
+        term: Option<(&Contract, &ContractTerm)>,
+        cx: &Context<Self>,
+    ) -> Div {
+        let theme = cx.theme();
+        let (muted, warning) = (theme.muted_foreground, theme.warning);
+        let Some((contract, term)) = term else {
+            let is_loaded = self
+                .contract
+                .as_ref()
+                .is_some_and(|own| own.supplier == row.get(EntryField::Supplier));
+            return if is_loaded {
+                div().text_color(warning).child(
+                    "The contract shown has no condition that is clearly this one. Without it the \
+                     draft's terms are used, so compare them yourself.",
+                )
+            } else {
+                div().text_color(muted).child(
+                    "The draft's terms are used. To compare them with the signed contract, open \
+                     it with \"Contracts\" on the first page.",
+                )
+            };
+        };
+        let changes = book.changed_since_draft(row.id(), contract, term);
+        if changes.is_empty() {
+            return div()
+                .text_color(muted)
+                .child("The signed contract says the same as the draft.");
+        }
+        let differs = v_flex()
+            .id("sign-differs")
+            .test_support()
+            .gap_1()
+            .text_color(warning)
+            .child("The signed contract differs from the draft and is used:")
+            .children(change_lines(&changes));
+        div().child(differs)
+    }
+
+    /// The rows that can count from now on.
+    fn targets(
+        form: &SignForm,
+        list: &EntryList,
+        book: &EntryBook,
+        row: &EntryRow,
+        cx: &Context<Self>,
+    ) -> Div {
+        let muted = cx.theme().muted_foreground;
+        let same = free(list, book.same_named(row.id()));
+        let similar = free(list, book.similar_named(row.id()));
+        let why = match (same.len(), similar.len()) {
+            (1, _) => "A signed row has exactly this name, so its number stays:",
+            (0, 0) => "No signed row has this name, so the draft's row counts from now on:",
+            (0, _) => "A signed row is only named alike. Is it the same condition?",
+            _ => "Several signed rows have this name. Which one is it?",
+        };
+        let same = same.into_iter().map(|own| (own, ""));
+        let rows = same.chain(similar.into_iter().map(|own| (own, ", named alike")));
+        let rows = rows.enumerate().map(|(place, (own, alike))| {
+            let target = Target::Row(own.id().to_owned());
+            let grants = book.grants(own.id());
+            let grants = grants.map_or_else(String::new, |own| format!(" · {own}"));
+            h_flex().child(
+                Button::new(("sign-keep", place))
+                    .small()
+                    .label(format!("Keep {}{grants}{alike}", row_name(own)))
+                    .selected(form.target.as_ref() == Some(&target))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_target(target.clone(), cx);
+                    })),
+            )
+        });
+        let own = Button::new("sign-new")
+            .small()
+            .label("Use the draft's row with a new number")
+            .selected(form.target == Some(Target::Draft))
+            .on_click(cx.listener(|this, _, _, cx| this.set_target(Target::Draft, cx)));
+        v_flex()
+            .gap_2()
+            .child(div().text_color(muted).child(why))
+            .children(rows)
+            .child(h_flex().child(own))
+    }
+
+    /// The number of the draft's row and what it replaces.
+    fn own_row(form: &SignForm, row: &EntryRow, cx: &Context<Self>) -> Div {
+        let muted = cx.theme().muted_foreground;
+        let line = |name: &'static str| {
+            h_flex()
+                .gap_2()
+                .child(div().w_32().flex_none().text_color(muted).child(name))
+        };
+        let number = row.id().starts_with("Temp-").then(|| {
+            line("Number").child(
+                div()
+                    .id("sign-number")
+                    .test_support()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(&form.number).small()),
+            )
+        });
+        let replaces = Select::new(&form.replaces)
+            .id("sign-replaces")
+            .small()
+            .search_placeholder("Search")
+            .accessibility_label("Replaces");
+        v_flex()
+            .gap_1()
+            .children(number)
+            .child(line("Replaces").child(div().flex_1().min_w_0().child(replaces)))
+    }
+
+    /// The supplier's other signed rows; the new contract may have ended
+    /// them.
+    fn others(
+        list: &EntryList,
+        book: &EntryBook,
+        row: &EntryRow,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        let theme = cx.theme();
+        let others = free(list, book.unmatched(row.get(EntryField::Supplier)));
+        if others.is_empty() {
+            return None;
+        }
+        let lines = others.into_iter().enumerate().map(|(place, own)| {
+            let id = own.id().to_owned();
+            h_flex()
+                .gap_2()
+                .child(div().flex_1().min_w_0().child(row_name(own)))
+                .child(
+                    Button::new(("sign-cancel", place))
+                        .ghost()
+                        .small()
+                        .label("Cancel it")
+                        .on_click(cx.listener(move |this, _, _, cx| this.cancel_row(&id, cx))),
+                )
+        });
+        let lines: Vec<Div> = lines.collect();
+        Some(
+            v_flex()
+                .gap_1()
+                .pt_3()
+                .border_t_1()
+                .border_color(theme.border)
+                .child(div().text_color(theme.muted_foreground).child(
+                    "Signed rows of this supplier without a draft. They stay as they are unless \
+                     you cancel them:",
+                ))
+                .children(lines),
+        )
+    }
+}

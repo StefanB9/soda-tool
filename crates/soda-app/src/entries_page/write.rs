@@ -27,6 +27,7 @@ impl EntriesView {
                 .map(|entry| (entry.id, entry.draft.clone()))
                 .collect(),
             changes: list.changes(),
+            signed: list.signed().to_vec(),
             day: self.today.day,
         };
         // The file is remembered even if the page is closed meanwhile.

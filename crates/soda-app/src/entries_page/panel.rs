@@ -41,6 +41,9 @@ impl EntriesView {
         let nothing = |text: &'static str| v_flex().p_4().text_color(muted).child(text);
         let list = self.list(cx);
         match self.selected {
+            None if self.table.read(cx).delegate().shows_drafts() => nothing(
+                "Select a draft that was signed. The app proposes which row counts from now on.",
+            ),
             None => nothing(
                 "Select a line. New rows come from a contract's condition without a row, or start \
                  empty.",
@@ -79,6 +82,13 @@ impl EntriesView {
                     )
                     .child(h_flex().child(Self::remove_button(item, cx)))
             }
+            Some(EntryItem::Signed(index)) => match list.signed().get(index) {
+                Some(signed) => self.signed_panel(signed, cx),
+                None => nothing("This line is gone."),
+            },
+            Some(EntryItem::Draft(index)) => self
+                .draft_panel(index, cx)
+                .unwrap_or_else(|| nothing("This line is gone.")),
             Some(EntryItem::Entry(id)) => match (&self.form, list.entry(id)) {
                 (Some(form), Some(entry)) => {
                     let head = self.head(entry, cx);

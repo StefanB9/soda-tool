@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{EntryDraft, EntryField, Numbers, numbers::split};
+use super::{EntryDraft, EntryField, Numbers, numbers::split, uses::uses};
 use crate::{
     check::{head_row, header, is_condition},
     error::CoreError,
@@ -159,6 +159,8 @@ pub struct EntryBook {
     pub(super) template: u32,
     pub(super) rows: Vec<EntryRow>,
     pub(super) figures: Figures,
+    /// The cells whose formulas use a draft's row, by that row.
+    pub(super) uses: BTreeMap<u32, Vec<String>>,
 }
 
 /// The letters a draft's number starts with.
@@ -207,9 +209,11 @@ pub fn read_entry_book(
         .rev()
         .find(|row| id(*row) == TEMPLATE)
         .ok_or(CoreError::MissingHeader("row with the number \"_TEMP\""))?;
-    let formulas = (1..=conditions.size().1)
+    let formulas: BTreeSet<u32> = (1..=conditions.size().1)
         .filter(|column| conditions.content(template, *column).formula.is_some())
         .collect();
+    let headers_of_all = headers_of(conditions, head);
+    let others = other_columns(&headers_of_all, &columns, &formulas);
     let supplier = headers.named("Supplier (manual)")?;
     let rows = (head + 1..=last_row)
         .filter(|row| is_condition(&id(*row), &text(conditions, *row, supplier)))
@@ -219,22 +223,50 @@ pub fn read_entry_book(
                 fields.set(*field, &text(conditions, row, *column));
             }
             let value = |column| (column, conditions.content(row, column).value);
+            // A formula there is not what somebody typed.
+            let typed = others.iter().filter_map(|column| {
+                let content = conditions.content(row, *column);
+                content
+                    .formula
+                    .is_none()
+                    .then_some((*column, content.value))
+            });
             EntryRow {
                 row,
-                values: columns.all().map(value).collect(),
+                values: typed.chain(columns.all().map(value)).collect(),
                 fields,
             }
         })
         .collect();
-    Ok(EntryBook {
+    let mut book = EntryBook {
         year,
-        headers: headers_of(conditions, head),
+        headers: headers_of_all,
         formulas,
         template,
         rows,
         figures: read_figures(figures, year)?,
         columns,
-    })
+        uses: BTreeMap::new(),
+    };
+    let drafts = book.drafts().map(|row| row.row).collect();
+    book.uses = uses(conditions, head + 1, &drafts);
+    Ok(book)
+}
+
+/// The columns that the app does not know and the template does not
+/// calculate. Those without a header of their own cannot be named.
+fn other_columns(headers: &[String], columns: &Columns, formulas: &BTreeSet<u32>) -> Vec<u32> {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for header in headers {
+        *counts.entry(header).or_default() += 1;
+    }
+    let known: BTreeSet<u32> = columns.all().collect();
+    (1..)
+        .zip(headers)
+        .filter(|(_, header)| !header.is_empty() && counts.get(header.as_str()) == Some(&1))
+        .map(|(column, _)| column)
+        .filter(|column| !known.contains(column) && !formulas.contains(column))
+        .collect()
 }
 
 fn read_figures(grid: &impl Grid, year: u16) -> Result<Figures, CoreError> {

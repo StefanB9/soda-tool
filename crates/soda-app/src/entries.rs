@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::Result;
 use rust_decimal::Decimal;
 use soda_core::{
-    CellChange, EntryBook, EntryCheck, EntryDraft, EntryField, Numbers, PlannedChange,
+    CellChange, EntryBook, EntryCheck, EntryDraft, EntryField, EntryHint, EntryProblem, EntryRow,
+    Numbers, PlannedChange, SignedDraft, Signing,
 };
 use soda_store::{SapFile, SavedEntries, SavedEntry, Store};
 
@@ -20,6 +21,10 @@ pub(crate) enum EntryItem {
     Entry(i64),
     /// A cell to change, by its position in the list.
     Change(usize),
+    /// A draft that was signed, by its position in the list.
+    Signed(usize),
+    /// A draft of the workbook, by its position there.
+    Draft(usize),
 }
 
 /// How far a new condition is.
@@ -68,6 +73,7 @@ impl EntryList {
             invoiced,
             saved: store.entries()?,
         };
+        list.finish_signed(store)?;
         let is_done = |plan: &&PlannedChange| {
             let change = list.resolve(plan);
             change.is_some_and(|change| change.old == change.new)
@@ -78,6 +84,29 @@ impl EntryList {
             list.saved = store.entries()?;
         }
         Ok(list)
+    }
+
+    /// Forgets signed drafts that the workbook has.
+    fn finish_signed(&mut self, store: &mut Store) -> Result<()> {
+        let Ok(book) = &self.book else {
+            return Ok(());
+        };
+        let has = |id: &str| book.numbers().any(|own| own == id);
+        let is_done = |one: &&SignedDraft| match &one.signing {
+            Signing::Keeps(id) => !has(&one.draft) && has(id),
+            Signing::Becomes { number, .. } if *number == one.draft => {
+                has(number) && !book.drafts().any(|row| row.id() == number)
+            }
+            Signing::Becomes { number, .. } => !has(&one.draft) && has(number),
+        };
+        let done: Vec<_> = self.saved.signed.iter().filter(is_done).cloned().collect();
+        for one in &done {
+            store.finish_signed_draft(one)?;
+        }
+        if !done.is_empty() {
+            self.saved = store.entries()?;
+        }
+        Ok(())
     }
 
     /// Takes over what the database has after a change.
@@ -109,10 +138,81 @@ impl EntryList {
     pub(crate) fn items(&self) -> Vec<EntryItem> {
         let entries = self.saved.entries.iter();
         let changes = 0..self.saved.changes.len();
+        let signed = 0..self.saved.signed.len();
         entries
             .map(|entry| EntryItem::Entry(entry.id))
+            .chain(signed.map(EntryItem::Signed))
             .chain(changes.map(EntryItem::Change))
             .collect()
+    }
+
+    /// The drafts of the workbook from top to bottom.
+    pub(crate) fn drafts(&self) -> Vec<&EntryRow> {
+        self.book.iter().flat_map(EntryBook::drafts).collect()
+    }
+
+    /// The position of a draft of the workbook.
+    pub(crate) fn draft_with(&self, id: &str) -> Option<usize> {
+        self.drafts().iter().position(|row| row.id() == id)
+    }
+
+    /// The drafts that were signed.
+    pub(crate) fn signed(&self) -> &[SignedDraft] {
+        &self.saved.signed
+    }
+
+    /// What was decided about a signed draft.
+    pub(crate) fn signed_as(&self, draft: &str) -> Option<&SignedDraft> {
+        self.saved.signed.iter().find(|one| one.draft == draft)
+    }
+
+    /// True if a row is about to get other terms or to be cancelled.
+    pub(crate) fn is_taken(&self, id: &str) -> bool {
+        let is_own = |one: &SignedDraft| match &one.signing {
+            Signing::Keeps(own) => own == id,
+            Signing::Becomes { replaces, .. } => replaces.as_deref() == Some(id),
+        };
+        let mut cancelled = self
+            .book
+            .iter()
+            .map(|book| book.cancel(id, 0))
+            .filter(|cancel| !cancel.is_empty());
+        self.saved.signed.iter().any(is_own)
+            || self.replacing(id).is_some()
+            || cancelled.any(|cancel| {
+                // The day is another one.
+                let mut cancel = cancel
+                    .iter()
+                    .filter(|change| change.new.to_string() == "old");
+                cancel.any(|change| self.saved.changes.contains(&change.into()))
+            })
+    }
+
+    /// Why a signed draft cannot have a number.
+    pub(crate) fn number_problem(&self, draft: &str, number: &str) -> Option<EntryProblem> {
+        // A row that already had a number keeps it.
+        let book = self.book.as_ref().ok().filter(|_| draft != number)?;
+        book.number_problem(number, &self.numbers(None))
+    }
+
+    /// A number for a draft that was signed, if the app can know which ones
+    /// are free.
+    pub(crate) fn signed_number(&self, draft: &str) -> Option<String> {
+        if !draft.starts_with("Temp-") {
+            return Some(draft.to_owned());
+        }
+        let book = self.book.as_ref().ok()?;
+        let is_known = self.no_numbers().is_none();
+        is_known.then(|| book.signed_number(draft, &self.numbers(None)))?
+    }
+
+    /// What the user should know before a draft is signed.
+    pub(crate) fn signing_hints(&self, signed: &SignedDraft) -> Vec<EntryHint> {
+        let book = self.book.as_ref();
+        book.map_or_else(
+            |_| Vec::new(),
+            |book| book.signing_hints(signed, &self.invoiced),
+        )
     }
 
     /// A new condition.
@@ -159,7 +259,13 @@ impl EntryList {
         let others = self.saved.entries.iter();
         let others = others.filter(|entry| Some(entry.id) != without);
         let others = others.filter_map(|entry| entry.draft.get(EntryField::Number));
-        let known = sap.chain(&self.saved.given).map(String::as_str);
+        let signed = self.saved.signed.iter();
+        let signed = signed.filter_map(|one| match &one.signing {
+            Signing::Becomes { number, .. } => Some(number),
+            Signing::Keeps(_) => None,
+        });
+        let known = sap.chain(&self.saved.given).chain(signed);
+        let known = known.map(String::as_str);
         Numbers::new(book.chain(known).chain(others))
     }
 

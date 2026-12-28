@@ -17,6 +17,7 @@ Excel master workbook and does not replace it.
 | Accruals | Works out what is not invoiced yet, under IFRS and HGB |
 | Contracts | Compares signed PDF contracts with the workbook's conditions |
 | New conditions | Prepares new rows and lists the cells to change, as a small Excel file |
+| Drafts | Enters contracts that are not signed yet, and lists what changes once they are |
 
 ## Principles
 

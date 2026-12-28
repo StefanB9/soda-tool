@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use soda_core::{EntryCell, EntryField, Postings, Quarter, SapInvoiced};
 
 use super::{
-    files::{EntryOrder, entry_bytes, test_support::entry_workbook, write_entries},
+    files::{EntryOrder, entry_bytes, test_support::draft_workbook, write_entries},
     *,
 };
 use crate::{
@@ -16,8 +16,16 @@ const ROWS: [[&str; 3]; 2] = [
 ];
 
 fn book(name: &str, rows: &[[&str; 3]]) -> Result<Result<EntryBook, String>> {
+    drafts_book(name, rows, &[])
+}
+
+fn drafts_book(
+    name: &str,
+    rows: &[[&str; 3]],
+    drafts: &[[&str; 3]],
+) -> Result<Result<EntryBook, String>> {
     let dir = TempDir::new(name)?;
-    let path = dir.file("book.xlsx", &entry_workbook(rows)?)?;
+    let path = dir.file("book.xlsx", &draft_workbook(rows, drafts)?)?;
     Ok(open_contracts(&path, &[], pages)?.entries)
 }
 
@@ -160,6 +168,85 @@ fn test_entry_list_forgets_changes_that_are_done() -> Result<()> {
     Ok(())
 }
 
+/// Signs a draft as the page does.
+fn sign(list: &mut EntryList, store: &mut Store, draft: &str, signing: Signing) -> Result<()> {
+    let signed = SignedDraft {
+        draft: draft.to_owned(),
+        signing,
+    };
+    let book = list.book().map_err(|error| anyhow::anyhow!("{error}"))?;
+    let changes = book.sign(&signed, None, 20_700);
+    let changes: Vec<PlannedChange> = changes.iter().map(PlannedChange::from).collect();
+    store.save_signed_draft(&signed, &changes)?;
+    list.set_saved(store.entries()?);
+    Ok(())
+}
+
+#[test]
+fn test_entry_list_follows_signed_drafts_into_the_workbook() -> Result<()> {
+    let drafts = [
+        ["Temp-0001", "Data", "0.04"],
+        ["Temp-0002", "Shelf", "0.02"],
+    ];
+    let mut store = Store::in_memory()?;
+    store.save_sap(&postings()?)?;
+    let mut list = EntryList::open(drafts_book("signed", &ROWS, &drafts)?, &mut store)?;
+    assert_eq!(list.items(), [], "the drafts are only offered");
+    assert_eq!(list.drafts().len(), 2);
+    assert_eq!(list.draft_with("Temp-0002"), Some(1));
+    let number = list.signed_number("Temp-0002").context("no number")?;
+    assert_eq!(number, "WKZ-9004");
+    assert!(!list.is_taken("WKZ-9002"));
+    sign(
+        &mut list,
+        &mut store,
+        "Temp-0001",
+        Signing::Keeps("WKZ-9002".to_owned()),
+    )?;
+    let new = Signing::Becomes {
+        number: number.clone(),
+        replaces: None,
+    };
+    sign(&mut list, &mut store, "Temp-0002", new)?;
+    assert!(list.is_taken("WKZ-9002") && !list.is_taken("WKZ-9001"));
+    assert_eq!(
+        list.number_problem("Temp-0002", &number),
+        Some(EntryProblem::Used(number.clone()))
+    );
+    assert_eq!(list.number_problem("Temp-0002", "Temp-0002"), None);
+    assert_eq!(list.signed().len(), 2);
+    // Opening the same workbook again changes nothing.
+    let before = list.items().len();
+    let list = EntryList::open(drafts_book("signed-same", &ROWS, &drafts)?, &mut store)?;
+    assert_eq!(list.items().len(), before);
+    // The user has only done the numbers, and the deletion.
+    let after = [ROWS[0], ROWS[1]];
+    let drafts = [["WKZ-9004", "Shelf", "0.02"]];
+    let list = EntryList::open(drafts_book("signed-after", &after, &drafts)?, &mut store)?;
+    assert_eq!(list.signed(), []);
+    let changes = list.changes();
+    let open = |id: &str| changes.iter().filter(|change| change.id == id).count();
+    assert_eq!(open("WKZ-9002"), 1, "the share");
+    assert_eq!(open("WKZ-9004"), 5, "what makes it count");
+    assert_eq!(open("Temp-0002"), 0);
+    Ok(())
+}
+
+#[test]
+fn test_entry_list_knows_cancelled_rows() -> Result<()> {
+    let mut store = Store::in_memory()?;
+    let mut list = EntryList::open(book("cancelled", &ROWS)?, &mut store)?;
+    let cancel = list
+        .book()
+        .map_err(|error| anyhow::anyhow!("{error}"))?
+        .cancel("WKZ-9001", 20_700);
+    let cancel: Vec<PlannedChange> = cancel.iter().map(PlannedChange::from).collect();
+    store.save_entry_changes(&cancel)?;
+    list.set_saved(store.entries()?);
+    assert!(list.is_taken("WKZ-9001") && !list.is_taken("WKZ-9002"));
+    Ok(())
+}
+
 #[test]
 fn test_write_entries_keeps_earlier_files() -> Result<()> {
     let mut store = Store::in_memory()?;
@@ -173,6 +260,7 @@ fn test_write_entries_keeps_earlier_files() -> Result<()> {
             .clone(),
         entries: vec![(1, draft)],
         changes: Vec::new(),
+        signed: Vec::new(),
         day: 20_700,
     };
     let bytes = entry_bytes(&order)?;
