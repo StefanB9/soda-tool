@@ -160,6 +160,11 @@ impl EntriesView {
         }
     }
 
+    /// Shows what another page saved.
+    pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
+        self.saved(Ok(()), cx);
+    }
+
     /// Lists cells to change.
     pub(crate) fn add_changes(&mut self, changes: &[CellChange], cx: &mut Context<Self>) {
         let changes: Vec<PlannedChange> = changes.iter().map(PlannedChange::from).collect();

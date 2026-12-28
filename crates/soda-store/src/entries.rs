@@ -144,12 +144,13 @@ impl Store {
             .prepare("SELECT draft, keeps, number, replaces FROM signed_draft ORDER BY rowid")
             .context(READ)?
             .query_map([], |row| {
-                let signing = match row.get(1)? {
-                    Some(id) => Signing::Keeps(id),
-                    None => Signing::Becomes {
-                        number: row.get(2)?,
+                let signing = match (row.get(1)?, row.get(2)?) {
+                    (Some(id), _) => Signing::Keeps(id),
+                    (None, Some(number)) => Signing::Becomes {
+                        number,
                         replaces: row.get(3)?,
                     },
+                    (None, None) => Signing::Cancelled,
                 };
                 Ok(SignedDraft {
                     draft: row.get(0)?,
@@ -170,6 +171,7 @@ impl Store {
         let (keeps, number, replaces) = match &signed.signing {
             Signing::Keeps(id) => (Some(id), None, None),
             Signing::Becomes { number, replaces } => (None, Some(number), replaces.as_ref()),
+            Signing::Cancelled => (None, None, None),
         };
         let transaction = self.connection.transaction().context(SAVE)?;
         transaction
@@ -188,6 +190,7 @@ impl Store {
         let other = match &signed.signing {
             Signing::Keeps(id) => Some(id),
             Signing::Becomes { replaces, .. } => replaces.as_ref(),
+            Signing::Cancelled => None,
         };
         let transaction = self.connection.transaction().context(SAVE)?;
         for id in [Some(&signed.draft), other].into_iter().flatten() {
@@ -437,6 +440,11 @@ mod tests {
         );
         store.save_signed_draft(&new, &[change("T-2", "a"), change("W-2", "a")])?;
         store.take_back_signed_draft(&new)?;
+        let cancelled = signed("T-3", Signing::Cancelled);
+        store.save_signed_draft(&cancelled, &[])?;
+        assert_eq!(store.entries()?.signed, std::slice::from_ref(&cancelled));
+        store.finish_signed_draft(&cancelled)?;
+        assert_eq!(store.entries()?.signed, []);
         let ids: Vec<String> = store
             .entries()?
             .changes

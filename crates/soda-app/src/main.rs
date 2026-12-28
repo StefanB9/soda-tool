@@ -29,6 +29,8 @@ mod session;
 mod sheet;
 mod sources;
 mod text;
+mod tickets;
+mod tickets_page;
 
 use std::{
     path::Path,

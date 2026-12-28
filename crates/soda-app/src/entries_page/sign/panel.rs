@@ -68,6 +68,9 @@ impl EntriesView {
                     replaces.unwrap_or_default()
                 )
             }
+            Signing::Cancelled => {
+                "Its row is deleted. The file lists it under \"Changes\".".to_owned()
+            }
         };
         let own = signed.clone();
         let hints = self.list(cx).signing_hints(signed);
@@ -75,11 +78,10 @@ impl EntriesView {
         v_flex()
             .p_4()
             .gap_3()
-            .child(
-                div()
-                    .text_base()
-                    .child(format!("{} was signed", signed.draft)),
-            )
+            .child(div().text_base().child(match signed.signing {
+                Signing::Cancelled => format!("{} was cancelled", signed.draft),
+                _ => format!("{} was signed", signed.draft),
+            }))
             .child(what)
             .children(
                 hints
@@ -138,7 +140,7 @@ impl EntriesView {
         let signed = form.signed(cx);
         let problem = signed.as_ref().and_then(|signed| match &signed.signing {
             Signing::Becomes { number, .. } => list.number_problem(row.id(), number),
-            Signing::Keeps(_) => None,
+            Signing::Keeps(_) | Signing::Cancelled => None,
         });
         let changes = signed
             .as_ref()
@@ -187,7 +189,12 @@ impl EntriesView {
                         .flatten()
                         .map(|one| div().text_color(warning).child(one.to_string())),
                 )
-                .child(h_flex().child(confirm))
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(confirm)
+                        .children(is_draft.then(|| Self::cancel_button(row, cx))),
+                )
                 .children(listed)
                 .children(
                     is_draft
@@ -195,6 +202,17 @@ impl EntriesView {
                         .flatten(),
                 ),
         )
+    }
+
+    /// For a draft that was never signed.
+    fn cancel_button(row: &EntryRow, cx: &Context<Self>) -> Button {
+        let id = row.id().to_owned();
+        Button::new("sign-cancelled")
+            .ghost()
+            .label("It was cancelled")
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.cancel_draft(&id, window, cx);
+            }))
     }
 
     /// Whether the terms come from the signed contract or the draft.

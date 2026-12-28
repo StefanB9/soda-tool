@@ -164,6 +164,7 @@ impl Lines {
                 "Signed, its row counts from now on".to_owned(),
                 format!("New number {number}"),
             ),
+            Signing::Cancelled => ("Cancelled".to_owned(), "Delete the draft's row".to_owned()),
         };
         let place = self.list.draft_with(&signed.draft);
         let drafts = self.list.drafts();
@@ -187,9 +188,13 @@ impl Lines {
         let drafts = self.list.drafts();
         let row = drafts.get(index)?;
         let grants = self.list.book().ok()?.grants(row.id());
-        let is_signed = self.list.signed_as(row.id()).is_some();
+        let decided = self.list.signed_as(row.id());
+        let is_cancelled = decided.is_some_and(|own| own.signing == Signing::Cancelled);
+        let is_signed = decided.is_some();
         let has_forgotten_number = row.get(EntryField::Signed) != "no";
-        let state = if is_signed {
+        let state = if is_cancelled {
+            "Cancelled, on the list"
+        } else if is_signed {
             "Signed, on the list"
         } else if has_forgotten_number {
             "Signed, draft's number"

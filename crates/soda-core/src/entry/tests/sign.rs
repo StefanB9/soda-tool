@@ -359,3 +359,88 @@ fn test_file_keeps_a_row_that_formulas_use() -> Result<()> {
     assert_eq!(step.get(2), Some(&EntryCell::Number(8.into())));
     Ok(())
 }
+
+#[test]
+fn test_signed_row_gets_the_ticket_of_its_draft() -> Result<()> {
+    let mut cells = cells()?;
+    set(&mut cells, 8, "Description (on JV)", "Marketing Rabatt")?;
+    set(&mut cells, 5, "Link to CCH", "ABC-1")?;
+    set(&mut cells, 8, "Link to CCH", "")?;
+    let ticket = |cells: &Cells| -> Result<Option<CellChange>> {
+        let changes = read(cells)?.sign(&keeps("WKZ-9050"), None, DAY).into_iter();
+        let mut changes = changes;
+        Ok(changes.find(|one| one.header == "Link to CCH"))
+    };
+    assert_eq!(ticket(&cells)?, None, "the draft has none");
+    set(&mut cells, 8, "Link to CCH", "ABC-2")?;
+    let change = ticket(&cells)?.context("no change")?;
+    assert_eq!(change.new, EntryCell::Text("ABC-2".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn test_cancelled_draft_only_loses_its_row() -> Result<()> {
+    let mut cells = cells()?;
+    cells.0.entry((4, 38)).or_default().formula = Some(Formula::Own("AD8*2".to_owned()));
+    let cancelled = SignedDraft {
+        draft: "Temp-0003".to_owned(),
+        signing: Signing::Cancelled,
+    };
+    let book = read(&cells)?;
+    assert_eq!(book.sign(&cancelled, None, DAY), []);
+    let hints = book.signing_hints(&cancelled, &BTreeSet::new());
+    assert!(
+        matches!(hints.as_slice(), [EntryHint::RowInUse(8, _)]),
+        "{hints:?}"
+    );
+    let steps = |cells: &Cells| -> Result<Vec<Vec<EntryCell>>> {
+        let file = entry_file(
+            &read(cells)?,
+            &[],
+            &[],
+            std::slice::from_ref(&cancelled),
+            DAY,
+        );
+        let file = file.map_err(|(_, problems)| anyhow::anyhow!("{problems:?}"))?;
+        Ok(file.changes)
+    };
+    let step = steps(&self::cells()?)?;
+    let step = step.get(1).context("no step")?;
+    assert_eq!(
+        step.first(),
+        Some(&EntryCell::Text("Delete the row".to_owned()))
+    );
+    assert_eq!(step.get(2), Some(&EntryCell::Number(8.into())));
+    let why = step.last().map_or_else(String::new, ToString::to_string);
+    assert!(why.starts_with("The contract was cancelled."), "{why}");
+    let step = steps(&cells)?;
+    let what = step
+        .get(1)
+        .and_then(|step| step.first())
+        .map(ToString::to_string);
+    assert!(
+        what.unwrap_or_default()
+            .starts_with("Change the formulas in")
+    );
+    Ok(())
+}
+
+#[test]
+fn test_supplier_named_needs_one_that_is_clearly_meant() -> Result<()> {
+    let mut cells = cells()?;
+    set(&mut cells, 4, "Supplier (manual)", "Cork & Nut")?;
+    set(&mut cells, 5, "Supplier (manual)", "Cork & Nut East")?;
+    let book = read(&cells)?;
+    for (name, supplier) in [
+        ("ACME", Some("Acme")),
+        ("Acme Ltd.", Some("Acme")),
+        ("cork&nut", Some("Cork & Nut")),
+        ("Cork", None),
+        ("Cor", None),
+        ("Dune", None),
+        ("", None),
+    ] {
+        assert_eq!(book.supplier_named(name), supplier, "{name}");
+    }
+    Ok(())
+}

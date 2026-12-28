@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 16] = [
+pub(crate) const STEPS: [&str; 17] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -420,6 +420,54 @@ pub(crate) const STEPS: [&str; 16] = [
     DROP TABLE single;
     DROP TABLE whole;
 ",
+    "
+    -- Drafts can also be cancelled: then there is neither a row that takes
+    -- over nor a number.
+    ALTER TABLE signed_draft RENAME TO old_signed_draft;
+    CREATE TABLE signed_draft (
+        draft TEXT PRIMARY KEY,
+        keeps TEXT,
+        number TEXT,
+        replaces TEXT,
+        CHECK (keeps IS NULL OR number IS NULL)
+    ) STRICT;
+    INSERT INTO signed_draft SELECT * FROM old_signed_draft ORDER BY rowid;
+    DROP TABLE old_signed_draft;
+    -- The tickets that are tracked, with what was entered about them.
+    CREATE TABLE ticket (
+        key TEXT PRIMARY KEY,
+        relevant INTEGER,
+        cancelled INTEGER,
+        entered INTEGER,
+        comment TEXT NOT NULL DEFAULT '',
+        response TEXT NOT NULL DEFAULT '',
+        responded INTEGER,
+        -- Whether the last workbook had rows for it.
+        had_rows INTEGER
+    ) STRICT;
+    -- The colleagues' checks: 1 is the first colleague, 2 the second.
+    CREATE TABLE ticket_check (
+        ticket TEXT NOT NULL REFERENCES ticket (key),
+        place INTEGER NOT NULL CHECK (place IN (1, 2)),
+        day INTEGER,
+        finding TEXT NOT NULL,
+        PRIMARY KEY (ticket, place)
+    ) STRICT;
+    -- The last export of the ticket system.
+    CREATE TABLE ticket_export (
+        key TEXT PRIMARY KEY,
+        summary TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        status TEXT NOT NULL,
+        supplier TEXT NOT NULL,
+        post_process TEXT NOT NULL,
+        step TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE purchaser (
+        code TEXT PRIMARY KEY,
+        name TEXT NOT NULL
+    ) STRICT;
+",
 ];
 
 /// Brings the database to the current format, or leaves it as it is.
@@ -515,6 +563,29 @@ mod tests {
                 "3 period known 8 - Info",
             ]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn test_migrate_keeps_signed_drafts() -> Result<()> {
+        const BEFORE: usize = 16;
+        let mut connection = Connection::open_in_memory()?;
+        for step in STEPS.iter().take(BEFORE) {
+            connection.execute_batch(step)?;
+        }
+        connection.execute_batch(
+            "INSERT INTO signed_draft VALUES
+                 ('T-2', 'W-1', NULL, NULL), ('T-1', NULL, 'W-2', 'W-3');
+             PRAGMA user_version = 16;",
+        )?;
+        migrate(&mut connection)?;
+        let mut statement = connection.prepare(
+            "SELECT draft || ifnull(keeps, '-') || ifnull(number, '-') || ifnull(replaces, '-')
+             FROM signed_draft ORDER BY rowid",
+        )?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        let rows = rows.collect::<rusqlite::Result<Vec<String>>>()?;
+        assert_eq!(rows, ["T-2W-1--", "T-1-W-2W-3"]);
         Ok(())
     }
 

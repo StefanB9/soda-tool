@@ -13,7 +13,7 @@ use crate::{
     layout::Value,
 };
 
-/// What becomes of a draft that was signed.
+/// What becomes of a draft.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Signing {
     /// The signed row with this number takes over its terms, and the draft's
@@ -26,9 +26,11 @@ pub enum Signing {
         /// The number of the row that it replaces.
         replaces: Option<String>,
     },
+    /// It was never signed: its row is deleted.
+    Cancelled,
 }
 
-/// A draft of the workbook that was signed.
+/// A draft of the workbook that was signed or cancelled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignedDraft {
     /// The draft's number.
@@ -201,8 +203,6 @@ impl EntryBook {
             EntryField::Supplier,
             EntryField::Description,
             EntryField::Signed,
-            // The new contract has a ticket of its own.
-            EntryField::Ticket,
         ];
         let own = own.into_iter().filter_map(of);
         let own: BTreeSet<u32> = own
@@ -262,6 +262,7 @@ impl EntryBook {
                 }
                 draft
             }
+            Signing::Cancelled => return Vec::new(),
         };
         if let Some((contract, term)) = contract {
             cells.extend(self.term_cells(contract, term));
@@ -282,15 +283,17 @@ impl EntryBook {
         signed: &SignedDraft,
         invoiced: &BTreeSet<String>,
     ) -> Vec<EntryHint> {
+        let used = || {
+            let row = self.row_with(&signed.draft)?;
+            let cells = self.uses.get(&row.row)?;
+            Some(EntryHint::RowInUse(row.row, cells.clone()))
+        };
         match &signed.signing {
             Signing::Keeps(id) => {
                 let new_terms = invoiced.get(id).cloned().map(EntryHint::NewTerms);
-                let used = self.row_with(&signed.draft).and_then(|row| {
-                    let cells = self.uses.get(&row.row)?;
-                    Some(EntryHint::RowInUse(row.row, cells.clone()))
-                });
-                new_terms.into_iter().chain(used).collect()
+                new_terms.into_iter().chain(used()).collect()
             }
+            Signing::Cancelled => used().into_iter().collect(),
             Signing::Becomes { replaces, .. } => {
                 let replaced = replaces.iter().filter(|id| invoiced.contains(*id));
                 replaced.cloned().map(EntryHint::Invoiced).collect()

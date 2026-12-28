@@ -23,7 +23,7 @@ pub(crate) struct EntryOrder {
     pub(crate) day: u32,
 }
 
-fn new_cell(cell: &EntryCell) -> NewCell {
+pub(crate) fn new_cell(cell: &EntryCell) -> NewCell {
     match cell {
         EntryCell::Empty => NewCell::Empty,
         EntryCell::Number(number) => NewCell::Number(*number),
@@ -120,7 +120,7 @@ pub(crate) mod test_support {
 
     use crate::book::test_support::fill;
 
-    const HEAD: [&str; 38] = [
+    const HEAD: [&str; 40] = [
         "Link to CCH",
         "Condition ID",
         "Supplier (manual)",
@@ -160,6 +160,8 @@ pub(crate) mod test_support {
         // Some columns have no header.
         "",
         "value",
+        "estimation",
+        "Leading Purchaser",
     ];
 
     /// A workbook with Acme's quarterly services: number, description and
@@ -186,6 +188,34 @@ pub(crate) mod test_support {
         let mut rows = lines(rows);
         rows.append(&mut drafts);
         workbook_of(&rows)
+    }
+
+    /// A workbook with rows of tickets: ticket, number, description and
+    /// whether it is signed.
+    pub(crate) fn ticket_workbook(rows: &[[&str; 4]]) -> Result<Vec<u8>> {
+        let mut own = Vec::with_capacity(rows.len());
+        for [ticket, id, description, signed] in rows {
+            let mut line = lines(&[[*id, *description, "0.02"]]);
+            for line in &mut line {
+                let new = [(0, *ticket), (13, *signed)];
+                for (column, text) in new {
+                    if let Some(cell) = line.get_mut(column) {
+                        *cell = text;
+                    }
+                }
+                if *signed == "no"
+                    && let Some(cell) = line.get_mut(15)
+                {
+                    *cell = "draft";
+                }
+                line.resize(HEAD.len(), "");
+                for (cell, text) in line.iter_mut().skip(HEAD.len() - 2).zip(["10.5", "EM"]) {
+                    *cell = text;
+                }
+            }
+            own.append(&mut line);
+        }
+        workbook_of(&own)
     }
 
     fn lines<'a>(rows: &[[&'a str; 3]]) -> Vec<Vec<&'a str>> {

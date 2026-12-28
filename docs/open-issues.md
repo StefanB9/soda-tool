@@ -8,7 +8,7 @@ Found while using the app. The first four are planned in
 | 1 | Check, Autoshipment, accruals | 0 in `Manual Entries` is treated like an empty cell | Built |
 | 2 | Check | A reason can only be given per finding, not per condition | Built |
 | 3 | Supplier reports | New: track which reports have arrived and which are missing | Open, planned |
-| 4 | New conditions | New: cover the tracking of conditions that come in by Jira ticket | Open, planned |
+| 4 | New conditions | New: cover the tracking of conditions that come in by Jira ticket | Built |
 
 ## 1. 0 is not the same as empty in `Manual Entries`
 
@@ -136,6 +136,9 @@ rows, and tickets in post-processing or closed have signed rows. So the status c
 - **Any earlier status:** nothing to do yet.
 - **Done:** the rows are signed, both colleagues have checked them and no finding is open; or the
   ticket is cancelled and has no row left; or the user marked it as not relevant.
+
+**Changed while building (2026-12-28):** the two colleagues share the tickets, so one check is
+enough. In the tracking file no ticket has both.
 
 **Also needed:** listing a cancelled draft's row for deletion. Today the app only deletes a draft's
 row when a signed row takes over its terms.

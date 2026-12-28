@@ -130,20 +130,23 @@ fn why(change: &CellChange, changes: &[CellChange], signed: &[SignedDraft]) -> S
     })
 }
 
-/// The rows of drafts whose terms went into another row, from the bottom up,
-/// and those of them that can be deleted.
+/// The rows of drafts that were cancelled or whose terms went into another
+/// row, from the bottom up, and those of them that can be deleted.
 fn deletions(book: &EntryBook, signed: &[SignedDraft]) -> (Vec<Vec<EntryCell>>, BTreeSet<u32>) {
     let mut own = BTreeMap::new();
     for one in signed {
-        if let Signing::Keeps(id) = &one.signing
-            && let Some(row) = book.row_with(&one.draft)
-        {
-            own.insert(row.row, (&one.draft, id));
+        let why = match &one.signing {
+            Signing::Keeps(id) => format!("Signed as {id}"),
+            Signing::Cancelled => "The contract was cancelled".to_owned(),
+            Signing::Becomes { .. } => continue,
+        };
+        if let Some(row) = book.row_with(&one.draft) {
+            own.insert(row.row, (&one.draft, why));
         }
     }
     let mut deleted = BTreeSet::new();
     let mut steps = Vec::with_capacity(own.len());
-    for (row, (draft, id)) in own.into_iter().rev() {
+    for (row, (draft, why)) in own.into_iter().rev() {
         let what = if let Some(cells) = book.uses.get(&row) {
             let cells = cells.join(", ");
             format!("Change the formulas in {cells}, then delete the row")
@@ -151,7 +154,7 @@ fn deletions(book: &EntryBook, signed: &[SignedDraft]) -> (Vec<Vec<EntryCell>>, 
             deleted.insert(row);
             "Delete the row".to_owned()
         };
-        let why = format!("Signed as {id}. If #REF! appears anywhere, undo it");
+        let why = format!("{why}. If #REF! appears anywhere, undo it");
         let mut step = step(what, CONDITIONS, row, &why);
         if let Some(cell) = step.get_mut(5) {
             *cell = text(draft);

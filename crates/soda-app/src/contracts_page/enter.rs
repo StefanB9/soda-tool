@@ -61,6 +61,9 @@ impl ContractsPage {
                 if list.is_unsigned() {
                     draft.set(EntryField::Signed, "no");
                 }
+                if let Some(ticket) = &self.ticket {
+                    draft.set(EntryField::Ticket, ticket);
+                }
                 (condition.key.clone(), draft)
             })
             .collect()
