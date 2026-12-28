@@ -1,24 +1,20 @@
 //! The first screen: the query and the files.
 
+mod buttons;
+mod steps;
+
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
 use gpui_kit::{
-    AppContext, ClipboardItem, Context, Div, EventEmitter, InteractiveElement, IntoElement,
+    AppContext, ClipboardItem, Context, EventEmitter, InteractiveElement, IntoElement,
     ParentElement, PathPromptOptions, Render, SharedString, StatefulInteractiveElement, Styled,
     Window,
     base::TestSupportExt,
-    component::{
-        ActiveTheme, Disableable,
-        alert::Alert,
-        button::{Button, ButtonVariants},
-        h_flex, v_flex,
-    },
-    div,
-    prelude::FluentBuilder,
-    px,
+    component::{alert::Alert, v_flex},
+    div, px,
 };
-use soda_core::{Quarter, for_year};
+use soda_core::{Quarter, Reporting, for_year};
 use soda_store::Store;
 use tracing::{error, info};
 
@@ -34,6 +30,7 @@ use crate::{
     files::{self, CalculatedBook, Checked, Chosen, Loaded, Saved},
     invoices::{Invoices, read_postings},
     outputs::OutputList,
+    reporting::open_reporting,
     text,
     tickets::files::{OpenedTickets, open_tickets},
 };
@@ -59,6 +56,8 @@ pub(crate) enum Ready {
     Contracts(Box<OpenedContracts>),
     /// The rows of a workbook with tickets.
     Tickets(Box<OpenedTickets>),
+    /// The suppliers of a workbook that report.
+    Reporting(Reporting),
 }
 
 /// The ticket that contracts belong to.
@@ -79,6 +78,7 @@ enum Work {
     Accruals,
     Contracts,
     Tickets,
+    Reporting,
     Postings,
 }
 
@@ -380,6 +380,14 @@ impl OpenScreen {
         }
     }
 
+    fn reporting(&mut self, cx: &mut Context<Self>) {
+        if let Some(workbook) = self.workbook.clone() {
+            self.start(Work::Reporting, cx, move || {
+                open_reporting(&workbook).map(Ready::Reporting)
+            });
+        }
+    }
+
     /// True if other work than `work` is being done.
     fn is_busy_with_other(&self, work: Work) -> bool {
         self.working.is_some_and(|working| working != work)
@@ -415,133 +423,6 @@ impl OpenScreen {
         })
         .detach();
     }
-
-    fn query_step(&self, cx: &mut Context<Self>) -> Div {
-        // A broken database shows its error once it is used.
-        let has_query = matches!(self.store.borrow().query(), Ok(Some(_)));
-        let text = if has_query {
-            "Copy it, run it and save the result as a CSV file."
-        } else {
-            "Copy your query to the clipboard once. The app keeps it on this computer and sets the \
-             year for you."
-        };
-        let copy = self
-            .years
-            .iter()
-            .filter(|_| has_query)
-            .enumerate()
-            .map(|(index, &year)| {
-                Button::new(SharedString::from(format!("open-copy-{year}")))
-                    .label(format!("Copy query for {year}"))
-                    .when(index == 0, ButtonVariants::primary)
-                    .on_click(cx.listener(move |this, _, _, cx| this.copy_query(year, cx)))
-            })
-            .collect::<Vec<_>>();
-        let paste = Button::new("open-paste")
-            .label(if has_query {
-                "Replace with clipboard"
-            } else {
-                "Paste query from clipboard"
-            })
-            .on_click(cx.listener(|this, _, _, cx| this.paste_query(cx)));
-        step(
-            "1",
-            "Query",
-            text,
-            h_flex().flex_wrap().gap_2().children(copy).child(paste),
-            cx,
-        )
-    }
-
-    fn file_step(&self, choice: Choice, cx: &mut Context<Self>) -> Div {
-        let (number, title, text, id, paths) = match choice {
-            Choice::Result => (
-                "2",
-                "Query result",
-                "The CSV file with the result. Leave it out to fill reports only.",
-                "open-result",
-                self.result.as_slice(),
-            ),
-            Choice::Reports => (
-                "3",
-                "Supplier reports",
-                "One or more Excel files from suppliers. Leave them out to fill autoshipments \
-                 only.",
-                "open-reports",
-                self.reports.as_slice(),
-            ),
-            Choice::Postings => (
-                "4",
-                "SAP postings",
-                "The file with the current SAP postings, for accruals and accounting. The app \
-                 keeps it until you choose a newer one.",
-                "open-postings",
-                [].as_slice(),
-            ),
-            Choice::Workbook | Choice::Contracts => (
-                "5",
-                "Workbook copy",
-                "A copy of the master file. It stays unchanged: filling writes a new copy, and \
-                 checking and calculating only read it.",
-                "open-workbook",
-                self.workbook.as_slice(),
-            ),
-        };
-        let loaded = matches!(choice, Choice::Postings);
-        let names: Vec<String> = if loaded {
-            let kept = self.postings.iter();
-            kept.map(|(name, last)| format!("{name}, up to {}", text::day(*last)))
-                .collect()
-        } else {
-            paths.iter().map(|path| files::file_name(path)).collect()
-        };
-        let color = if names.is_empty() {
-            cx.theme().muted_foreground
-        } else {
-            cx.theme().foreground
-        };
-        let removable = !names.is_empty() && matches!(choice, Choice::Result | Choice::Reports);
-        let label = if matches!(choice, Choice::Reports) {
-            "Add files…"
-        } else {
-            "Choose file…"
-        };
-        let buttons = h_flex()
-            .gap_3()
-            .child(
-                Button::new(id)
-                    .label(label)
-                    .when(loaded, |button| {
-                        button
-                            .loading(self.working == Some(Work::Postings))
-                            .disabled(self.is_busy_with_other(Work::Postings))
-                    })
-                    .on_click(cx.listener(move |_, _, _, cx| Self::choose(choice, cx))),
-            )
-            .when(removable, |action| {
-                action.child(
-                    Button::new(SharedString::from(format!("{id}-remove")))
-                        .ghost()
-                        .label("Remove")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if matches!(choice, Choice::Reports) {
-                                this.reports.clear();
-                            } else {
-                                this.result = None;
-                            }
-                            cx.notify();
-                        })),
-                )
-            });
-        // Long names stay below the buttons.
-        let action = v_flex().gap_1().child(buttons).child(
-            v_flex()
-                .text_color(color)
-                .when(names.is_empty(), |list| list.child("No file chosen"))
-                .children(names.into_iter().map(|name| div().truncate().child(name))),
-        );
-        step(number, title, text, action, cx)
-    }
 }
 
 /// Everything the database remembers for the review.
@@ -552,96 +433,9 @@ fn saved(store: &Store) -> Result<Saved> {
     })
 }
 
-/// One numbered step.
-fn step(
-    number: &'static str,
-    title: &'static str,
-    text: &'static str,
-    action: impl IntoElement,
-    cx: &Context<OpenScreen>,
-) -> Div {
-    let theme = cx.theme();
-    h_flex()
-        .items_start()
-        .gap_4()
-        .p_3()
-        .border_1()
-        .border_color(theme.border)
-        .rounded(theme.radius_lg)
-        .child(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size_7()
-                .rounded_full()
-                .bg(theme.secondary)
-                .text_color(theme.secondary_foreground)
-                .child(number),
-        )
-        .child(
-            v_flex()
-                .flex_1()
-                // Lets long texts wrap inside the frame.
-                .min_w_0()
-                .gap_1()
-                .child(div().text_base().child(title))
-                .child(div().text_color(theme.muted_foreground).child(text)),
-        )
-        .child(div().w(px(380.)).flex_none().child(action))
-}
-
 impl Render for OpenScreen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let ready = self.workbook.is_some() && (self.result.is_some() || !self.reports.is_empty());
         let message = |id: &'static str, alert: Alert| div().id(id).test_support().child(alert);
-        let review = Button::new("open-review")
-            .primary()
-            .label("Review figures")
-            .disabled(!ready || self.is_busy_with_other(Work::Review))
-            .loading(self.working == Some(Work::Review))
-            .on_click(cx.listener(|this, _, _, cx| this.load(cx)));
-        let check = Button::new("open-check")
-            .label("Check workbook")
-            .disabled(self.workbook.is_none() || self.is_busy_with_other(Work::Check))
-            .loading(self.working == Some(Work::Check))
-            .on_click(cx.listener(|this, _, _, cx| this.check(cx)));
-        let calculate = Button::new("open-calculate")
-            .label("Calculate")
-            .disabled(self.workbook.is_none() || self.is_busy_with_other(Work::Calculate))
-            .loading(self.working == Some(Work::Calculate))
-            .on_click(cx.listener(|this, _, _, cx| this.calculate(cx)));
-        let outputs = Button::new("open-outputs")
-            .label("Files for accounting")
-            .disabled(self.workbook.is_none() || self.is_busy_with_other(Work::Outputs))
-            .loading(self.working == Some(Work::Outputs))
-            .on_click(cx.listener(|this, _, _, cx| this.outputs(cx)));
-        let accruals = Button::new("open-accruals")
-            .label("Accruals")
-            .disabled(self.workbook.is_none() || self.is_busy_with_other(Work::Accruals))
-            .loading(self.working == Some(Work::Accruals))
-            .on_click(cx.listener(|this, _, _, cx| this.accruals(cx)));
-        let contracts = Button::new("open-contracts")
-            .label("Contracts…")
-            .disabled(self.workbook.is_none() || self.is_busy_with_other(Work::Contracts))
-            .loading(self.working == Some(Work::Contracts))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.ticket = None;
-                Self::choose(Choice::Contracts, cx);
-            }));
-        let tickets = Button::new("open-tickets")
-            .label("Tickets")
-            .disabled(self.workbook.is_none() || self.is_busy_with_other(Work::Tickets))
-            .loading(self.working == Some(Work::Tickets))
-            .on_click(cx.listener(|this, _, _, cx| this.tickets(cx)));
-        let entries = Button::new("open-entries")
-            .label("New conditions")
-            .disabled(self.workbook.is_none() || self.working.is_some())
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.ticket = None;
-                this.contracts(Vec::new(), cx);
-            }));
         // Scrolls once many reports are chosen.
         v_flex()
             .id("open")
@@ -670,19 +464,7 @@ impl Render for OpenScreen {
                             message("open-note", Alert::success("open-note-text", note))
                         }),
                     )
-                    .child(
-                        h_flex()
-                            .justify_end()
-                            .gap_2()
-                            .child(check)
-                            .child(tickets)
-                            .child(contracts)
-                            .child(entries)
-                            .child(calculate)
-                            .child(outputs)
-                            .child(accruals)
-                            .child(review),
-                    ),
+                    .child(self.buttons(cx)),
             )
     }
 }

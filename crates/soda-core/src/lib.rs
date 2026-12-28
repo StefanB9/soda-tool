@@ -21,6 +21,7 @@ mod query;
 mod rates;
 mod references;
 mod report;
+mod reporting;
 mod row;
 mod rule;
 mod sap;
@@ -79,6 +80,10 @@ pub use crate::{
     query::QueryResult,
     rates::{QuarterRates, Rates},
     report::{Report, ReportFormat, ReportKey, ReportLine, ReportedVat},
+    reporting::{
+        ReportPeriod, ReportStatus, ReportStep, Reporting, ReportingRow, ReportingSupplier, Rhythm,
+        read_reporting,
+    },
     row::{AutoshipRow, Figure, RowKey},
     rule::{Decision, MatchKey, PriceBasis, Rule},
     sap::{Postings, SapAccrual, SapInvoiced, SapLoose, SplitLink, follow_links},

@@ -5,6 +5,7 @@ mod tests;
 
 use std::{cell::RefCell, rc::Rc};
 
+use anyhow::Result;
 use gpui_kit::{
     AnyElement, AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString,
     Styled, Subscription, Window, component::ActiveTheme, div,
@@ -17,13 +18,15 @@ use crate::{
     accruals_page::AccrualsPage,
     calculate_page::CalculatePage,
     check_page::{CheckPage, Rechecked},
-    contracts::ContractList,
+    contracts::{ContractList, files::OpenedContracts},
     contracts_page::ContractsPage,
     entries::EntryList,
     files::Checked,
     findings::FindingTab,
-    open::{OpenScreen, Opened, Ready},
+    open::{ContractTicket, OpenScreen, Opened, Ready},
     outputs_page::OutputsPage,
+    reporting::ReportingList,
+    reporting_page::ReportingPage,
     review::{Closed, Review},
     tickets_page::{OpenContract, TicketsPage},
 };
@@ -76,6 +79,10 @@ enum Screen {
         Entity<AccrualsPage>,
         #[expect(dead_code, reason = "listens while it is kept")] Subscription,
     ),
+    Reporting(
+        Entity<ReportingPage>,
+        #[expect(dead_code, reason = "listens while it is kept")] Subscription,
+    ),
     Tickets(
         Entity<TicketsPage>,
         #[expect(dead_code, reason = "listen while they are kept")] [Subscription; 2],
@@ -94,92 +101,17 @@ impl Soda {
         let store = Rc::new(RefCell::new(store));
         let open = cx.new(|_| OpenScreen::new(Rc::clone(&store), today.quarter, problem));
         let opened = cx.subscribe_in(&open, window, |this, open, _: &Opened, window, cx| {
-            let Some(ready) = open.update(cx, |open, _| open.take_ready()) else {
+            let ready = open.update(cx, |open, _| Some((open.take_ready()?, open.take_ticket())));
+            let Some((ready, ticket)) = ready else {
                 return;
             };
-            let ticket = open.update(cx, |open, _| open.take_ticket());
-            let (store, today) = (Rc::clone(&this.store), this.today);
-            this.screen = match ready {
-                Ready::Review(loaded) => {
-                    let review =
-                        cx.new(|cx| Review::new(*loaded, &store, today.quarter, window, cx));
-                    let closed = cx.subscribe(&review, |this, _, _: &Closed, cx| this.back(cx));
-                    Screen::Review(review, closed)
+            match this.screen_of(ready, ticket, window, cx) {
+                Ok(screen) => {
+                    this.screen = screen;
+                    cx.notify();
                 }
-                Ready::Check(checked) => this.check_screen(checked, window, cx),
-                Ready::Calculate(book) => {
-                    let page = cx.new(|cx| CalculatePage::new(book, &store, today, window, cx));
-                    let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
-                    Screen::Calculate(page, closed)
-                }
-                Ready::Outputs(path, list) => {
-                    let page =
-                        cx.new(|cx| OutputsPage::new(path, *list, &store, today, window, cx));
-                    let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
-                    Screen::Outputs(page, closed)
-                }
-                Ready::Contracts(opened) => {
-                    let entries = EntryList::open(opened.entries.clone(), &mut store.borrow_mut());
-                    let is_unsigned = ticket.as_ref().is_some_and(|ticket| ticket.is_unsigned);
-                    let decisions = {
-                        let store = store.borrow();
-                        let files = opened.files.iter().filter(|_| is_unsigned);
-                        let mut files = files.map(|file| file.name.as_str());
-                        files
-                            .try_for_each(|name| store.save_contract_signed(name, false))
-                            .and_then(|()| store.contract_decisions())
-                    };
-                    let (entries, list) =
-                        match entries.and_then(|entries| Ok((entries, decisions?))) {
-                            Ok((entries, decisions)) => {
-                                (entries, ContractList::new(*opened, decisions))
-                            }
-                            Err(error) => {
-                                return open.update(cx, |open, cx| open.report(Err(error), cx));
-                            }
-                        };
-                    let page =
-                        cx.new(|cx| ContractsPage::new(list, entries, &store, today, window, cx));
-                    page.update(cx, |page, _| {
-                        page.set_ticket(ticket.map(|ticket| ticket.key));
-                    });
-                    let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
-                    Screen::Contracts(page, closed)
-                }
-                Ready::Tickets(opened) => {
-                    let page = TicketsPage::open(*opened, &store, today, window, cx);
-                    let page = match page {
-                        Ok(page) => page,
-                        Err(error) => {
-                            return open.update(cx, |open, cx| open.report(Err(error), cx));
-                        }
-                    };
-                    let subscriptions = [
-                        cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx)),
-                        cx.subscribe(&page, |this, _, event: &OpenContract, cx| {
-                            let ticket = event.0.clone();
-                            this.open
-                                .update(cx, |open, cx| open.contracts_of(ticket, cx));
-                        }),
-                    ];
-                    Screen::Tickets(page, subscriptions)
-                }
-                Ready::Accruals(path, opened) => {
-                    // Without the postings, amounts could be accrued although
-                    // they are invoiced.
-                    let list = match AccrualList::open(*opened, &store.borrow()) {
-                        Ok(list) => list,
-                        Err(error) => {
-                            return open.update(cx, |open, cx| open.report(Err(error), cx));
-                        }
-                    };
-                    let page =
-                        cx.new(|cx| AccrualsPage::new(path, list, &store, today, window, cx));
-                    let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
-                    Screen::Accruals(page, closed)
-                }
-            };
-            cx.notify();
+                Err(error) => open.update(cx, |open, cx| open.report(Err(error), cx)),
+            }
         });
         // Contracts of a ticket are read there.
         let working = cx.observe(&open, |this, open, cx| {
@@ -194,6 +126,90 @@ impl Soda {
             screen: Screen::Open,
             _opened: [opened, working],
         }
+    }
+
+    /// The page for what was read.
+    fn screen_of(
+        &self,
+        ready: Ready,
+        ticket: Option<ContractTicket>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<Screen> {
+        let (store, today) = (&self.store, self.today);
+        Ok(match ready {
+            Ready::Review(loaded) => {
+                let review = cx.new(|cx| Review::new(*loaded, store, today, window, cx));
+                let closed = cx.subscribe(&review, |this, _, _: &Closed, cx| this.back(cx));
+                Screen::Review(review, closed)
+            }
+            Ready::Check(checked) => self.check_screen(checked, window, cx),
+            Ready::Calculate(book) => {
+                let page = cx.new(|cx| CalculatePage::new(book, store, today, window, cx));
+                let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
+                Screen::Calculate(page, closed)
+            }
+            Ready::Outputs(path, list) => {
+                let page = cx.new(|cx| OutputsPage::new(path, *list, store, today, window, cx));
+                let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
+                Screen::Outputs(page, closed)
+            }
+            Ready::Contracts(opened) => {
+                let page = self.contracts_page(*opened, ticket, window, cx)?;
+                let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
+                Screen::Contracts(page, closed)
+            }
+            Ready::Reporting(reporting) => {
+                let list = ReportingList::new(reporting, store.borrow().reporting()?, today.day);
+                let page = cx.new(|cx| ReportingPage::new(list, store, today, window, cx));
+                let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
+                Screen::Reporting(page, closed)
+            }
+            Ready::Tickets(opened) => {
+                let page = TicketsPage::open(*opened, store, today, window, cx)?;
+                let subscriptions = [
+                    cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx)),
+                    cx.subscribe(&page, |this, _, event: &OpenContract, cx| {
+                        let ticket = event.0.clone();
+                        this.open
+                            .update(cx, |open, cx| open.contracts_of(ticket, cx));
+                    }),
+                ];
+                Screen::Tickets(page, subscriptions)
+            }
+            Ready::Accruals(path, opened) => {
+                // Without the postings, amounts could be accrued although
+                // they are invoiced.
+                let list = AccrualList::open(*opened, &store.borrow())?;
+                let page = cx.new(|cx| AccrualsPage::new(path, list, store, today, window, cx));
+                let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
+                Screen::Accruals(page, closed)
+            }
+        })
+    }
+
+    fn contracts_page(
+        &self,
+        opened: OpenedContracts,
+        ticket: Option<ContractTicket>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<Entity<ContractsPage>> {
+        let (store, today) = (&self.store, self.today);
+        let entries = EntryList::open(opened.entries.clone(), &mut store.borrow_mut())?;
+        if ticket.as_ref().is_some_and(|ticket| ticket.is_unsigned) {
+            let store = store.borrow();
+            for file in &opened.files {
+                store.save_contract_signed(&file.name, false)?;
+            }
+        }
+        let decisions = store.borrow().contract_decisions()?;
+        let list = ContractList::new(opened, decisions);
+        let page = cx.new(|cx| ContractsPage::new(list, entries, store, today, window, cx));
+        page.update(cx, |page, _| {
+            page.set_ticket(ticket.map(|ticket| ticket.key));
+        });
+        Ok(page)
     }
 
     fn check_screen(
@@ -235,6 +251,7 @@ impl Soda {
             Screen::Outputs(page, _) => page.clone().into_any_element(),
             Screen::Contracts(page, _) => page.clone().into_any_element(),
             Screen::Accruals(page, _) => page.clone().into_any_element(),
+            Screen::Reporting(page, _) => page.clone().into_any_element(),
             Screen::Tickets(page, _) => page.clone().into_any_element(),
         }
     }

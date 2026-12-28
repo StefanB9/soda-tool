@@ -25,7 +25,7 @@ use tracing::{error, info};
 
 pub(crate) use self::{autoship::AutoshipPage, reports::ReportsPage};
 use crate::{
-    app::SharedStore,
+    app::{SharedStore, Today},
     book::Book,
     files::{self, Loaded},
     session::Tab,
@@ -76,16 +76,21 @@ impl Review {
     pub(crate) fn new(
         loaded: Loaded,
         store: &SharedStore,
-        today: Quarter,
+        today: Today,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let autoship = loaded
             .session
             .map(|session| cx.new(|cx| AutoshipPage::new(session, store.clone(), window, cx)));
-        let reports = loaded
-            .reports
-            .map(|review| cx.new(|cx| ReportsPage::new(review, store.clone(), window, cx)));
+        let reports = loaded.reports.map(|review| {
+            cx.new(|cx| ReportsPage::new(review, store.clone(), today.day, window, cx))
+        });
+        let noted = reports.as_ref().map(|page| page.read(cx).note_arrivals(cx));
+        let noted = noted.and_then(Result::err).map(|error| {
+            error!(error = format!("{error:#}"), "the arrivals were not saved");
+            Message::Error(format!("{error:#}").into())
+        });
         let mut subscriptions = Vec::new();
         // A tick on a page changes the number of cells in the footer.
         if let Some(page) = &autoship {
@@ -103,7 +108,7 @@ impl Review {
         Self {
             path: loaded.path,
             book: Arc::new(loaded.book),
-            today,
+            today: today.quarter,
             quarter: loaded.quarter,
             quarters: loaded.quarters,
             page: if autoship.is_some() {
@@ -114,7 +119,7 @@ impl Review {
             autoship,
             reports,
             saving: false,
-            message: None,
+            message: noted,
             _subscriptions: subscriptions,
         }
     }

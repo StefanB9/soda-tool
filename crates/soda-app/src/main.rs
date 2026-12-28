@@ -23,6 +23,8 @@ mod open;
 mod outputs;
 mod outputs_page;
 mod panel;
+mod reporting;
+mod reporting_page;
 mod reports;
 mod review;
 mod session;

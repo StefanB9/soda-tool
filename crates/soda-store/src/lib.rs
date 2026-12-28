@@ -12,6 +12,7 @@ mod entries;
 mod error;
 mod findings;
 mod outputs;
+mod reporting;
 mod rules;
 mod sap;
 mod schema;
@@ -34,6 +35,7 @@ pub use crate::{
     error::StoreError,
     findings::Accepted,
     outputs::{NewOutput, Output},
+    reporting::SavedReporting,
     sap::SapFile,
     tickets::SavedTickets,
 };

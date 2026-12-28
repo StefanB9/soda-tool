@@ -7,7 +7,7 @@ Found while using the app. The first four are planned in
 |---|---|---|---|
 | 1 | Check, Autoshipment, accruals | 0 in `Manual Entries` is treated like an empty cell | Built |
 | 2 | Check | A reason can only be given per finding, not per condition | Built |
-| 3 | Supplier reports | New: track which reports have arrived and which are missing | Open, planned |
+| 3 | Supplier reports | New: track which reports have arrived and which are missing | Built |
 | 4 | New conditions | New: cover the tracking of conditions that come in by Jira ticket | Built |
 
 ## 1. 0 is not the same as empty in `Manual Entries`
@@ -87,6 +87,13 @@ were no purchases.
 - **Arrived:** set when a report the app can read is opened; ticked by the user for all others.
 - **Entered:** suggested when an opened workbook copy has figures for that supplier and period. 0
   counts as entered, an empty cell does not. This needs issue 1 first.
+
+**Built (2026-12-28):**
+
+- Arrived is only set for reports whose supplier the user confirmed on the page with the figures.
+- A period counts as missing once it is over.
+- Entered is suggested once every report row of the supplier has a figure for the quarter. A yearly
+  report needs all four quarters. The workbook has no months, so the user ticks monthly reports.
 
 ## 4. Tracking of condition tickets (new feature)
 
