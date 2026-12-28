@@ -5,6 +5,7 @@ mod table;
 
 use std::sync::Arc;
 
+use anyhow::Result;
 use gpui_kit::{
     App, AppContext, Context, Div, Entity, EventEmitter, InteractiveElement, IntoElement,
     ParentElement, Render, StatefulInteractiveElement, Styled, Subscription, Window,
@@ -29,6 +30,7 @@ use self::{
 use super::{NotSaved, tab_name};
 use crate::{
     app::SharedStore,
+    reporting::note_arrivals,
     reports::{Item, ReportReview},
     session::Tab,
     text,
@@ -37,6 +39,8 @@ use crate::{
 /// The page.
 pub(crate) struct ReportsPage {
     store: SharedStore,
+    /// Today, counted from 1970-01-01.
+    day: u32,
     /// Holds the review's state as its data source.
     table: Entity<TableState<Entries>>,
     panel: Entity<Panel>,
@@ -53,6 +57,7 @@ impl ReportsPage {
     pub(super) fn new(
         review: ReportReview,
         store: SharedStore,
+        day: u32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -86,6 +91,7 @@ impl ReportsPage {
         ];
         Self {
             store,
+            day,
             table,
             panel,
             search,
@@ -184,11 +190,17 @@ impl ReportsPage {
         self.save(cx);
     }
 
+    /// Remembers that the reports have arrived.
+    pub(super) fn note_arrivals(&self, cx: &App) -> Result<()> {
+        note_arrivals(self.review(cx), &mut self.store.borrow_mut(), self.day)
+    }
+
     fn save(&self, cx: &mut Context<Self>) {
         let result = self
             .store
             .borrow_mut()
             .save_supplier_choices(self.review(cx).choices());
+        let result = result.and_then(|()| self.note_arrivals(cx));
         if let Err(error) = result {
             cx.emit(NotSaved(Arc::new(error)));
         }

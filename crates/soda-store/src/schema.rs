@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 17] = [
+pub(crate) const STEPS: [&str; 18] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -466,6 +466,27 @@ pub(crate) const STEPS: [&str; 17] = [
     CREATE TABLE purchaser (
         code TEXT PRIMARY KEY,
         name TEXT NOT NULL
+    ) STRICT;
+",
+    "
+    -- How often suppliers send reports; NULL if they do not.
+    CREATE TABLE report_sender (
+        supplier TEXT PRIMARY KEY,
+        rhythm TEXT CHECK (rhythm IN ('monthly', 'quarterly', 'yearly'))
+    ) STRICT;
+    -- How far a supplier's report for some months of a year is.
+    CREATE TABLE report_status (
+        supplier TEXT NOT NULL,
+        year INTEGER NOT NULL,
+        first INTEGER NOT NULL,
+        last INTEGER NOT NULL,
+        requested INTEGER,
+        arrived INTEGER,
+        entered INTEGER,
+        -- 1 if it is not entered although the workbook has figures.
+        is_open INTEGER NOT NULL,
+        note TEXT NOT NULL,
+        PRIMARY KEY (supplier, year, first, last)
     ) STRICT;
 ",
 ];
