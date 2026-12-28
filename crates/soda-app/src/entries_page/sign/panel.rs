@@ -156,6 +156,7 @@ impl EntriesView {
             })
             .disabled(!is_ready)
             .on_click(cx.listener(|this, _, window, cx| this.sign(window, cx)));
+        let is_deleted = matches!(form.target, Some(Target::Row(_)));
         let listed = changes.map(|changes| {
             v_flex()
                 .gap_1()
@@ -164,6 +165,12 @@ impl EntriesView {
                 .border_color(border)
                 .child(div().text_color(muted).child("What changes"))
                 .children(change_lines(&changes))
+                .children(is_deleted.then(|| {
+                    div()
+                        .id("sign-deletes")
+                        .test_support()
+                        .child(format!("Then row {}, the draft, is deleted.", row.row))
+                }))
         });
         Some(
             panel

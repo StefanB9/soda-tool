@@ -107,6 +107,7 @@ fn signed_drafts_take_the_place_of_signed_rows(cx: &mut TestAppContext) -> Resul
     assert!(app.shows("sign-differs")?);
     assert!(app.shows(("sign-keep", 0_usize))?);
     assert!(!app.shows("sign-number")?, "the number stays");
+    assert!(app.shows("sign-deletes")?);
     assert!(
         app.shows(("sign-cancel", 0_usize))?,
         "Marketing has no draft"
@@ -121,6 +122,7 @@ fn signed_drafts_take_the_place_of_signed_rows(cx: &mut TestAppContext) -> Resul
     // The supplier's next draft follows; no row has its name.
     assert!(app.shows("sign-number")?);
     assert!(!app.shows(("sign-keep", 0_usize))?);
+    assert!(!app.shows("sign-deletes")?, "its row stays");
     app.click("sign-confirm")?;
     assert!(app.shows("sign-take-back")?);
     let changes = app.changes()?;

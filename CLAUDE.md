@@ -26,7 +26,9 @@ randomness and I/O come in through traits, so tests use mocks.
 
 **Tooling is Rust.** No Python, shell or other scripts in the project: every developer task is
 a `cargo xtask` subcommand in `crates/xtask` (alias in `.cargo/config.toml`), with its logic
-tested behind traits for processes, files and sockets.
+tested behind traits for processes, files and sockets. The one exception is `scripts/`:
+PowerShell that clicks through the real window. Never keep anything that is needed again in
+`target/`: `cargo clean` empties it.
 
 ## Planning Process
 
