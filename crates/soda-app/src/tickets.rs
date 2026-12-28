@@ -7,8 +7,8 @@ mod tests;
 use std::collections::BTreeMap;
 
 use soda_core::{
-    EntryDraft, EntryField, ExportedTicket, Finished, OverviewTicket, Quarter, Signing, Stage,
-    TicketCheck, TicketFacts, TicketNotes, TicketRow, Todo, overview_rows, ticket_number,
+    EntryDraft, EntryField, ExportedTicket, Finished, NoEntry, OverviewTicket, Quarter, Signing,
+    Stage, TicketCheck, TicketFacts, TicketNotes, TicketRow, Todo, overview_rows, ticket_number,
 };
 use soda_store::SavedTickets;
 
@@ -50,7 +50,7 @@ impl TicketTab {
             }
             Todo::SignedOrCancelled => Self::Closed,
             Todo::Check => Self::Check,
-            Todo::Answer => Self::Findings,
+            Todo::Answer | Todo::HasRows => Self::Findings,
             Todo::TooEarly | Todo::AwaitSignature | Todo::Transfer => Self::Waiting,
             Todo::Done(_) => Self::Done,
         }
@@ -70,7 +70,8 @@ pub(crate) fn step_text(todo: Todo) -> &'static str {
         Todo::AwaitSignature => "Waits for signature",
         Todo::Check => "To be checked",
         Todo::Answer => "Answer the finding",
-        Todo::Done(Finished::NotRelevant) => "Not relevant",
+        Todo::HasRows => "Has rows after all",
+        Todo::Done(Finished::NoEntry(reason)) => reason.map_or("Not relevant", NoEntry::text),
         Todo::Done(Finished::Cancelled) => "Cancelled",
         Todo::Done(Finished::Checked) => "Checked",
     }

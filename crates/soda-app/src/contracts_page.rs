@@ -4,6 +4,7 @@ mod enter;
 mod header;
 mod panel;
 mod table;
+mod ticket;
 
 use std::collections::BTreeSet;
 
@@ -22,6 +23,7 @@ use gpui_kit::{
     },
     div,
 };
+use soda_core::TicketNotes;
 use soda_store::ContractNote;
 use tracing::error;
 
@@ -73,8 +75,8 @@ pub(crate) struct ContractsPage {
     selected: Option<ContractItem>,
     error: Option<SharedString>,
     supplier_chosen: Subscription,
-    /// The ticket that the contracts belong to.
-    ticket: Option<String>,
+    /// The ticket that the contracts belong to and what is known about it.
+    ticket: Option<(String, TicketNotes)>,
     _subscriptions: [Subscription; 3],
 }
 
@@ -132,11 +134,6 @@ impl ContractsPage {
             ticket: None,
             _subscriptions: subscriptions,
         }
-    }
-
-    /// New rows get this ticket.
-    pub(crate) fn set_ticket(&mut self, ticket: Option<String>) {
-        self.ticket = ticket;
     }
 
     fn supplier_choice(
@@ -392,7 +389,7 @@ impl Render for ContractsPage {
             let entries = div().flex_1().min_h_0().child(self.entries.clone());
             return page.child(entries);
         }
-        let page = page.child(self.files(cx));
+        let page = page.child(self.files(cx)).children(self.ticket_line(cx));
         let list = self.list(cx);
         let Some(contract) = list.contract().cloned() else {
             let problem = list.problem().unwrap_or("no contract was chosen");

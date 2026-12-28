@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 18] = [
+pub(crate) const STEPS: [&str; 19] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -489,6 +489,11 @@ pub(crate) const STEPS: [&str; 18] = [
         PRIMARY KEY (supplier, year, first, last)
     ) STRICT;
 ",
+    "
+    -- Why a ticket has nothing to enter; NULL if it has or nobody said why.
+    ALTER TABLE ticket ADD COLUMN no_entry TEXT
+        CHECK (no_entry IN ('other contract', 'nothing'));
+",
 ];
 
 /// Brings the database to the current format, or leaves it as it is.
@@ -607,6 +612,29 @@ mod tests {
         let rows = statement.query_map([], |row| row.get(0))?;
         let rows = rows.collect::<rusqlite::Result<Vec<String>>>()?;
         assert_eq!(rows, ["T-2W-1--", "T-1-W-2W-3"]);
+        Ok(())
+    }
+
+    #[test]
+    fn test_migrate_keeps_tickets_without_a_reason() -> Result<()> {
+        const BEFORE: usize = 18;
+        let mut connection = Connection::open_in_memory()?;
+        for step in STEPS.iter().take(BEFORE) {
+            connection.execute_batch(step)?;
+        }
+        connection.execute_batch(
+            "INSERT INTO ticket (key, relevant, comment) VALUES ('ABC-1', 0, 'legal');
+             INSERT INTO ticket_check VALUES ('ABC-1', 1, 7, 'good');
+             PRAGMA user_version = 18;",
+        )?;
+        migrate(&mut connection)?;
+        let kept: String = connection.query_row(
+            "SELECT relevant || comment || finding || ifnull(no_entry, '-')
+             FROM ticket JOIN ticket_check ON ticket = key",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(kept, "0legalgood-");
         Ok(())
     }
 

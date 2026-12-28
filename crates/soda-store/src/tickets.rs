@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
 use rusqlite::{Transaction, params};
-use soda_core::{ExportedTicket, TakenOver, TicketCheck, TicketNotes, ticket_number};
+use soda_core::{ExportedTicket, NoEntry, TakenOver, TicketCheck, TicketNotes, ticket_number};
 
 use crate::Store;
 
@@ -39,8 +39,9 @@ fn insert(transaction: &Transaction<'_>, key: &str, notes: &TicketNotes) -> Resu
     transaction
         .execute(
             "INSERT OR REPLACE INTO ticket
-             (key, relevant, cancelled, entered, comment, response, responded, had_rows)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+             (key, relevant, cancelled, entered, comment, response, responded, had_rows,
+              no_entry)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 key,
                 notes.relevant,
@@ -49,7 +50,8 @@ fn insert(transaction: &Transaction<'_>, key: &str, notes: &TicketNotes) -> Resu
                 notes.comment,
                 notes.response,
                 notes.responded,
-                notes.had_rows
+                notes.had_rows,
+                notes.no_entry.map(NoEntry::code)
             ],
         )
         .context(SAVE)?;
@@ -135,12 +137,16 @@ impl Store {
         let mut tickets: BTreeMap<String, TicketNotes> = self
             .connection
             .prepare(
-                "SELECT key, relevant, cancelled, entered, comment, response, responded, had_rows
+                "SELECT key, relevant, cancelled, entered, comment, response, responded, had_rows,
+                     no_entry
                  FROM ticket",
             )
             .context(READ)?
             .query_map([], |row| {
+                let no_entry: Option<String> = row.get(8)?;
                 let notes = TicketNotes {
+                    // The table only takes known reasons.
+                    no_entry: no_entry.as_deref().and_then(NoEntry::from_code),
                     relevant: row.get(1)?,
                     cancelled: row.get(2)?,
                     entered: row.get(3)?,
@@ -302,6 +308,7 @@ mod tests {
     fn notes() -> TicketNotes {
         TicketNotes {
             relevant: Some(true),
+            no_entry: None,
             cancelled: Some(false),
             entered: Some(5),
             comment: "mine".to_owned(),
@@ -316,6 +323,18 @@ mod tests {
             responded: Some(6),
             had_rows: Some(false),
         }
+    }
+
+    #[test]
+    fn test_reasons_for_no_entry_are_kept() -> Result<()> {
+        let mut store = Store::in_memory()?;
+        for reason in [None, Some(NoEntry::OtherContract), Some(NoEntry::Nothing)] {
+            let mut notes = TicketNotes::default();
+            notes.set_no_entry(reason, 7);
+            store.save_tickets([("ABC-1", &notes)])?;
+            assert_eq!(store.tickets()?.tickets.get("ABC-1"), Some(&notes));
+        }
+        Ok(())
     }
 
     #[test]

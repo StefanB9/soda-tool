@@ -100,9 +100,9 @@ pub use crate::{
     },
     template::for_year,
     ticket::{
-        ExportedTicket, Finished, OVERVIEW_HEAD, Overview, OverviewTicket, Stage, TakenOver,
-        TicketCheck, TicketFacts, TicketNotes, TicketRow, Todo, overview_rows, read_overview,
-        read_ticket_export, read_ticket_rows, take_over, ticket_number, tickets_of,
+        ExportedTicket, Finished, NoEntry, OVERVIEW_HEAD, Overview, OverviewTicket, Stage,
+        TakenOver, TicketCheck, TicketFacts, TicketNotes, TicketRow, Todo, overview_rows,
+        read_overview, read_ticket_export, read_ticket_rows, take_over, ticket_number, tickets_of,
     },
     twice::counted_twice,
     vat::{Vat, VatKind},

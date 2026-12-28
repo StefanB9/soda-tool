@@ -348,7 +348,64 @@ fn test_todo_follows_what_the_user_said() {
         ..TicketNotes::default()
     };
     let todo = facts(&notes, Stage::Signed, 0, 0).todo();
-    assert_eq!(todo, Todo::Done(Finished::NotRelevant));
+    assert_eq!(todo, Todo::Done(Finished::NoEntry(None)));
+}
+
+#[test]
+fn test_todo_ends_without_a_check_if_there_is_nothing_to_enter() {
+    for reason in NoEntry::ALL {
+        let mut notes = TicketNotes::default();
+        notes.set_no_entry(Some(reason), 7);
+        assert_eq!(notes.entered, Some(7));
+        assert_eq!(notes.relevant, Some(false));
+        let done = Todo::Done(Finished::NoEntry(Some(reason)));
+        for stage in [Stage::Early, Stage::Approved, Stage::Signed, Stage::Closed] {
+            let own = facts(&notes, stage, 0, 0);
+            assert_eq!(own.todo(), done);
+            // Rows must not be hidden by it.
+            assert_eq!(facts(&notes, stage, 1, 0).todo(), Todo::HasRows);
+            assert_eq!(facts(&notes, stage, 0, 1).todo(), Todo::HasRows);
+            assert_eq!(TicketFacts { planned: 1, ..own }.todo(), Todo::HasRows);
+        }
+        notes.set_no_entry(None, 8);
+        assert_eq!(notes, TicketNotes::default());
+        // Rows that were found keep their day.
+        notes.had_rows = Some(true);
+        notes.entered = Some(5);
+        let before = notes.clone();
+        notes.set_no_entry(Some(reason), 7);
+        assert_eq!(notes.entered, Some(5));
+        notes.set_no_entry(None, 8);
+        assert_eq!(notes, before);
+        assert_eq!(NoEntry::from_code(reason.code()), Some(reason));
+    }
+    assert_eq!(NoEntry::from_code("other"), None);
+}
+
+#[test]
+fn test_colleagues_see_why_nothing_was_entered() {
+    let ticket = ExportedTicket::default();
+    let texts = |comment: &str| {
+        let mut notes = TicketNotes {
+            comment: comment.to_owned(),
+            ..TicketNotes::default()
+        };
+        notes.set_no_entry(Some(NoEntry::OtherContract), 7);
+        let line = OverviewTicket {
+            ticket: &ticket,
+            notes: &notes,
+            rows: &[],
+            purchaser: "",
+            step: "",
+        };
+        let rows = overview_rows(&[line]);
+        let cells = rows.first().map(|row| row.iter().map(ToString::to_string));
+        let cells: Vec<String> = cells.into_iter().flatten().collect();
+        (cells.get(10).cloned(), cells.get(12).cloned())
+    };
+    let own = |comment: &str| (Some("no".to_owned()), Some(comment.to_owned()));
+    assert_eq!(texts(""), own("Not a condition agreement"));
+    assert_eq!(texts("legal"), own("Not a condition agreement: legal"));
 }
 
 #[test]

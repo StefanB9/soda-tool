@@ -9,6 +9,7 @@ Found while using the app. The first four are planned in
 | 2 | Check | A reason can only be given per finding, not per condition | Built |
 | 3 | Supplier reports | New: track which reports have arrived and which are missing | Built |
 | 4 | New conditions | New: cover the tracking of conditions that come in by Jira ticket | Built |
+| 5 | Tickets | No option for a contract that is not a condition agreement or has nothing to enter | Built |
 
 ## 1. 0 is not the same as empty in `Manual Entries`
 
@@ -149,3 +150,30 @@ enough. In the tracking file no ticket has both.
 
 **Also needed:** listing a cancelled draft's row for deletion. Today the app only deletes a draft's
 row when a signed row takes over its terms.
+
+## 5. Tickets whose contract has nothing for the workbook
+
+**Found:** 2026-12-28, on the page with the tickets.
+
+**What happens:** such a ticket is listed under "To enter". The only fitting button is "Not
+relevant", which stands apart from the other actions and keeps no reason.
+
+**Expected:** the user can say
+
+- that the contract is not a condition agreement, or
+- that the contract has nothing to enter.
+
+**Seen in the tracking file:** these tickets are "no" under relevant, or only have a comment. None
+of the tickets with "no" was checked by a colleague.
+
+**Decided (2026-12-28):** the user's answer finishes the ticket; no colleague has to check it.
+
+**Built (2026-12-28):**
+
+- Two buttons, "Not a condition agreement" and "Nothing to enter", replace "Relevant" and "Not
+  relevant". They are also on the page with the contract when it was opened from a ticket.
+- The colleagues' file of the quarter has "no" under relevant, the day of the decision and the
+  reason in the comment.
+- If the ticket has rows all the same, it is listed under "Findings" until the user takes the
+  answer back or the rows are gone.
+- Tickets that were already "no" stay done, without a reason.
