@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use soda_core::{EntryCell, take_over, tickets_of};
+use soda_core::{EntryCell, NoEntry, take_over, tickets_of};
 use soda_store::Store;
 
 use super::{files::*, test_support::*, *};
@@ -181,5 +181,30 @@ fn test_other_files_are_refused_with_their_names() -> Result<()> {
         let text = format!("{:#}", error.context("it was accepted")?);
         assert!(text.contains(".xlsx"), "{text}");
     }
+    Ok(())
+}
+
+#[test]
+fn test_colleagues_see_tickets_without_entries_of_the_quarter() -> Result<()> {
+    let dir = TempDir::new("ticket-no-entry")?;
+    let (mut store, mut list, entries) = opened(&dir, &ROWS)?;
+    let mut notes = TicketNotes::default();
+    notes.set_no_entry(Some(NoEntry::Nothing), 20_700);
+    store.save_tickets([("ABC-4", &notes)])?;
+    list.set_saved(store.tickets()?);
+    let lines = |quarter: u8| -> Result<Vec<Vec<String>>> {
+        let quarter = Quarter::new(2026, quarter).context("no quarter")?;
+        let lines = list.overview(&entries, quarter).into_iter();
+        let mut lines: Vec<Vec<String>> = lines
+            .map(|line| line.iter().map(ToString::to_string).collect())
+            .collect();
+        lines.retain(|line| line.first().is_some_and(|key| key == "ABC-4"));
+        Ok(lines)
+    };
+    let now = lines(3)?;
+    let line = now.first().context("it is not in the file")?;
+    let get = |column: usize| line.get(column).map(String::as_str);
+    assert_eq!((get(10), get(12)), (Some("no"), Some("Nothing to enter")));
+    assert_eq!(lines(4)?.len(), 0, "the quarter is over");
     Ok(())
 }

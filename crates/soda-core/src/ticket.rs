@@ -2,6 +2,7 @@
 //! what has to be done.
 
 mod export;
+mod no_entry;
 mod overview;
 mod rows;
 #[cfg(test)]
@@ -10,6 +11,7 @@ mod write;
 
 pub use self::{
     export::read_ticket_export,
+    no_entry::NoEntry,
     overview::{Overview, TakenOver, read_overview, take_over, tickets_of},
     rows::{TicketRow, read_ticket_rows},
     write::{OVERVIEW_HEAD, OverviewTicket, overview_rows},
@@ -99,6 +101,8 @@ impl TicketCheck {
 pub struct TicketNotes {
     /// Whether it has conditions for the workbook; `None` if not decided.
     pub relevant: Option<bool>,
+    /// Why it has none; `None` if it has or nobody said why.
+    pub no_entry: Option<NoEntry>,
     /// Whether a closed ticket was cancelled; `None` if not decided.
     pub cancelled: Option<bool>,
     /// The day its rows were entered, counted from 1970-01-01.
@@ -146,7 +150,7 @@ impl TicketNotes {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Finished {
     /// It has no conditions for the workbook.
-    NotRelevant,
+    NoEntry(Option<NoEntry>),
     /// It was cancelled and has no draft left.
     Cancelled,
     /// Its rows were entered and checked.
@@ -176,6 +180,8 @@ pub enum Todo {
     Check,
     /// A finding needs an answer.
     Answer,
+    /// It has rows although there is nothing to enter.
+    HasRows,
     /// Nothing.
     Done(Finished),
 }
@@ -202,7 +208,11 @@ impl TicketFacts<'_> {
     pub fn todo(&self) -> Todo {
         let notes = self.notes;
         if notes.relevant == Some(false) {
-            return Todo::Done(Finished::NotRelevant);
+            return if self.signed + self.drafts + self.planned > 0 {
+                Todo::HasRows
+            } else {
+                Todo::Done(Finished::NoEntry(notes.no_entry))
+            };
         }
         if notes.has_open_finding() {
             return Todo::Answer;

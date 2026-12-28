@@ -207,8 +207,8 @@ impl Soda {
         let list = ContractList::new(opened, decisions);
         let page = cx.new(|cx| ContractsPage::new(list, entries, store, today, window, cx));
         page.update(cx, |page, _| {
-            page.set_ticket(ticket.map(|ticket| ticket.key));
-        });
+            page.set_ticket(ticket.map(|ticket| ticket.key))
+        })?;
         Ok(page)
     }
 

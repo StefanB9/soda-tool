@@ -99,7 +99,7 @@ pub fn overview_rows(tickets: &[OverviewTicket<'_>]) -> Vec<Vec<EntryCell>> {
             yes_or_no(signed),
             yes_or_no(relevant),
             day(notes.entered),
-            text(&notes.comment),
+            text(&notes.comment_with_reason()),
             first_day,
             first_finding,
             second_day,

@@ -1,6 +1,6 @@
 //! The tickets page in the window.
 
-use soda_core::{EntryField, Signing};
+use soda_core::{EntryField, NoEntry, Signing};
 
 use super::*;
 use crate::{
@@ -69,7 +69,7 @@ fn tickets_are_tracked_from_the_export_on(cx: &mut TestAppContext) -> Result<()>
     app.show_ticket("ABC-5")?;
     app.click("tickets-comment")?;
     app.type_text("on-invoice only")?;
-    app.click("tickets-irrelevant")?;
+    app.click("tickets-other-contract")?;
     assert_eq!(app.tickets(5)?, ["ABC-5"]);
     app.click("tickets-back")?;
     app.click("open-tickets")?;
@@ -79,6 +79,7 @@ fn tickets_are_tracked_from_the_export_on(cx: &mut TestAppContext) -> Result<()>
     let saved = store.borrow().tickets()?;
     let notes = saved.tickets.get("ABC-5").context("no ticket")?;
     assert_eq!(notes.comment, "on-invoice only");
+    assert_eq!(notes.no_entry, Some(NoEntry::OtherContract));
     drop(page);
     Ok(())
 }
@@ -202,6 +203,48 @@ fn tickets_get_checks_and_answers(cx: &mut TestAppContext) -> Result<()> {
     app.choose("tickets-checks", wrong)?;
     assert!(app.shows("tickets-error")?);
     Ok(())
+}
+
+fn tickets_can_have_nothing_to_enter(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("tickets-nothing", cx)?;
+    app.tickets_in(&ROWS)?;
+    app.track()?;
+    app.show_ticket("ABC-4")?;
+    app.click("tickets-nothing")?;
+    assert_eq!(app.tickets(5)?, ["ABC-4"]);
+    app.show_ticket("ABC-4")?;
+    app.click("tickets-take-back")?;
+    assert_eq!(app.tickets(0)?, ["ABC-2", "ABC-4"]);
+    // The user can also decide once the contract was read.
+    app.show_ticket("ABC-4")?;
+    let contract = app.dir.file(
+        "legal.pdf",
+        &pdf("0 | 32 Framework agreement without conditions")?,
+    )?;
+    app.choose("tickets-contract", contract)?;
+    app.click("contracts-other-contract")?;
+    app.click("contracts-back")?;
+    app.click("open-tickets")?;
+    assert_eq!(app.tickets(5)?, ["ABC-4"]);
+    // A row that comes later is not hidden.
+    app.click("tickets-back")?;
+    let row = ["ABC-4", "WKZ-9009", "Data", "yes"];
+    app.tickets_in(&[&ROWS[..], &[row]].concat())?;
+    assert_eq!(app.tickets(3)?, ["ABC-4"]);
+    app.show_ticket("ABC-4")?;
+    app.click("tickets-take-back")?;
+    assert_eq!(app.tickets(2)?, ["ABC-1", "ABC-4"]);
+    // Contracts without a ticket have no such choice.
+    app.click("tickets-back")?;
+    let contract = app.dir.file("acme.pdf", &pdf(CONTRACT)?)?;
+    app.choose("open-contracts", contract)?;
+    assert!(!app.shows("contracts-other-contract")?);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn test_tickets_can_have_nothing_to_enter(cx: &mut TestAppContext) {
+    check(&tickets_can_have_nothing_to_enter(cx));
 }
 
 #[gpui_kit::test]

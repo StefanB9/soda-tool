@@ -4,7 +4,7 @@ use gpui_kit::{
     Context, Div, InteractiveElement, ParentElement, Styled,
     base::TestSupportExt,
     component::{
-        ActiveTheme, Disableable, Selectable, Sizable,
+        ActiveTheme, Disableable, Sizable,
         button::{Button, ButtonVariants},
         h_flex,
         input::Input,
@@ -17,6 +17,7 @@ use soda_core::{Finished, TicketCheck, Todo};
 use super::{TicketsPage, table::value};
 use crate::{
     entries::EntryList,
+    no_entry::no_entry_buttons,
     panel::line,
     text,
     tickets::{Ticket, open_drafts, step_text},
@@ -43,7 +44,11 @@ fn explanation(todo: Todo) -> &'static str {
         Todo::AwaitSignature => "Its draft is in the workbook.",
         Todo::Check => "Its rows are in the workbook. A colleague has to check them.",
         Todo::Answer => "A colleague found something. Correct it, then answer.",
-        Todo::Done(Finished::NotRelevant) => "It has nothing for the workbook.",
+        Todo::HasRows => {
+            "You said that there is nothing to enter, but it has rows in the workbook or under \
+             \"New rows\". Take that back or delete the rows."
+        }
+        Todo::Done(Finished::NoEntry(_)) => "It has nothing for the workbook.",
         Todo::Done(Finished::Cancelled) => "It was cancelled, and no draft is left.",
         Todo::Done(Finished::Checked) => "Its rows were checked.",
     }
@@ -95,7 +100,7 @@ impl TicketsPage {
             )
             .child(self.steps(&ticket, entries, cx))
             .child(
-                own().child(Self::relevance(&ticket, cx)).child(
+                own().child(
                     div()
                         .id("tickets-comment")
                         .test_support()
@@ -168,9 +173,15 @@ impl TicketsPage {
             )
         });
         let steps = match ticket.todo {
-            Todo::EnterDraft | Todo::EnterSigned => enter(true),
+            Todo::EnterDraft | Todo::EnterSigned => v_flex()
+                .gap_2()
+                .child(enter(true))
+                .child(self.no_entry(ticket, cx)),
             Todo::NowSigned => drafts(),
-            Todo::SignedOrCancelled => decide(),
+            Todo::SignedOrCancelled => v_flex()
+                .gap_2()
+                .child(decide())
+                .child(self.no_entry(ticket, cx)),
             Todo::DeleteDrafts => h_flex().child(
                 Button::new("tickets-delete")
                     .primary()
@@ -190,7 +201,13 @@ impl TicketsPage {
                 .child(enter(false)),
             Todo::Answer => self.answers(cx),
             Todo::AwaitSignature | Todo::Check => enter(false),
-            Todo::TooEarly | Todo::Done(_) => div(),
+            Todo::TooEarly => self.no_entry(ticket, cx),
+            Todo::HasRows => self.take_back(cx),
+            Todo::Done(Finished::NoEntry(_)) => v_flex()
+                .gap_2()
+                .child(self.no_entry(ticket, cx))
+                .child(self.take_back(cx)),
+            Todo::Done(_) => div(),
         };
         v_flex().gap_2().child(steps).children(again)
     }
@@ -228,23 +245,29 @@ impl TicketsPage {
             )
     }
 
-    fn relevance(ticket: &Ticket<'_>, cx: &Context<Self>) -> Div {
-        let button = |id: &'static str, label: &'static str, answer: bool| {
-            let is_own = ticket.notes.relevant == Some(answer);
-            Button::new(id)
-                .small()
-                .label(label)
-                .selected(is_own)
+    /// Why there is nothing to enter.
+    fn no_entry(&self, ticket: &Ticket<'_>, cx: &Context<Self>) -> Div {
+        let day = self.today.day;
+        no_entry_buttons(
+            ["tickets-other-contract", "tickets-nothing"],
+            ticket.notes.no_entry,
+            |reason| {
+                cx.listener(move |this, _, window, cx| {
+                    this.change(|notes| notes.set_no_entry(Some(reason), day), window, cx);
+                })
+            },
+        )
+    }
+
+    fn take_back(&self, cx: &Context<Self>) -> Div {
+        let day = self.today.day;
+        h_flex().child(
+            Button::new("tickets-take-back")
+                .label("There is something to enter")
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    // Clicking the answer again takes it back.
-                    let answer = (!is_own).then_some(answer);
-                    this.change(|notes| notes.relevant = answer, window, cx);
-                }))
-        };
-        h_flex()
-            .gap_2()
-            .child(button("tickets-relevant", "Relevant", true))
-            .child(button("tickets-irrelevant", "Not relevant", false))
+                    this.change(|notes| notes.set_no_entry(None, day), window, cx);
+                })),
+        )
     }
 
     /// What the colleagues said and what was answered.
@@ -289,10 +312,13 @@ impl TicketsPage {
         let exported = exported
             .filter(|(_, text)| !text.is_empty() && *text != "0")
             .map(|(name, text)| line(name, text.clone()));
-        let entered = ticket
-            .notes
-            .entered
-            .map(|day| line("Entered", text::day(day)));
+        let is_decided = ticket.notes.no_entry.is_some();
+        let entered = ticket.notes.entered.map(|day| {
+            line(
+                if is_decided { "Decided" } else { "Entered" },
+                text::day(day),
+            )
+        });
         let purchaser = self.list(cx).purchaser(ticket.rows);
         let purchaser = (!purchaser.is_empty()).then(|| line("Purchaser", purchaser));
         v_flex()

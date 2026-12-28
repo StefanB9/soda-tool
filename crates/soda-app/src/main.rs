@@ -19,6 +19,7 @@ mod files;
 mod findings;
 mod invoices;
 mod log;
+mod no_entry;
 mod open;
 mod outputs;
 mod outputs_page;
