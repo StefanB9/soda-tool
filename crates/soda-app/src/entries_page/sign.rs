@@ -211,6 +211,24 @@ impl EntriesView {
         }
     }
 
+    /// Lists the row of a draft that was never signed for deletion.
+    pub(super) fn cancel_draft(
+        &mut self,
+        draft: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let cancelled = SignedDraft {
+            draft: draft.to_owned(),
+            signing: Signing::Cancelled,
+        };
+        let saved = self.store.borrow_mut().save_signed_draft(&cancelled, &[]);
+        self.saved(saved, cx);
+        if let Some(index) = self.list(cx).draft_with(draft) {
+            self.show(EntryItem::Draft(index), window, cx);
+        }
+    }
+
     pub(super) fn take_back(
         &mut self,
         signed: &SignedDraft,

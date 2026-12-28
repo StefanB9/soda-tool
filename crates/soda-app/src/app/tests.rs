@@ -4,6 +4,7 @@ mod contracts;
 mod drafts;
 mod entries;
 mod outputs;
+mod tickets;
 
 use std::path::PathBuf;
 

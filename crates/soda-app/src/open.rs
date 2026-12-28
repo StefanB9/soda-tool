@@ -35,6 +35,7 @@ use crate::{
     invoices::{Invoices, read_postings},
     outputs::OutputList,
     text,
+    tickets::files::{OpenedTickets, open_tickets},
 };
 
 /// The files were read; [`OpenScreen::take_ready`] has them.
@@ -56,6 +57,16 @@ pub(crate) enum Ready {
     Accruals(PathBuf, Box<OpenedAccruals>),
     /// A workbook's conditions and the contracts to compare them with.
     Contracts(Box<OpenedContracts>),
+    /// The rows of a workbook with tickets.
+    Tickets(Box<OpenedTickets>),
+}
+
+/// The ticket that contracts belong to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ContractTicket {
+    pub(crate) key: String,
+    /// True if its contracts are not signed yet.
+    pub(crate) is_unsigned: bool,
 }
 
 /// What the user started.
@@ -67,6 +78,7 @@ enum Work {
     Outputs,
     Accruals,
     Contracts,
+    Tickets,
     Postings,
 }
 
@@ -93,6 +105,8 @@ pub(crate) struct OpenScreen {
     postings: Option<(String, u32)>,
     working: Option<Work>,
     ready: Option<Ready>,
+    /// The ticket that the contracts belong to.
+    ticket: Option<ContractTicket>,
     /// What went wrong last.
     error: Option<SharedString>,
     /// What went well last.
@@ -123,6 +137,7 @@ impl OpenScreen {
             reports: Vec::new(),
             working: None,
             ready: None,
+            ticket: None,
             error,
             note: None,
         }
@@ -131,6 +146,22 @@ impl OpenScreen {
     /// What was read, once.
     pub(crate) fn take_ready(&mut self) -> Option<Ready> {
         self.ready.take()
+    }
+
+    /// The ticket that the contracts belong to, once.
+    pub(crate) fn take_ticket(&mut self) -> Option<ContractTicket> {
+        self.ticket.take()
+    }
+
+    /// True while files are read.
+    pub(crate) fn is_working(&self) -> bool {
+        self.working.is_some()
+    }
+
+    /// Lets the user choose the contracts of a ticket.
+    pub(crate) fn contracts_of(&mut self, ticket: ContractTicket, cx: &mut Context<Self>) {
+        self.ticket = Some(ticket);
+        Self::choose(Choice::Contracts, cx);
     }
 
     /// Shows how something went: a note, or the error.
@@ -339,6 +370,14 @@ impl OpenScreen {
             let opened = open_contracts(&workbook, &contracts, read_pages)?;
             Ok(Ready::Contracts(Box::new(opened)))
         });
+    }
+
+    fn tickets(&mut self, cx: &mut Context<Self>) {
+        if let Some(workbook) = self.workbook.clone() {
+            self.start(Work::Tickets, cx, move || {
+                open_tickets(&workbook).map(|opened| Ready::Tickets(Box::new(opened)))
+            });
+        }
     }
 
     /// True if other work than `work` is being done.
@@ -587,11 +626,22 @@ impl Render for OpenScreen {
             .label("Contracts…")
             .disabled(self.workbook.is_none() || self.is_busy_with_other(Work::Contracts))
             .loading(self.working == Some(Work::Contracts))
-            .on_click(cx.listener(|_, _, _, cx| Self::choose(Choice::Contracts, cx)));
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.ticket = None;
+                Self::choose(Choice::Contracts, cx);
+            }));
+        let tickets = Button::new("open-tickets")
+            .label("Tickets")
+            .disabled(self.workbook.is_none() || self.is_busy_with_other(Work::Tickets))
+            .loading(self.working == Some(Work::Tickets))
+            .on_click(cx.listener(|this, _, _, cx| this.tickets(cx)));
         let entries = Button::new("open-entries")
             .label("New conditions")
             .disabled(self.workbook.is_none() || self.working.is_some())
-            .on_click(cx.listener(|this, _, _, cx| this.contracts(Vec::new(), cx)));
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.ticket = None;
+                this.contracts(Vec::new(), cx);
+            }));
         // Scrolls once many reports are chosen.
         v_flex()
             .id("open")
@@ -625,6 +675,7 @@ impl Render for OpenScreen {
                             .justify_end()
                             .gap_2()
                             .child(check)
+                            .child(tickets)
                             .child(contracts)
                             .child(entries)
                             .child(calculate)

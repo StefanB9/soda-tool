@@ -98,6 +98,7 @@ impl EntryList {
                 has(number) && !book.drafts().any(|row| row.id() == number)
             }
             Signing::Becomes { number, .. } => !has(&one.draft) && has(number),
+            Signing::Cancelled => !has(&one.draft),
         };
         let done: Vec<_> = self.saved.signed.iter().filter(is_done).cloned().collect();
         for one in &done {
@@ -171,6 +172,7 @@ impl EntryList {
         let is_own = |one: &SignedDraft| match &one.signing {
             Signing::Keeps(own) => own == id,
             Signing::Becomes { replaces, .. } => replaces.as_deref() == Some(id),
+            Signing::Cancelled => one.draft == id,
         };
         let mut cancelled = self
             .book
@@ -220,6 +222,15 @@ impl EntryList {
         self.saved.entries.iter().find(|entry| entry.id == id)
     }
 
+    /// How many new conditions of a ticket the workbook does not have yet.
+    pub(crate) fn planned(&self, ticket: &str) -> usize {
+        let entries = self.saved.entries.iter();
+        entries
+            .filter(|entry| entry.draft.get(EntryField::Ticket) == Some(ticket))
+            .filter(|entry| self.status(entry) != EntryStatus::InWorkbook)
+            .count()
+    }
+
     /// A cell to change.
     pub(crate) fn change(&self, index: usize) -> Option<&PlannedChange> {
         self.saved.changes.get(index)
@@ -262,7 +273,7 @@ impl EntryList {
         let signed = self.saved.signed.iter();
         let signed = signed.filter_map(|one| match &one.signing {
             Signing::Becomes { number, .. } => Some(number),
-            Signing::Keeps(_) => None,
+            Signing::Keeps(_) | Signing::Cancelled => None,
         });
         let known = sap.chain(&self.saved.given).chain(signed);
         let known = known.map(String::as_str);

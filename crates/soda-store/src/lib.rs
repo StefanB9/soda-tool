@@ -17,6 +17,7 @@ mod sap;
 mod schema;
 mod sources;
 mod supplier;
+mod tickets;
 
 use std::{fs, path::Path};
 
@@ -34,6 +35,7 @@ pub use crate::{
     findings::Accepted,
     outputs::{NewOutput, Output},
     sap::SapFile,
+    tickets::SavedTickets,
 };
 
 /// The setting that holds the autoshipment query.

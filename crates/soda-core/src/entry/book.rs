@@ -175,6 +175,12 @@ fn prefix(draft: &EntryDraft) -> &'static str {
     }
 }
 
+/// A name's letters and digits.
+fn letters(name: &str) -> String {
+    let letters = name.chars().filter(|letter| letter.is_alphanumeric());
+    letters.flat_map(char::to_lowercase).collect()
+}
+
 /// The item that occurs most often; the first one of several.
 fn most_often<T: Ord + Clone>(items: impl IntoIterator<Item = T>) -> Option<T> {
     let mut counts: BTreeMap<T, usize> = BTreeMap::new();
@@ -324,6 +330,26 @@ impl EntryBook {
     /// The numbers of its conditions.
     pub fn numbers(&self) -> impl Iterator<Item = &str> {
         self.rows.iter().map(|row| row.get(EntryField::Number))
+    }
+
+    /// The only supplier of the workbook whose name means the same as another
+    /// spelling, or starts it or is started by it.
+    pub fn supplier_named(&self, name: &str) -> Option<&str> {
+        /// Shorter names start too many others.
+        const LEAST: usize = 4;
+        let name = letters(name);
+        let own = self.rows.iter().map(|row| row.get(EntryField::Supplier));
+        let own: BTreeSet<&str> = own.filter(|own| !own.is_empty()).collect();
+        let same = own.iter().find(|own| letters(own) == name);
+        same.copied().or_else(|| {
+            let is_alike = |own: &&&str| {
+                let own = letters(own);
+                own.len().min(name.len()) >= LEAST
+                    && (own.starts_with(&name) || name.starts_with(&own))
+            };
+            let mut alike = own.iter().filter(is_alike);
+            alike.next().filter(|_| alike.next().is_none()).copied()
+        })
     }
 
     /// A supplier's rows.

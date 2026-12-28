@@ -19,6 +19,7 @@ impl Harness<'_> {
     pub(super) fn new_rows(&mut self) -> Result<Entity<EntriesView>> {
         self.cx.update(|cx| match &self.soda.read(cx).screen {
             Screen::Contracts(page, _) => Ok(page.read(cx).entries().clone()),
+            Screen::Tickets(page, _) => Ok(page.read(cx).entries().clone()),
             _ => bail!("not on the contracts page"),
         })
     }

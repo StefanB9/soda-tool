@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
-use rust_xlsxwriter::{Format, Workbook};
+use rust_xlsxwriter::{Format, Formula, Workbook};
 
 /// Days from the first day of Excel's calendar to 1970-01-01.
 const EXCEL_TO_1970: u32 = 25_569;
@@ -22,6 +22,9 @@ pub enum NewCell {
     Text(String),
     /// A day, counted from 1970-01-01.
     Day(u32),
+    /// A formula, without the leading "=". Excel calculates it when it opens
+    /// the file.
+    Formula(String),
 }
 
 /// A sheet of a new workbook.
@@ -75,6 +78,10 @@ pub fn new_workbook(sheets: &[NewSheet<'_>]) -> Result<Vec<u8>> {
                     NewCell::Text(text) => {
                         sheet.write_string_with_format(row, column, text, format)?;
                     }
+                    NewCell::Formula(text) => {
+                        let formula = Formula::new(text);
+                        sheet.write_formula_with_format(row, column, formula, format)?;
+                    }
                     NewCell::Day(day) => {
                         let serial = f64::from(day.saturating_add(EXCEL_TO_1970));
                         sheet.write_number_with_format(row, column, serial, &date)?;
@@ -93,7 +100,7 @@ mod tests {
     use rust_decimal::Decimal;
 
     use super::*;
-    use crate::{StoredValue, Workbook};
+    use crate::{StoredFormula, StoredValue, Workbook};
 
     #[test]
     fn test_new_workbook_reads_back_what_was_written() -> Result<()> {
@@ -105,6 +112,7 @@ mod tests {
                 NewCell::Day(20_635),
                 NewCell::Amount(Decimal::new(-1_234_567, 2)),
                 NewCell::Share(Decimal::new(412, 4)),
+                NewCell::Formula("COUNTA(A1:A2)".to_owned()),
             ],
         ];
         let sheets = [
@@ -131,6 +139,11 @@ mod tests {
         assert_eq!(
             value("A2"),
             Some(StoredValue::Number(Decimal::new(690_029_855, 2)))
+        );
+        let formula = "F2".parse().ok().and_then(|at| cells.get(at));
+        assert_eq!(
+            formula.and_then(|cell| cell.formula.clone()),
+            Some(StoredFormula::Own("COUNTA(A1:A2)".to_owned()))
         );
         assert_eq!(value("B2"), Some(StoredValue::Text("0107".to_owned())));
         assert_eq!(value("E2"), Some(StoredValue::Number(Decimal::new(412, 4))));

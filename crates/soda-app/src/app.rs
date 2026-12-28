@@ -25,6 +25,7 @@ use crate::{
     open::{OpenScreen, Opened, Ready},
     outputs_page::OutputsPage,
     review::{Closed, Review},
+    tickets_page::{OpenContract, TicketsPage},
 };
 
 /// The database, shared by the screens; the window has only one thread.
@@ -46,7 +47,7 @@ pub(crate) struct Soda {
     /// Kept while a review is shown, so that it still knows the files.
     open: Entity<OpenScreen>,
     screen: Screen,
-    _opened: Subscription,
+    _opened: [Subscription; 2],
 }
 
 enum Screen {
@@ -75,6 +76,10 @@ enum Screen {
         Entity<AccrualsPage>,
         #[expect(dead_code, reason = "listens while it is kept")] Subscription,
     ),
+    Tickets(
+        Entity<TicketsPage>,
+        #[expect(dead_code, reason = "listen while they are kept")] [Subscription; 2],
+    ),
 }
 
 impl Soda {
@@ -92,6 +97,7 @@ impl Soda {
             let Some(ready) = open.update(cx, |open, _| open.take_ready()) else {
                 return;
             };
+            let ticket = open.update(cx, |open, _| open.take_ticket());
             let (store, today) = (Rc::clone(&this.store), this.today);
             this.screen = match ready {
                 Ready::Review(loaded) => {
@@ -114,7 +120,15 @@ impl Soda {
                 }
                 Ready::Contracts(opened) => {
                     let entries = EntryList::open(opened.entries.clone(), &mut store.borrow_mut());
-                    let decisions = store.borrow().contract_decisions();
+                    let is_unsigned = ticket.as_ref().is_some_and(|ticket| ticket.is_unsigned);
+                    let decisions = {
+                        let store = store.borrow();
+                        let files = opened.files.iter().filter(|_| is_unsigned);
+                        let mut files = files.map(|file| file.name.as_str());
+                        files
+                            .try_for_each(|name| store.save_contract_signed(name, false))
+                            .and_then(|()| store.contract_decisions())
+                    };
                     let (entries, list) =
                         match entries.and_then(|entries| Ok((entries, decisions?))) {
                             Ok((entries, decisions)) => {
@@ -126,8 +140,29 @@ impl Soda {
                         };
                     let page =
                         cx.new(|cx| ContractsPage::new(list, entries, &store, today, window, cx));
+                    page.update(cx, |page, _| {
+                        page.set_ticket(ticket.map(|ticket| ticket.key));
+                    });
                     let closed = cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx));
                     Screen::Contracts(page, closed)
+                }
+                Ready::Tickets(opened) => {
+                    let page = TicketsPage::open(*opened, &store, today, window, cx);
+                    let page = match page {
+                        Ok(page) => page,
+                        Err(error) => {
+                            return open.update(cx, |open, cx| open.report(Err(error), cx));
+                        }
+                    };
+                    let subscriptions = [
+                        cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx)),
+                        cx.subscribe(&page, |this, _, event: &OpenContract, cx| {
+                            let ticket = event.0.clone();
+                            this.open
+                                .update(cx, |open, cx| open.contracts_of(ticket, cx));
+                        }),
+                    ];
+                    Screen::Tickets(page, subscriptions)
                 }
                 Ready::Accruals(path, opened) => {
                     // Without the postings, amounts could be accrued although
@@ -146,12 +181,18 @@ impl Soda {
             };
             cx.notify();
         });
+        // Contracts of a ticket are read there.
+        let working = cx.observe(&open, |this, open, cx| {
+            if matches!(this.screen, Screen::Tickets(..)) && open.read(cx).is_working() {
+                this.back(cx);
+            }
+        });
         Self {
             store,
             today,
             open,
             screen: Screen::Open,
-            _opened: opened,
+            _opened: [opened, working],
         }
     }
 
@@ -194,6 +235,7 @@ impl Soda {
             Screen::Outputs(page, _) => page.clone().into_any_element(),
             Screen::Contracts(page, _) => page.clone().into_any_element(),
             Screen::Accruals(page, _) => page.clone().into_any_element(),
+            Screen::Tickets(page, _) => page.clone().into_any_element(),
         }
     }
 }

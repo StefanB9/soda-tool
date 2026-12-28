@@ -30,6 +30,7 @@ mod split;
 mod suggest;
 mod supplier;
 mod template;
+mod ticket;
 mod twice;
 mod vat;
 
@@ -93,6 +94,11 @@ pub use crate::{
         suggest_supplier,
     },
     template::for_year,
+    ticket::{
+        ExportedTicket, Finished, OVERVIEW_HEAD, Overview, OverviewTicket, Stage, TakenOver,
+        TicketCheck, TicketFacts, TicketNotes, TicketRow, Todo, overview_rows, read_overview,
+        read_ticket_export, read_ticket_rows, take_over, ticket_number, tickets_of,
+    },
     twice::counted_twice,
     vat::{Vat, VatKind},
 };

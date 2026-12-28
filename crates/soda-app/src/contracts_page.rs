@@ -73,6 +73,8 @@ pub(crate) struct ContractsPage {
     selected: Option<ContractItem>,
     error: Option<SharedString>,
     supplier_chosen: Subscription,
+    /// The ticket that the contracts belong to.
+    ticket: Option<String>,
     _subscriptions: [Subscription; 3],
 }
 
@@ -127,8 +129,14 @@ impl ContractsPage {
             selected: None,
             error: None,
             supplier_chosen,
+            ticket: None,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// New rows get this ticket.
+    pub(crate) fn set_ticket(&mut self, ticket: Option<String>) {
+        self.ticket = ticket;
     }
 
     fn supplier_choice(
