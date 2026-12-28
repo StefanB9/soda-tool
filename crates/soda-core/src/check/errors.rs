@@ -85,6 +85,7 @@ impl Sorted {
                     cell: format!("{}{row}", column_letters(column)),
                     about: name,
                     shows: "#REF!".to_owned(),
+                    ..Place::default()
                 },
                 None,
             );
@@ -110,6 +111,7 @@ impl Sorted {
                     cell: format!("{letters}{row}"),
                     about: String::new(),
                     shows: format!("{count} × {code}"),
+                    ..Place::default()
                 },
                 None,
             );
@@ -193,6 +195,7 @@ pub(super) fn quarters<G: Grid>(
             cell,
             about: about.to_owned(),
             shows,
+            ..Place::default()
         };
         (number, place)
     })

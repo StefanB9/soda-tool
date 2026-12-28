@@ -190,7 +190,7 @@ pub enum Cause {
 }
 
 /// Where a finding shows.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Place {
     /// The sheet.
     pub sheet: String,
@@ -200,6 +200,10 @@ pub struct Place {
     pub about: String,
     /// What it shows.
     pub shows: String,
+    /// The finding's member it belongs to.
+    pub member: String,
+    /// The money at stake here in euros, if it can be calculated.
+    pub effect: Option<Decimal>,
 }
 
 /// Something wrong, with everything that has the same cause.
@@ -312,7 +316,35 @@ impl Finding {
         }
     }
 
-    /// What to keep when the user accepts it.
+    /// True if its members are conditions that are accepted one by one.
+    pub fn is_by_condition(&self) -> bool {
+        matches!(
+            self.cause,
+            Cause::NoRow { .. }
+                | Cause::NoBase
+                | Cause::Error { .. }
+                | Cause::Service { .. }
+                | Cause::LevelOrder { .. }
+                | Cause::SameStart { .. }
+                | Cause::Status
+                | Cause::Marker
+        )
+    }
+
+    /// What to keep when the user accepts it for one of its members.
+    pub fn member_acceptance(&self, member: &str) -> Acceptance {
+        let effects = self.places.iter().filter(|place| place.member == member);
+        Acceptance {
+            // The database's format 16 builds the same keys.
+            key: format!("{}|condition|{member}", self.key()),
+            members: BTreeSet::from([member.to_owned()]),
+            effect: effects
+                .filter_map(|place| place.effect)
+                .reduce(|a, b| a + b),
+        }
+    }
+
+    /// What to keep when the user accepts it as a whole.
     pub fn acceptance(&self) -> Acceptance {
         Acceptance {
             key: self.key(),

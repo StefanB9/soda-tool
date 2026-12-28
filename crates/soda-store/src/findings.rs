@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
-use rusqlite::params;
+use rusqlite::{Transaction, params};
 use rust_decimal::Decimal;
 use soda_core::{Acceptance, Quarter};
 
@@ -75,44 +75,19 @@ impl Store {
 
     /// Accepts a finding for a quarter, in place of an earlier acceptance.
     pub fn accept(&mut self, accepted: &Accepted) -> Result<()> {
-        const CONTEXT: &str = "cannot save the accepted finding";
+        self.accept_all(std::slice::from_ref(accepted))
+    }
+
+    /// Accepts several findings, or none if one of them fails.
+    pub fn accept_all(&mut self, accepted: &[Accepted]) -> Result<()> {
         let transaction = self
             .connection
             .transaction()
             .context("the database is in use")?;
-        let Accepted {
-            quarter,
-            finding,
-            reason,
-            day,
-        } = accepted;
-        let (year, number) = (quarter.year(), quarter.number());
-        // Its members go with it.
-        transaction
-            .execute(DELETE, params![year, number, finding.key])
-            .context(CONTEXT)?;
-        transaction
-            .execute(
-                "INSERT INTO accepted_finding VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    year,
-                    number,
-                    finding.key,
-                    reason,
-                    day,
-                    finding.effect.map(|effect| effect.to_string())
-                ],
-            )
-            .context(CONTEXT)?;
-        for member in &finding.members {
-            transaction
-                .execute(
-                    "INSERT INTO accepted_member VALUES (?1, ?2, ?3, ?4)",
-                    params![year, number, finding.key, member],
-                )
-                .context(CONTEXT)?;
+        for accepted in accepted {
+            save(&transaction, accepted)?;
         }
-        transaction.commit().context(CONTEXT)
+        transaction.commit().context(SAVING)
     }
 
     /// Takes back what was accepted for a quarter.
@@ -122,6 +97,45 @@ impl Store {
             .context("cannot take back the accepted finding")?;
         Ok(())
     }
+}
+
+const SAVING: &str = "cannot save the accepted finding";
+
+/// Saves one accepted finding.
+fn save(transaction: &Transaction<'_>, accepted: &Accepted) -> Result<()> {
+    let Accepted {
+        quarter,
+        finding,
+        reason,
+        day,
+    } = accepted;
+    let (year, number) = (quarter.year(), quarter.number());
+    // Its members go with it.
+    transaction
+        .execute(DELETE, params![year, number, finding.key])
+        .context(SAVING)?;
+    transaction
+        .execute(
+            "INSERT INTO accepted_finding VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                year,
+                number,
+                finding.key,
+                reason,
+                day,
+                finding.effect.map(|effect| effect.to_string())
+            ],
+        )
+        .context(SAVING)?;
+    for member in &finding.members {
+        transaction
+            .execute(
+                "INSERT INTO accepted_member VALUES (?1, ?2, ?3, ?4)",
+                params![year, number, finding.key, member],
+            )
+            .context(SAVING)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

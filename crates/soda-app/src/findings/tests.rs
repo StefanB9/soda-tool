@@ -14,6 +14,7 @@ fn finding(cause: Cause, members: &[&str]) -> Finding {
             cell: "B2".to_owned(),
             about: String::new(),
             shows: String::new(),
+            ..Place::default()
         }],
         effect: None,
     }
@@ -45,8 +46,12 @@ fn test_list_sorts_findings_into_tabs() -> Result<()> {
     let mut list = list(&["W-1"], 3, Vec::new())?;
     let shown = |list: &FindingList| FindingTab::ALL.map(|tab| list.shown(tab));
     assert_eq!(shown(&list), [vec![0], vec![], vec![2], vec![1], vec![]]);
-    assert_eq!(list.acceptance(0, "  ", 5), None, "a reason is needed");
-    let accepted = list.acceptance(0, " no sales ", 5).context("no reason")?;
+    assert_eq!(list.acceptance(1, "  ", 5), None, "a reason is needed");
+    let all = ["W-1".to_owned(), "gone".to_owned()].into();
+    assert_eq!(list.condition_acceptances(0, &all, " ", 5), []);
+    let accepted = list.condition_acceptances(0, &all, " no sales ", 5);
+    let [accepted] = <[Accepted; 1]>::try_from(accepted)
+        .map_err(|found| anyhow::anyhow!("only W-1 is in it: {found:?}"))?;
     assert_eq!((accepted.reason.as_str(), accepted.day), ("no sales", 5));
     list.set_accepted(vec![accepted]);
     assert_eq!(shown(&list), [vec![], vec![], vec![2], vec![1], vec![0]]);
@@ -55,11 +60,18 @@ fn test_list_sorts_findings_into_tabs() -> Result<()> {
 
 #[test]
 fn test_standing_returns_with_the_old_reason() -> Result<()> {
-    let old = list(&["W-1"], 3, Vec::new())?
-        .acceptance(0, "no sales", 5)
+    // The broken checks are accepted as a whole.
+    let old = list(&[], 3, Vec::new())?
+        .acceptance(1, "known", 5)
         .context("no reason")?;
-    let standing = |members, quarter| -> Result<String> {
-        let list = list(members, quarter, vec![old.clone()])?;
+    let standing = |members: &[&str], quarter| -> Result<String> {
+        let check = Check {
+            quarter: Quarter::new(2026, quarter),
+            findings: vec![finding(Cause::BrokenChecks, members)],
+            ..Check::default()
+        };
+        let today = Quarter::new(2027, 1).context("a valid quarter")?;
+        let list = FindingList::new(check, today, vec![old.clone()]);
         let first = list.get(0).context("no finding")?;
         Ok(match list.standing(first) {
             Standing::New => "new".to_owned(),
@@ -68,10 +80,49 @@ fn test_standing_returns_with_the_old_reason() -> Result<()> {
             Standing::Accepted(old) => format!("accepted: {}", old.reason),
         })
     };
-    assert_eq!(standing(&["W-1"], 3)?, "accepted: no sales");
-    assert_eq!(standing(&["W-1", "W-2"], 3)?, "worse: no sales");
-    assert_eq!(standing(&["W-1"], 4)?, "before: no sales");
-    assert_eq!(standing(&["W-1"], 2)?, "new", "accepted only later");
+    assert_eq!(standing(&["Sum"], 3)?, "accepted: known");
+    assert_eq!(standing(&["Sum", "Total"], 3)?, "worse: known");
+    assert_eq!(standing(&["Sum"], 4)?, "before: known");
+    assert_eq!(standing(&["Sum"], 2)?, "new", "accepted only later");
+    Ok(())
+}
+
+#[test]
+fn test_list_keeps_a_reason_for_each_condition() -> Result<()> {
+    let first = list(&["W-1", "W-2"], 3, Vec::new())?;
+    let mut accepted = first.condition_acceptances(0, &["W-1".to_owned()].into(), "sold out", 5);
+    accepted.extend(first.condition_acceptances(0, &["W-2".to_owned()].into(), "delisted", 6));
+    let shown = |members, quarter| -> Result<_> {
+        let list = list(members, quarter, accepted.clone())?;
+        let found = list.get(0).context("no finding")?;
+        let conditions: Vec<String> = list
+            .conditions(found)
+            .into_iter()
+            .map(|(condition, standing)| {
+                let reason = standing.accepted().map_or("", |old| old.reason.as_str());
+                format!("{condition} {} {reason}", standing.is_accepted())
+            })
+            .collect();
+        let is_done = list.shown(FindingTab::Accepted) == [0];
+        Ok((conditions, list.state(found), is_done))
+    };
+    let (conditions, state, is_done) = shown(&["W-1", "W-2"], 3)?;
+    assert_eq!(conditions, ["W-1 true sold out", "W-2 true delisted"]);
+    assert_eq!((state, is_done), (None, true));
+    let (conditions, state, is_done) = shown(&["W-0", "W-1", "W-2", "W-3"], 3)?;
+    let open = [
+        "W-0 false ",
+        "W-3 false ",
+        "W-1 true sold out",
+        "W-2 true delisted",
+    ];
+    assert_eq!(conditions, open, "the open ones come first");
+    assert_eq!((state.as_deref(), is_done), (Some("2 of 4 open"), false));
+    let (_, state, is_done) = shown(&["W-1"], 4)?;
+    assert_eq!(
+        (state.as_deref(), is_done),
+        (Some("Accepted before"), false)
+    );
     Ok(())
 }
 
