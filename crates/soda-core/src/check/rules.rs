@@ -10,8 +10,10 @@ use super::{
 };
 use crate::{
     address::column_letters,
+    entered::Entered,
     error::CoreError,
     layout::{Grid, HEADER_ROWS, Value, quarter_header, text},
+    quarter::Quarter,
     same_amount,
     snapshot::{FigureName, unique},
 };
@@ -26,6 +28,8 @@ struct FigureRow {
     supplier: String,
     description: String,
     quarters: [Option<Decimal>; 4],
+    /// The quarters with a figure, even if it is 0.
+    entered: [bool; 4],
 }
 
 impl FigureRow {
@@ -51,6 +55,7 @@ impl<'a, G: Grid> Lookup<'a, G> {
     pub(super) fn new(sheets: &CheckSheets<'a, G>) -> Result<Self, CoreError> {
         let figures = sheets.figures;
         let (head, first) = quarter_header(figures)?;
+        let entered = Entered::read(figures)?;
         let (last_row, last_column) = figures.size();
         let find = |header: &str, name| {
             (1..=last_column)
@@ -74,6 +79,7 @@ impl<'a, G: Grid> Lookup<'a, G> {
                     description,
                     quarters: [0, 1, 2, 3]
                         .map(|quarter| number(&figures.content(row, first + quarter).value)),
+                    entered: entered.quarters(row),
                 });
         }
         Ok(Self {
@@ -101,6 +107,21 @@ impl<'a, G: Grid> Lookup<'a, G> {
                 description: format!("{} ({number})", name.description),
             },
         )
+    }
+
+    /// The quarters up to `last` that a condition has no figure for, although
+    /// it has a row; all four if no quarter is set.
+    fn not_entered(&self, condition: &Condition, last: Option<Quarter>) -> Vec<String> {
+        let rows = self.rows_of(condition);
+        (1..=last.map_or(4, Quarter::number))
+            .filter(|quarter| {
+                rows.iter().any(|row| {
+                    let entered = row.entered.get(usize::from(*quarter) - 1);
+                    entered == Some(&false)
+                })
+            })
+            .map(|quarter| format!("Q{quarter}"))
+            .collect()
     }
 
     fn rows_of(&self, condition: &Condition) -> &[FigureRow] {
@@ -204,11 +225,13 @@ pub(super) fn place(condition: &Condition, column: u32, shows: String) -> Place 
     }
 }
 
-/// Finds conditions without figures.
+/// Finds conditions without figures; `quarter` is the one the conditions are
+/// set to. A figure of 0 was checked, an empty cell was not.
 pub(super) fn without_figures<G: Grid>(
     conditions: &[Condition],
     columns: &Columns,
     lookup: &Lookup<'_, G>,
+    quarter: Option<Quarter>,
     findings: &mut Findings,
 ) {
     let used: HashSet<FigureKey> = conditions
@@ -228,11 +251,21 @@ pub(super) fn without_figures<G: Grid>(
         if !is_zero(&condition.base) || !is_zero(&condition.value) {
             continue;
         }
-        let shows = place(condition, columns.base, "0".to_owned());
-        if condition.source.is_empty() || !lookup.rows_of(condition).is_empty() {
+        let shows = |text| place(condition, columns.base, text);
+        if condition.source.is_empty() {
+            let shows = shows("0".to_owned());
             findings.add(Cause::NoBase, condition.member(), shows, None);
             continue;
         }
+        if !lookup.rows_of(condition).is_empty() {
+            let empty = lookup.not_entered(condition, quarter);
+            if !empty.is_empty() {
+                let shows = shows(format!("0, nothing entered for {}", empty.join(", ")));
+                findings.add(Cause::NoBase, condition.member(), shows, None);
+            }
+            continue;
+        }
+        let shows = shows("0".to_owned());
         let row = match unused
             .get(condition.identifier.to_lowercase().as_str())
             .map(Vec::as_slice)

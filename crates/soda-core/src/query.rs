@@ -95,6 +95,11 @@ impl QueryResult {
         quarters.into_iter().collect()
     }
 
+    /// True if the query has lines for the quarter.
+    pub(crate) fn covers(&self, quarter: Quarter) -> bool {
+        self.totals.keys().any(|(_, _, found)| *found == quarter)
+    }
+
     /// Every rule key the query allows: manufacturers, then suppliers, then
     /// pairs of both.
     pub fn keys(&self) -> Vec<MatchKey> {

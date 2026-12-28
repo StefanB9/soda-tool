@@ -303,10 +303,11 @@ fn test_check_lists_bases_of_zero_together() -> Result<()> {
             ("value considered (€)", "0"),
         ])
     };
-    let found = Fixture::new(vec![
+    let mut found = Fixture::new(vec![
         zero("W-1", "Manual", "acme")?,
         zero("W-2", "", "Bolt")?,
     ]);
+    found.figures = vec![["Acme", "Total", "0", "", "", "", "EUR"]];
     let found = found.only()?;
     assert_eq!(found.cause, Cause::NoBase);
     assert_eq!(members(&found), ["W-1", "W-2"]);
@@ -316,7 +317,28 @@ fn test_check_lists_bases_of_zero_together() -> Result<()> {
         (CONDITIONS, "L4")
     );
     assert_eq!(place.about, "acme, W-1: Bonus");
-    assert_eq!(place.shows, "0");
+    assert_eq!(place.shows, "0, nothing entered for Q2, Q3");
+    let last = found.places.last().context("no place")?;
+    assert_eq!(last.shows, "0");
+    Ok(())
+}
+
+#[test]
+fn test_check_takes_a_figure_of_zero_as_checked() -> Result<()> {
+    let zero = line(&[("Base 2026", "0"), ("value considered (€)", "0")])?;
+    let mut fixture = Fixture::new(vec![zero]);
+    // The fourth quarter is not over yet.
+    fixture.figures = vec![["Acme", "Total", "0", "0", "0", "", "EUR"]];
+    let causes = fixture.check()?.findings;
+    assert_eq!(causes.len(), 1, "{causes:?}");
+    // Every row of the condition has to be checked.
+    fixture
+        .figures
+        .push(["Acme", "Total", "0", "", "0", "", "EUR"]);
+    let found = fixture.only()?;
+    assert_eq!(found.cause, Cause::NoBase);
+    let place = found.places.first().context("no place")?;
+    assert_eq!(place.shows, "0, nothing entered for Q2");
     Ok(())
 }
 

@@ -25,6 +25,7 @@ fn terms() -> Terms {
     Terms {
         estimate: number("1000"),
         volumes: [number("200"), number("200"), number("200"), number("0")],
+        entered: [false; 4],
         last_year: number("800"),
         agreed: None,
         incremental: false,
@@ -249,6 +250,15 @@ fn test_missing_purchases_say_since_when() -> Result<()> {
     // 500 of 1000 are estimated, worth 20 pounds a year, at 2 for a euro.
     assert_eq!((found.since, found.amount), (quarter(2)?, number("5")));
     assert_eq!(find(&terms())?, None);
+    let none = |entered| Terms {
+        entered,
+        ..bought_in(["200", "0", "0", "0"])
+    };
+    let checked = find(&none([true, true, false, false]))?.context("Q3 is missing")?;
+    assert_eq!(checked.since, quarter(3)?, "0 was entered for Q2");
+    assert_eq!(find(&none([true; 4]))?, None, "0 is no missing report");
+    let earned = up_to(&calculated(&none([true; 4]), "1"), None, 9)?;
+    check(earned, "4", "2");
     let without_base = Terms {
         estimate: Decimal::ZERO,
         ..bought_in(["0", "0", "0", "0"])

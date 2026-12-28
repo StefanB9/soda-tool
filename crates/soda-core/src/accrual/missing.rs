@@ -35,10 +35,12 @@ pub struct MissingReports {
     pub estimated: bool,
 }
 
-/// The first of the empty quarters up to `quarter`. An empty quarter before
-/// one with purchases is known to be empty.
+/// The first of the empty quarters up to `quarter`. One with a figure of 0 is
+/// known to be without purchases, and so is an empty one before others with
+/// a figure.
 fn since(terms: &Terms, quarter: Quarter) -> Option<Quarter> {
-    let last = terms.volumes.iter().rposition(|volume| !volume.is_zero());
+    let mut figures = terms.volumes.iter().zip(terms.entered);
+    let last = figures.rposition(|(volume, entered)| entered || !volume.is_zero());
     let first = last.map_or(0, |last| last + 1);
     quarter
         .of_year()

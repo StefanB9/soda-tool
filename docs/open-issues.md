@@ -1,0 +1,141 @@
+# Open issues
+
+Found while using the app. The first four are planned in
+[stage 9](plan/09-open-issues.md). This file is public, so it has no real suppliers, condition numbers or amounts.
+
+| # | Area | Issue | Status |
+|---|---|---|---|
+| 1 | Check, Autoshipment, accruals | 0 in `Manual Entries` is treated like an empty cell | Built |
+| 2 | Check | A reason can only be given per finding, not per condition | Open, planned |
+| 3 | Supplier reports | New: track which reports have arrived and which are missing | Open, planned |
+| 4 | New conditions | New: cover the tracking of conditions that come in by Jira ticket | Open, planned |
+
+## 1. 0 is not the same as empty in `Manual Entries`
+
+**Found:** 2026-12-28, with autoshipment rows.
+
+**Meaning in the workbook**
+
+- `0`: checked, there were no sales.
+- Empty: not checked yet.
+
+**What happens:** a condition whose autoshipment figures are 0 is listed in the check as having no
+figures.
+
+**Expected:** a figure of 0 counts as done and is not reported. An empty cell is still reported.
+
+**Where it comes from** (from reading the code, not yet reproduced in a test)
+
+- **Check:** the rule only looks at the condition's base. That is 0 in both cases, so the rule
+  cannot tell them apart. It has to look at the quarters in `Manual Entries`
+  (`soda-core/src/check/rules.rs`, `without_figures`).
+- **Accruals:** probably the same mistake. Empty cells are read as 0, so a quarter entered as 0 can
+  be estimated as a missing report (`calculate/volumes.rs`, `accrual/missing.rs`).
+- **Autoshipment:** a supplier that is not in the query is shown as missing and never filled
+  with 0. That was decided in `docs/plan/02a-autoshipment.md`.
+
+**Decided (2026-12-28):** when a supplier is not in the query, the app offers a 0 that the user
+ticks. Nothing is filled in without the tick. This replaces the rule in the autoshipment plan.
+
+## 2. A reason is needed per condition
+
+**Found:** 2026-12-28, on the check page.
+
+**What happens:** a finding can cover many conditions, but it has one reason field and is accepted
+as a whole. Example: all conditions without figures form a single finding, across all suppliers.
+
+**Expected:** each condition of a finding can have its own reason.
+
+**Where it comes from** (from reading the code)
+
+- An accepted finding is stored with one reason and the list of its conditions
+  (`soda-core/src/check.rs`, `Acceptance`; `soda-app/src/findings.rs`, `acceptance`).
+- If one more condition joins later, the whole finding returns, including the conditions that were
+  already explained. With a reason per condition, only the new one would be open.
+- Reasons that are already saved have to be kept.
+- Some findings are not about conditions, such as differing source files. They keep one reason.
+
+**Decided (2026-12-28):** the user ticks one or more conditions and enters one reason for them. It
+is saved for each condition separately, so a single one can be changed later.
+
+## 3. Supplier report tracking (new feature)
+
+**Requested:** 2026-12-28.
+
+**Wanted:** the app shows which supplier reports are missing, requested, arrived and entered.
+
+**What exists today** (from the plans and the database tables)
+
+- The app fills figures from the reports it can read (`docs/plan/02b-supplier-reports.md`). It
+  remembers how a report is assigned, but not that one arrived or for which quarter.
+- The accruals list suppliers without purchases in the latest quarters
+  (`docs/plan/05d-missing-purchases.md`). That is only seen at the closing.
+
+**Related:** issue 1. An empty cell can mean that the report is still missing; 0 means checked.
+
+**Decided (2026-12-28):** the app suggests who has to send a report: suppliers with active
+conditions whose figures come from a supplier report. The user confirms the list once, can add or
+remove suppliers, and sets how often each one reports (monthly, quarterly or yearly).
+
+**Decided (2026-12-28):** each supplier and period has one of four steps, with its date: missing,
+requested, arrived, entered in the workbook. A note can be added, such as a reminder or that there
+were no purchases.
+
+**Decided (2026-12-28):** the app sets the steps where it can, and the user can always change them.
+
+- **Requested:** ticked by the user.
+- **Arrived:** set when a report the app can read is opened; ticked by the user for all others.
+- **Entered:** suggested when an opened workbook copy has figures for that supplier and period. 0
+  counts as entered, an empty cell does not. This needs issue 1 first.
+
+## 4. Tracking of condition tickets (new feature)
+
+**Requested:** 2026-12-28.
+
+**Today:** new conditions come in by Jira ticket and are entered from there. A separate tracking
+file is kept for this by hand.
+
+**Wanted:** the tool covers that tracking.
+
+**What the tracking file does** (read 2026-12-28)
+
+- One sheet per quarter with one line per ticket. Tickets that are still open are carried over to
+  the next quarter.
+- Key, summary, type, status, supplier and entry step come from an export of the ticket system.
+  The file looks them up with formulas.
+- The purchaser and the value come from the workbook by formula, through a sheet with three of its
+  columns.
+- A new quarter starts as a copy of the last sheet, so old entries stay until it is cleared.
+- By hand: signed, relevant, date, comment. Two colleagues then check the entries, each with a date
+  and a finding. Findings get a response.
+- Counters show how many of the relevant tickets were checked.
+
+**What exists today:** the app reads and fills the workbook's ticket column. It has no list of
+tickets and no status per ticket.
+
+**What the tool can take over**
+
+- Read the export directly, so no connection to the ticket system is needed.
+- Link tickets and workbook rows: rows entered, value, purchaser, draft or signed. No extra sheet.
+- Carry open tickets over and list what is still to do: relevant without a row, entered but not
+  checked, finding without a response, signed while the row is still a draft.
+
+**Decided (2026-12-28):** the user works in the app. It writes the quarter's overview as an Excel
+file in today's layout; the colleagues keep checking there, and the app reads their dates and
+findings back.
+
+**Seen in the real files:** almost without exception, tickets with an approved contract have draft
+rows, and tickets in post-processing or closed have signed rows. So the status could tell what to do.
+
+**Decided (2026-12-28):** the ticket's status says what to do.
+
+- **Contract approved:** enter as draft.
+- **Post-processing:** enter as signed, or switch the draft with "Now signed".
+- **Closed:** either signed or cancelled. The export does not say which, so the app asks when there
+  is no signed row yet. Signed: as above. Cancelled: the draft's row is listed for deletion.
+- **Any earlier status:** nothing to do yet.
+- **Done:** the rows are signed, both colleagues have checked them and no finding is open; or the
+  ticket is cancelled and has no row left; or the user marked it as not relevant.
+
+**Also needed:** listing a cancelled draft's row for deletion. Today the app only deletes a draft's
+row when a signed row takes over its terms.

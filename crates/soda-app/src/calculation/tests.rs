@@ -29,6 +29,7 @@ fn rules() -> Terms {
     Terms {
         estimate: number("1000"),
         volumes: ["100", "200", "300", "400"].map(number),
+        entered: [false; 4],
         last_year: number("800"),
         agreed: None,
         incremental: false,
