@@ -1,10 +1,11 @@
 //! The check page: what is wrong with a workbook copy.
 
 mod changes;
+mod conditions;
 mod sources;
 mod table;
 
-use std::{mem, path::PathBuf};
+use std::{collections::BTreeSet, mem, path::PathBuf};
 
 use anyhow::Result;
 use gpui_kit::{
@@ -33,7 +34,7 @@ use crate::{
     app::{SharedStore, Today},
     changes::Changes,
     files::{self, Checked},
-    findings::{FindingList, FindingTab, Standing, words::words},
+    findings::{FindingList, FindingTab, words::words},
     panel::{beside, decision},
     review::Closed,
     sources::SourceLine,
@@ -52,6 +53,8 @@ pub(crate) struct CheckPage {
     table: Entity<TableState<Findings>>,
     /// Why the user accepts the selected finding.
     reason: Entity<InputState>,
+    /// The ticked conditions of the selected finding.
+    ticked: BTreeSet<String>,
     changes: Entity<ChangesView>,
     /// True if the changes are shown instead of the findings.
     shows_changes: bool,
@@ -133,6 +136,7 @@ impl CheckPage {
             today,
             table,
             reason,
+            ticked: BTreeSet::new(),
             changes,
             shows_changes: false,
             selected: None,
@@ -149,14 +153,14 @@ impl CheckPage {
     pub(crate) fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = Some(index);
         let list = &self.table.read(cx).delegate().list;
-        let reason = match list.get(index).map(|finding| list.standing(finding)) {
-            Some(Standing::Before(old) | Standing::Worse(old) | Standing::Accepted(old)) => {
-                old.reason.clone()
-            }
-            Some(Standing::New) | None => String::new(),
-        };
-        self.reason
-            .update(cx, |input, cx| input.set_value(reason, window, cx));
+        let finding = list.get(index);
+        if finding.is_some_and(Finding::is_by_condition) {
+            self.tick_first(index, window, cx);
+        } else {
+            let old = finding.and_then(|finding| list.standing(finding).accepted());
+            let reason = old.map_or_else(String::new, |old| old.reason.clone());
+            self.set_reason(&reason, window, cx);
+        }
         cx.notify();
     }
 
@@ -295,6 +299,15 @@ impl CheckPage {
                 .child("Select a finding to see where it shows and what to do.");
         };
         let words = words(finding);
+        let head = v_flex()
+            .p_4()
+            .gap_3()
+            .child(div().text_base().child(words.title))
+            .child(words.why)
+            .child(div().text_color(muted).child(words.advice));
+        if finding.is_by_condition() {
+            return head.child(self.conditions(index, finding, cx));
+        }
         let settle = if list.discount(index).is_some() {
             let confirmed = list.is_confirmed(index);
             let label = if confirmed {
@@ -321,13 +334,7 @@ impl CheckPage {
         };
         let more = finding.places.len().saturating_sub(MOST_PLACES);
         let places: Vec<_> = finding.places.iter().take(MOST_PLACES).map(place).collect();
-        v_flex()
-            .p_4()
-            .gap_3()
-            .child(div().text_base().child(words.title))
-            .child(words.why)
-            .child(div().text_color(muted).child(words.advice))
-            .child(settle)
+        head.child(settle)
             .child(v_flex().gap_2().children(places))
             .when(more > 0, |panel| panel.child(format!("… and {more} more")))
     }

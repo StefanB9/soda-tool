@@ -6,7 +6,7 @@ Found while using the app. The first four are planned in
 | # | Area | Issue | Status |
 |---|---|---|---|
 | 1 | Check, Autoshipment, accruals | 0 in `Manual Entries` is treated like an empty cell | Built |
-| 2 | Check | A reason can only be given per finding, not per condition | Open, planned |
+| 2 | Check | A reason can only be given per finding, not per condition | Built |
 | 3 | Supplier reports | New: track which reports have arrived and which are missing | Open, planned |
 | 4 | New conditions | New: cover the tracking of conditions that come in by Jira ticket | Open, planned |
 

@@ -50,6 +50,19 @@ pub(crate) enum Standing<'a> {
 }
 
 impl<'a> Standing<'a> {
+    /// True if it is accepted for this quarter.
+    pub(crate) fn is_accepted(self) -> bool {
+        matches!(self, Self::Accepted(_))
+    }
+
+    /// What was accepted before, if anything.
+    pub(crate) fn accepted(self) -> Option<&'a Accepted> {
+        match self {
+            Self::New => None,
+            Self::Before(old) | Self::Worse(old) | Self::Accepted(old) => Some(old),
+        }
+    }
+
     /// Where something stands in a quarter; `accepted` has the latest quarter
     /// first.
     pub(crate) fn of(accepted: &'a [Accepted], quarter: Quarter, now: &Acceptance) -> Self {
@@ -128,9 +141,58 @@ impl FindingList {
         }
     }
 
-    /// Where a finding stands.
+    /// Where a finding stands as a whole.
     pub(crate) fn standing(&self, finding: &Finding) -> Standing<'_> {
         Standing::of(&self.accepted, self.quarter, &finding.acceptance())
+    }
+
+    /// Where each condition of a finding stands, the open ones first; empty if
+    /// it is accepted as a whole.
+    pub(crate) fn conditions<'a>(&'a self, finding: &'a Finding) -> Vec<(&'a str, Standing<'a>)> {
+        if !finding.is_by_condition() {
+            return Vec::new();
+        }
+        let mut found: Vec<_> = finding
+            .members
+            .iter()
+            .map(|member| {
+                let now = finding.member_acceptance(member);
+                let standing = Standing::of(&self.accepted, self.quarter, &now);
+                (member.as_str(), standing)
+            })
+            .collect();
+        found.sort_by_key(|(_, standing)| standing.is_accepted());
+        found
+    }
+
+    /// What the list says about a finding's state.
+    pub(crate) fn state(&self, finding: &Finding) -> Option<String> {
+        let conditions = self.conditions(finding);
+        let before = |standing: &Standing<'_>| match standing {
+            Standing::New | Standing::Accepted(_) => None,
+            Standing::Before(_) => Some("Accepted before".to_owned()),
+            Standing::Worse(_) => Some("Got worse".to_owned()),
+        };
+        if conditions.is_empty() {
+            return before(&self.standing(finding));
+        }
+        let accepted = |(_, standing): &&(&str, Standing<'_>)| standing.is_accepted();
+        let done = conditions.iter().filter(accepted).count();
+        let open = conditions.len() - done;
+        if done > 0 && open > 0 {
+            return Some(format!("{open} of {} open", conditions.len()));
+        }
+        conditions.iter().find_map(|(_, standing)| before(standing))
+    }
+
+    fn is_accepted(&self, finding: &Finding) -> bool {
+        if finding.is_by_condition() {
+            let conditions = self.conditions(finding);
+            return conditions
+                .iter()
+                .all(|(_, standing)| standing.is_accepted());
+        }
+        self.standing(finding).is_accepted()
     }
 
     /// The positions of a list's findings.
@@ -147,13 +209,38 @@ impl FindingList {
         if self.is_confirmed(index) {
             return FindingTab::Accepted;
         }
-        match (self.standing(finding), finding.group()) {
-            (Standing::Accepted(_), _) => FindingTab::Accepted,
-            (_, Group::Harmless) => FindingTab::Harmless,
-            (_, Group::Outdated) => FindingTab::Outdated,
-            (_, Group::Unusual) => FindingTab::Unusual,
-            (_, Group::Affects) => FindingTab::Affects,
+        if self.is_accepted(finding) {
+            return FindingTab::Accepted;
         }
+        match finding.group() {
+            Group::Harmless => FindingTab::Harmless,
+            Group::Outdated => FindingTab::Outdated,
+            Group::Unusual => FindingTab::Unusual,
+            Group::Affects => FindingTab::Affects,
+        }
+    }
+
+    /// What to save when the user accepts some conditions of a finding.
+    pub(crate) fn condition_acceptances(
+        &self,
+        index: usize,
+        conditions: &BTreeSet<String>,
+        reason: &str,
+        day: u32,
+    ) -> Vec<Accepted> {
+        let reason = reason.trim();
+        let Some(finding) = self.get(index).filter(|_| !reason.is_empty()) else {
+            return Vec::new();
+        };
+        conditions
+            .intersection(&finding.members)
+            .map(|condition| Accepted {
+                quarter: self.quarter,
+                finding: finding.member_acceptance(condition),
+                reason: reason.to_owned(),
+                day,
+            })
+            .collect()
     }
 
     /// What to save when the user accepts a finding.

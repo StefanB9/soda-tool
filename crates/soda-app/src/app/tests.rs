@@ -266,12 +266,26 @@ fn check_accepts_a_finding_until_it_gets_worse(cx: &mut TestAppContext) -> Resul
     app.click("check-back")?;
     app.check(&["W-2", "W-3"])?;
     app.select_finding(0)?;
-    assert!(app.shows("accept-returned")?, "another condition joined it");
+    // Only the one that joined is open, and it is ticked already.
+    assert!(!app.shows(("accept-note", 0_usize))?);
+    assert!(app.shows(("accept-note", 1_usize))?, "W-2 keeps its reason");
+    app.click("accept-reason")?;
+    app.type_text("delisted")?;
     app.click("accept-save")?;
-    assert!(app.shows("check-empty")?, "the old reason was filled in");
+    assert!(app.shows("check-empty")?, "both have a reason");
     app.select_finding(0)?;
+    assert!(!app.shows("accept-undo")?, "nothing is ticked");
+    app.click(("accept-condition", 1_usize))?;
     app.click("accept-undo")?;
     assert!(!app.shows("check-empty")?, "it is open again");
+    app.select_finding(0)?;
+    // The open one is ticked already.
+    app.click(("accept-condition", 1_usize))?;
+    assert!(!app.shows("accept-undo")?, "one of them is open");
+    app.click("accept-reason")?;
+    app.type_text("both")?;
+    app.click("accept-save")?;
+    assert!(app.shows("check-empty")?, "one reason for two");
     Ok(())
 }
 

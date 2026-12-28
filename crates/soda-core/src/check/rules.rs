@@ -202,8 +202,12 @@ impl Findings {
             self.list.push(new);
         }
         if let Some(finding) = self.list.get_mut(index) {
+            finding.places.push(Place {
+                member: member.clone(),
+                effect,
+                ..place
+            });
             finding.members.insert(member);
-            finding.places.push(place);
             if let Some(effect) = effect {
                 *finding.effect.get_or_insert_default() += effect;
             }
@@ -222,6 +226,7 @@ pub(super) fn place(condition: &Condition, column: u32, shows: String) -> Place 
         cell: format!("{}{}", column_letters(column), condition.row),
         about: condition.about(),
         shows,
+        ..Place::default()
     }
 }
 

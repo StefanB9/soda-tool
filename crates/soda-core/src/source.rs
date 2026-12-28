@@ -135,6 +135,7 @@ pub fn compare_source<G: Grid>(
         cell,
         about,
         shows,
+        ..Place::default()
     };
     if data == Data::Growth && read::lost_growth(workbook)? {
         let lost = "the columns with the net sales are missing".to_owned();

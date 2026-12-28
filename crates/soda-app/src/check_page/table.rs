@@ -14,7 +14,7 @@ use gpui_kit::{
 use soda_core::Finding;
 
 use crate::{
-    findings::{FindingList, FindingTab, Standing, words::words},
+    findings::{FindingList, FindingTab, words::words},
     text,
 };
 
@@ -24,7 +24,7 @@ struct Line {
     title: SharedString,
     count: SharedString,
     effect: SharedString,
-    state: Option<&'static str>,
+    state: Option<String>,
 }
 
 /// The findings and which of them are shown.
@@ -75,11 +75,7 @@ impl Findings {
             title: words(finding).title.into(),
             count: finding.members.len().to_string().into(),
             effect: finding.effect.map_or_else(String::new, text::amount).into(),
-            state: match self.list.standing(finding) {
-                Standing::New | Standing::Accepted(_) => None,
-                Standing::Before(_) => Some("Accepted before"),
-                Standing::Worse(_) => Some("Got worse"),
-            },
+            state: self.list.state(finding),
         }
     }
 
@@ -91,7 +87,7 @@ impl Findings {
                     0 => line.title.clone(),
                     1 => line.count.clone(),
                     2 => line.effect.clone(),
-                    _ => line.state?.into(),
+                    _ => line.state.clone()?.into(),
                 })
             })
             .unwrap_or_default()

@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 15] = [
+pub(crate) const STEPS: [&str; 16] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -399,6 +399,27 @@ pub(crate) const STEPS: [&str; 15] = [
         file TEXT PRIMARY KEY
     ) STRICT;
 ",
+    // Findings about conditions are accepted for each condition. The effect of
+    // a single one was not kept, so that of all is the limit.
+    "
+    CREATE TEMP TABLE whole AS
+        SELECT * FROM accepted_finding
+        WHERE finding IN ('no base', 'status', 'marker')
+            OR finding LIKE 'no row|%' OR finding LIKE 'error|%'
+            OR finding LIKE 'service|%' OR finding LIKE 'level order|%'
+            OR finding LIKE 'same start|%';
+    CREATE TEMP TABLE single AS
+        SELECT whole.*, member FROM whole JOIN accepted_member USING (year, quarter, finding);
+    DELETE FROM accepted_member WHERE finding IN (SELECT finding FROM whole);
+    DELETE FROM accepted_finding WHERE finding IN (SELECT finding FROM whole);
+    INSERT INTO accepted_finding
+        SELECT year, quarter, finding || '|condition|' || member, reason, accepted_on, effect
+        FROM single;
+    INSERT INTO accepted_member
+        SELECT year, quarter, finding || '|condition|' || member, member FROM single;
+    DROP TABLE single;
+    DROP TABLE whole;
+",
 ];
 
 /// Brings the database to the current format, or leaves it as it is.
@@ -457,6 +478,43 @@ mod tests {
         let choices: i64 =
             connection.query_row("SELECT count(*) FROM report_supplier", [], |row| row.get(0))?;
         assert_eq!(choices, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn test_migrate_keeps_a_reason_for_each_condition() -> Result<()> {
+        const BEFORE: usize = 15;
+        let mut connection = Connection::open_in_memory()?;
+        for step in STEPS.iter().take(BEFORE) {
+            connection.execute_batch(step)?;
+        }
+        connection.execute_batch(
+            "INSERT INTO accepted_finding VALUES
+                 (2026, 3, 'no base', 'no sales', 7, NULL),
+                 (2026, 3, 'period', 'known', 8, NULL),
+                 (2026, 2, 'service|acme', 'agreed', 9, '10.5');
+             INSERT INTO accepted_member VALUES
+                 (2026, 3, 'no base', 'W-1'), (2026, 3, 'no base', 'W-2'),
+                 (2026, 3, 'period', 'Info'), (2026, 2, 'service|acme', 'W-1');
+             PRAGMA user_version = 15;",
+        )?;
+        migrate(&mut connection)?;
+        let mut statement = connection.prepare(
+            "SELECT quarter || ' ' || finding || ' ' || reason || ' ' || accepted_on || ' '
+                 || ifnull(effect, '-') || ' ' || member
+             FROM accepted_finding JOIN accepted_member USING (year, quarter, finding)
+             ORDER BY 1",
+        )?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        assert_eq!(
+            rows.collect::<rusqlite::Result<Vec<String>>>()?,
+            [
+                "2 service|acme|condition|W-1 agreed 9 10.5 W-1",
+                "3 no base|condition|W-1 no sales 7 - W-1",
+                "3 no base|condition|W-2 no sales 7 - W-2",
+                "3 period known 8 - Info",
+            ]
+        );
         Ok(())
     }
 

@@ -324,6 +324,34 @@ fn test_check_lists_bases_of_zero_together() -> Result<()> {
 }
 
 #[test]
+fn test_finding_is_accepted_for_each_condition() -> Result<()> {
+    let lost = |id| {
+        line(&[
+            ("Condition ID", id),
+            ("Identifier (for match only)", "Rest"),
+            ("Base 2026", "0"),
+            ("value considered (€)", "0"),
+        ])
+    };
+    let mut fixture = Fixture::new(vec![GOOD.to_vec(), lost("W-2")?, lost("W-3")?]);
+    fixture
+        .figures
+        .push(["Bolt", "Rest", "100", "200", "", "", "EUR"]);
+    let found = fixture.only()?;
+    assert!(found.is_by_condition());
+    let one = found.member_acceptance("W-3");
+    assert_eq!(one.key, "no row|acme|rest|condition|W-3");
+    assert_eq!(one.members, ["W-3".to_owned()].into());
+    assert_eq!(
+        (one.effect, found.effect),
+        (Some(6.into()), Some(12.into()))
+    );
+    let broken = fixture.check()?.findings.into_iter().next_back();
+    assert!(!broken.context("no finding")?.is_by_condition());
+    Ok(())
+}
+
+#[test]
 fn test_check_takes_a_figure_of_zero_as_checked() -> Result<()> {
     let zero = line(&[("Base 2026", "0"), ("value considered (€)", "0")])?;
     let mut fixture = Fixture::new(vec![zero]);
