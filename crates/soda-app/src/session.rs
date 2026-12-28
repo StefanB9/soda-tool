@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use soda_core::{
     AutoshipRow, Decision, Evidence, MatchKey, NameMatch, NewFigure, PriceBasis, Quarter,
-    QueryResult, Rates, RowKey, Rule, Suggestion, counted_twice, propose, suggest,
+    QueryResult, Rates, RowKey, Rule, Suggestion, counted_twice, propose, propose_none, suggest,
 };
 
 pub(crate) use self::line::{Line, State, Tab, change, is_large};
@@ -205,9 +205,11 @@ impl Session {
                 let shown = decision
                     .as_ref()
                     .or_else(|| suggested.as_ref().map(|suggested| &suggested.decision));
-                let proposal = shown
-                    .and_then(rule)
-                    .map(|rule| propose(row, rule, &self.query, &self.rates, self.quarter));
+                let proposal = match shown {
+                    Some(decision) => rule(decision)
+                        .map(|rule| propose(row, rule, &self.query, &self.rates, self.quarter)),
+                    None => propose_none(row, &self.query, self.quarter),
+                };
                 Line::new(
                     shown.cloned(),
                     decision.is_some(),

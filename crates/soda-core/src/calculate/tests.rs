@@ -200,6 +200,20 @@ fn test_calculate_agrees_with_a_correct_workbook() -> Result<()> {
 }
 
 #[test]
+fn test_calculate_knows_the_quarters_with_a_figure() -> Result<()> {
+    let entered = |changes| Ok::<_, anyhow::Error>(one(changes)?.terms.context("terms")?.entered);
+    let late = [
+        ("Identifier (for match only)", "Late"),
+        ("Invoicing", "annually"),
+    ];
+    assert_eq!(entered(&late)?, [true, true, false, false]);
+    assert_eq!(entered(&[])?, [false; 4], "one of two rows is empty");
+    let volumes = [("Match Manual Entries", "")];
+    assert_eq!(entered(&volumes)?, [false; 4], "nobody enters them");
+    Ok(())
+}
+
+#[test]
 fn test_calculate_uses_purchase_volumes_without_an_identifier() -> Result<()> {
     let found = one(&[
         ("Match Manual Entries", ""),

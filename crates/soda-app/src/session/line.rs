@@ -14,8 +14,10 @@ pub(crate) enum State {
     Twice,
     /// The user has to enter the figure.
     ByHand(ByHand),
-    /// The query has nothing for the row.
+    /// The query has nothing for the row, but the cell has a figure.
     Missing,
+    /// The query has nothing for the row, and the cell is empty.
+    NoSales,
     /// The cell is empty and can be filled.
     Ready,
     /// The cell holds something else.
@@ -99,6 +101,7 @@ impl Line {
             (Some(_), None) => State::Skipped,
             (_, Some(Status::Fill(_) | Status::Differs(_))) if twice => State::Twice,
             (_, Some(Status::NotInQuery)) => State::Missing,
+            (_, Some(Status::NoSales(_))) => State::NoSales,
             (_, Some(Status::Same)) => State::Same,
             (_, Some(Status::Fill(_))) => State::Ready,
             (_, Some(Status::Differs(_))) => State::Differs,
@@ -121,9 +124,9 @@ impl Line {
 
     /// The figure that can be written into the cell.
     pub(crate) fn new_figure(&self) -> Option<&NewFigure> {
-        let confirmed = !matches!(self.state, State::NoRule | State::Unconfirmed);
         match self.proposal.as_ref().map(|proposal| &proposal.status) {
-            Some(Status::Fill(new) | Status::Differs(new)) if confirmed => Some(new),
+            _ if self.state == State::Unconfirmed => None,
+            Some(Status::Fill(new) | Status::Differs(new) | Status::NoSales(new)) => Some(new),
             _ => None,
         }
     }
@@ -137,14 +140,13 @@ impl Line {
     pub(crate) fn is_in(&self, tab: Tab) -> bool {
         match tab {
             Tab::ToDo => match self.state {
-                State::NoRule | State::Unconfirmed | State::Twice | State::ByHand(_) => true,
-                // Nothing before and nothing now needs nobody.
-                State::Missing => self
-                    .proposal
-                    .as_ref()
-                    .and_then(|proposal| proposal.previous)
-                    .is_some_and(|previous| !previous.is_zero()),
-                _ => false,
+                State::NoRule
+                | State::Unconfirmed
+                | State::Twice
+                | State::ByHand(_)
+                | State::Missing
+                | State::NoSales => true,
+                State::Ready | State::Differs | State::Same | State::Skipped => false,
             },
             Tab::Ready => self.state == State::Ready,
             Tab::Differs => self.state == State::Differs,

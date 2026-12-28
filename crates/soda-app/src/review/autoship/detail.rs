@@ -259,6 +259,10 @@ fn quarter_section(shown: &Shown, cx: &Context<Detail>) -> Div {
     )
 }
 
+/// What the tick means for a row that is not in the query.
+const NO_SALES: &str = "If you checked that there were none, tick the row: the cell gets a 0. An \
+                        empty cell means not checked.";
+
 /// What the user should know about the row, most important first.
 fn hints(shown: &Shown) -> Vec<String> {
     let amount = || {
@@ -269,6 +273,9 @@ fn hints(shown: &Shown) -> Vec<String> {
     match shown.line.state {
         State::NoRule => {
             hints.push("Nothing in the query fits. Choose a rule or don't fill the row.".into());
+            if shown.line.new_figure().is_some() {
+                hints.push(NO_SALES.into());
+            }
         }
         State::Unconfirmed => hints.push(match shown.line.decision {
             Some(Decision::Skip) => "Another row already takes these sales, and this row has no \
@@ -299,6 +306,10 @@ fn hints(shown: &Shown) -> Vec<String> {
             amount()
         )),
         State::Missing => hints.push("The query has no sales for this quarter.".into()),
+        State::NoSales => {
+            hints.push("The query has no sales for this quarter.".into());
+            hints.push(NO_SALES.into());
+        }
         State::Ready | State::Differs | State::Same | State::Skipped => {}
     }
     if let Some(proposal) = &shown.line.proposal {

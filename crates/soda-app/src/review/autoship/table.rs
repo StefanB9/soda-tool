@@ -120,6 +120,9 @@ impl Rows {
                 } else {
                     format!(" → {}", row.currency)
                 };
+                if amount.is_none() && line.new_figure().is_some() {
+                    return "0, if checked".to_owned();
+                }
                 format!("{}{currency}", text::amount_or_dash(amount))
             }
             Cell::Change => line.change.map_or_else(|| "–".to_owned(), text::percent),
@@ -137,7 +140,7 @@ pub(super) fn state_text(state: State) -> &'static str {
         State::ByHand(ByHand::Split) => "By hand: split",
         State::ByHand(ByHand::Protected) => "By hand: formula",
         State::ByHand(ByHand::NoRates) => "By hand: no rates",
-        State::Missing => "Not in query",
+        State::Missing | State::NoSales => "Not in query",
         State::Ready => "Ready",
         State::Differs => "Differs",
         State::Same => "Same",
@@ -148,7 +151,9 @@ pub(super) fn state_text(state: State) -> &'static str {
 /// A coloured label for a state.
 pub(super) fn state_tag(state: State) -> Tag {
     let tag = match state {
-        State::NoRule | State::Twice | State::ByHand(_) | State::Missing => Tag::warning(),
+        State::NoRule | State::Twice | State::ByHand(_) | State::Missing | State::NoSales => {
+            Tag::warning()
+        }
         State::Unconfirmed | State::Differs => Tag::info(),
         State::Ready | State::Same => Tag::success(),
         State::Skipped => Tag::secondary(),

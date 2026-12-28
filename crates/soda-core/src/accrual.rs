@@ -121,8 +121,12 @@ impl Calculation {
             let (Some(terms), Some(rate)) = (&mut condition.terms, condition.rate) else {
                 continue;
             };
-            for volume in terms.volumes.iter_mut().skip(usize::from(quarter.number())) {
+            let later = usize::from(quarter.number());
+            for volume in terms.volumes.iter_mut().skip(later) {
                 *volume = Decimal::ZERO;
+            }
+            for entered in terms.entered.iter_mut().skip(later) {
+                *entered = false;
             }
             terms.estimate = terms.volumes.iter().sum();
             // Growth typed in Excel is about the whole year.

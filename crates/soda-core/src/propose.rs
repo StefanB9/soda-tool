@@ -46,6 +46,9 @@ pub enum ByHand {
 pub enum Status {
     /// The query has nothing for the row's rule.
     NotInQuery,
+    /// The query covers the quarter but has nothing for the row, and the cell
+    /// is empty. A 0 can be written if the user says there were no sales.
+    NoSales(NewFigure),
     /// The cell already holds the query's amount.
     Same,
     /// The cell is empty and can be filled.
@@ -100,7 +103,7 @@ pub fn propose(
         .get(&row.currency, quarter)
         .filter(|_| foreign && !split);
     let status = match amount {
-        None => Status::NotInQuery,
+        None => without_sales(row, query, quarter),
         Some(amount) => {
             let new = if split {
                 Err(ByHand::Split)
@@ -125,10 +128,7 @@ pub fn propose(
     Proposal {
         amount,
         status,
-        previous: quarter
-            .earlier_in_year()
-            .last()
-            .and_then(|quarter| row.figure(quarter).amount()),
+        previous: previous(row, quarter),
         missing_rates: quarter_rates.map_or_else(Vec::new, |rates| rates.missing.clone()),
         drifts: drifts(row, rule, query, quarter),
         unconverted: quarter
@@ -136,6 +136,39 @@ pub fn propose(
             .chain([quarter])
             .filter(needs_conversion)
             .collect(),
+    }
+}
+
+/// What the cell of a row that no rule fits can get: a 0, if it is empty and
+/// the query covers the quarter.
+pub fn propose_none(row: &AutoshipRow, query: &QueryResult, quarter: Quarter) -> Option<Proposal> {
+    let status = without_sales(row, query, quarter);
+    matches!(status, Status::NoSales(_)).then(|| Proposal {
+        amount: None,
+        status,
+        previous: previous(row, quarter),
+        missing_rates: Vec::new(),
+        drifts: Vec::new(),
+        unconverted: Vec::new(),
+    })
+}
+
+/// The amount of the quarter before, if it is in the same year.
+fn previous(row: &AutoshipRow, quarter: Quarter) -> Option<Decimal> {
+    let before = quarter.earlier_in_year().last()?;
+    row.figure(before).amount()
+}
+
+/// How the cell compares with a query that has nothing for the row.
+fn without_sales(row: &AutoshipRow, query: &QueryResult, quarter: Quarter) -> Status {
+    // A query for other quarters says nothing about this one.
+    if !query.covers(quarter) {
+        return Status::NotInQuery;
+    }
+    match row.figure(quarter) {
+        Figure::Empty => Status::NoSales(NewFigure::Number(Decimal::ZERO)),
+        Figure::Number(number) if number.is_zero() => Status::Same,
+        _ => Status::NotInQuery,
     }
 }
 
@@ -311,8 +344,13 @@ mod tests {
         let proposal = proposed("EUR", ["5", "", ""], "OTHER")?;
         assert_eq!(
             (proposal.amount, proposal.status),
-            (None, Status::NotInQuery)
+            (None, Status::NoSales(NewFigure::Number(0.into())))
         );
+        let status =
+            |third| Ok::<_, anyhow::Error>(proposed("USD", ["", "", third], "OTHER")?.status);
+        assert_eq!(status("0")?, Status::Same, "it was checked");
+        assert_eq!(status("7")?, Status::NotInQuery);
+        assert_eq!(status("?")?, Status::NotInQuery);
         assert_eq!(
             proposal.drifts,
             [Drift {
@@ -320,6 +358,34 @@ mod tests {
                 current: 5.into(),
                 query: None,
             }]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_propose_none_needs_an_empty_cell_and_a_covered_quarter() -> Result<()> {
+        let row = |third| {
+            Ok::<_, anyhow::Error>(AutoshipRow {
+                row: 7,
+                key: RowKey {
+                    supplier_id: "1".to_owned(),
+                    description: "Autoship".to_owned(),
+                },
+                supplier: "Elm".to_owned(),
+                currency: "EUR".to_owned(),
+                figures: [Figure::Empty, figure("5")?, figure(third)?, Figure::Empty],
+            })
+        };
+        let query = query(&["ACME,ACME,3,300,,"])?;
+        let quarter = |number| Quarter::new(2026, number).context("a quarter");
+        let found = propose_none(&row("")?, &query, quarter(3)?).context("a proposal")?;
+        assert_eq!(found.status, Status::NoSales(NewFigure::Number(0.into())));
+        assert_eq!((found.amount, found.previous), (None, Some(5.into())));
+        assert_eq!(propose_none(&row("7")?, &query, quarter(3)?), None);
+        assert_eq!(
+            propose_none(&row("")?, &query, quarter(4)?),
+            None,
+            "the query has no lines for that quarter"
         );
         Ok(())
     }

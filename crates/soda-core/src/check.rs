@@ -334,7 +334,7 @@ pub fn check<G: Grid>(sheets: &CheckSheets<'_, G>) -> Result<Check, CoreError> {
     let errors = Sorted::new(sheets, &columns, &conditions);
     let mut found = Findings::default();
     let quarter = errors::quarters(sheets, &mut found);
-    rules::without_figures(&conditions, &columns, &lookup, &mut found);
+    rules::without_figures(&conditions, &columns, &lookup, quarter, &mut found);
     let explained = rules::own_checks(sheets.conditions, &conditions, &columns, &mut found);
     rules::with_errors(
         &conditions,

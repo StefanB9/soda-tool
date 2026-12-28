@@ -20,6 +20,7 @@ fn condition(id: &str, currency: &str, estimate: &str) -> Calculated {
     let terms = Terms {
         estimate: number(estimate),
         volumes: [Decimal::ZERO; 4],
+        entered: [false; 4],
         last_year: number("500"),
         agreed: None,
         incremental: false,

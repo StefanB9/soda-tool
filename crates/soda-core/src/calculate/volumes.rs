@@ -6,6 +6,7 @@ use rust_decimal::Decimal;
 
 use crate::{
     check::{FigureKey, figure_key, header, key_header, number},
+    entered::Entered,
     error::CoreError,
     layout::{Grid, HEADER_ROWS, Value, quarter_header, text},
 };
@@ -22,6 +23,8 @@ pub(super) struct Volumes {
     pub(super) last_year: Option<Decimal>,
     /// The volumes of the four quarters.
     pub(super) quarters: [Option<Decimal>; 4],
+    /// The quarters with a figure entered by hand, even if it is 0.
+    pub(super) entered: [bool; 4],
 }
 
 impl Volumes {
@@ -30,6 +33,7 @@ impl Volumes {
         estimate: Some(Decimal::ZERO),
         last_year: Some(Decimal::ZERO),
         quarters: [Some(Decimal::ZERO); 4],
+        entered: [false; 4],
     };
 
     /// Reads a row's volumes from the given columns.
@@ -43,6 +47,7 @@ impl Volumes {
             estimate: volume(columns.estimate),
             last_year: volume(columns.last_year),
             quarters: columns.quarters.map(volume),
+            entered: [false; 4],
         }
     }
 
@@ -51,10 +56,13 @@ impl Volumes {
         let sum = |a: Option<Decimal>, b: Option<Decimal>| Some(a? + b?);
         let [q1, q2, q3, q4] = self.quarters;
         let [r1, r2, r3, r4] = other.quarters;
+        let [a1, a2, a3, a4] = self.entered;
+        let [b1, b2, b3, b4] = other.entered;
         Self {
             estimate: sum(self.estimate, other.estimate),
             last_year: sum(self.last_year, other.last_year),
             quarters: [sum(q1, r1), sum(q2, r2), sum(q3, r3), sum(q4, r4)],
+            entered: [a1 && b1, a2 && b2, a3 && b3, a4 && b4],
         }
     }
 }
@@ -171,13 +179,17 @@ fn by_hand(grid: &impl Grid) -> Result<HashMap<FigureKey, Volumes>, CoreError> {
         })?,
         quarters: [first, first + 1, first + 2, first + 3],
     };
+    let entered = Entered::read(grid)?;
     let mut found: HashMap<FigureKey, Volumes> = HashMap::new();
     for row in head + 1..=grid.size().0 {
         let name = text(grid, row, supplier);
         if name.is_empty() {
             continue;
         }
-        let volumes = Volumes::read(grid, row, &columns);
+        let volumes = Volumes {
+            entered: entered.quarters(row),
+            ..Volumes::read(grid, row, &columns)
+        };
         // Excel adds rows with equal names.
         found
             .entry(figure_key(&name, &text(grid, row, description)))

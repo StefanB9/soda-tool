@@ -27,8 +27,9 @@ pub(crate) fn words(finding: &Finding) -> Words {
         Cause::NoBase => (
             format!("{conditions} with a base of 0"),
             "Their supplier or row was found, but it has no purchase volume or figure.".to_owned(),
-            "Look for conditions where you expect purchases. If there were none, accept this \
-             finding; it returns when another condition joins it."
+            "Look for conditions where you expect purchases. If a quarter had none, enter 0 for \
+             it in Manual Entries: 0 means checked, an empty cell does not. Or accept this \
+             finding."
                 .to_owned(),
         ),
         Cause::Error { supplier, reason } => error(supplier, *reason),

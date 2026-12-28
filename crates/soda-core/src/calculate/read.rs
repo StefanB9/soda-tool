@@ -233,6 +233,7 @@ impl<G: Grid> Line<'_, G> {
                 volume(third, by_quarter)?,
                 volume(fourth, by_quarter)?,
             ],
+            entered: volumes.entered,
             last_year: volume(volumes.last_year, by_growth)?,
             agreed,
             incremental: self.choice(INCREMENTAL, columns.incremental, &answers)?,

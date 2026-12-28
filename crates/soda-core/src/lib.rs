@@ -9,6 +9,7 @@ mod check;
 mod contract;
 mod country;
 mod detail;
+mod entered;
 mod entry;
 mod error;
 mod headers;
@@ -18,6 +19,7 @@ mod propose;
 mod quarter;
 mod query;
 mod rates;
+mod references;
 mod report;
 mod row;
 mod rule;
@@ -71,7 +73,7 @@ pub use crate::{
         OutputKind, OutputSheet, OutputSheets, PastFile, Period, Progress, Reasons, ServiceCodes,
         Share, Tidied, items, price_sheet, service_sheets, upload_rows,
     },
-    propose::{ByHand, Drift, NewFigure, Proposal, Status, propose},
+    propose::{ByHand, Drift, NewFigure, Proposal, Status, propose, propose_none},
     quarter::Quarter,
     query::QueryResult,
     rates::{QuarterRates, Rates},

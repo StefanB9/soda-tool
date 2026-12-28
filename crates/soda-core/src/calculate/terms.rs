@@ -75,6 +75,8 @@ pub struct Terms {
     pub estimate: Decimal,
     /// The volumes of the four quarters.
     pub volumes: [Decimal; 4],
+    /// The quarters with a figure entered by hand, even if it is 0.
+    pub entered: [bool; 4],
     /// Last year's volume.
     pub last_year: Decimal,
     /// The volume agreed as last year's.

@@ -25,7 +25,8 @@ result, after a review.
 - **Cell with a different figure:** both are shown; the user's stays unless the new one is ticked.
 - **Earlier quarters:** compared, never changed. Totals at list price drift, probably because the
   query uses today's list price.
-- **Not in the query:** shown as missing, never filled with 0.
+- **Not in the query:** shown as missing. Since 2026-12-28 an empty cell can get a 0, but only if
+  the user ticks it ([plan 9](09-open-issues.md)).
 - **Converted rows:** the cell gets `<amount>*AVERAGE(<the quarter's monthly rates>)`. A formula
   of exactly this form may be replaced; the app says which monthly rates are missing.
 - **Rows split between two currencies:** only the query total in an existing split formula is
