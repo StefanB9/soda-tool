@@ -28,6 +28,8 @@ pub struct ContractDecisions {
     pub choices: ContractChoices,
     /// The differences that are fine, by their keys.
     pub notes: BTreeMap<String, ContractNote>,
+    /// The files of contracts that are not signed yet.
+    pub unsigned: BTreeSet<String>,
 }
 
 impl Store {
@@ -67,7 +69,26 @@ impl Store {
             };
             decisions.notes.insert(finding, note);
         }
+        decisions.unsigned = self
+            .connection
+            .prepare("SELECT file FROM unsigned_contract")
+            .context(READ)?
+            .query_map([], |row| row.get(0))
+            .context(READ)?
+            .collect::<Result<_, _>>()
+            .context(READ)?;
         Ok(decisions)
+    }
+
+    /// Remembers whether the contract in a file is signed.
+    pub fn save_contract_signed(&self, file: &str, is_signed: bool) -> Result<()> {
+        let change = if is_signed {
+            "DELETE FROM unsigned_contract WHERE file = ?1"
+        } else {
+            "INSERT OR IGNORE INTO unsigned_contract VALUES (?1)"
+        };
+        self.connection.execute(change, [file]).context(SAVE)?;
+        Ok(())
     }
 
     /// Remembers the supplier of the contracts with a name.
@@ -127,6 +148,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_contracts_are_signed_until_the_user_says_otherwise() -> Result<()> {
+        let store = Store::in_memory()?;
+        for file in ["a.pdf", "a.pdf", "b.pdf"] {
+            store.save_contract_signed(file, false)?;
+        }
+        store.save_contract_signed("a.pdf", true)?;
+        let unsigned = store.contract_decisions()?.unsigned;
+        assert_eq!(unsigned, BTreeSet::from(["b.pdf".to_owned()]));
+        Ok(())
+    }
+
+    #[test]
     fn test_contract_decisions_are_kept_and_replaced() -> Result<()> {
         let mut store = Store::in_memory()?;
         assert_eq!(store.contract_decisions()?, ContractDecisions::default());
@@ -151,6 +184,7 @@ mod tests {
             suppliers: BTreeMap::from([("Acme on Sea".to_owned(), "Acme".to_owned())]),
             choices: BTreeMap::from([("bonus".to_owned(), members(&["W-2", "W-3"]))]),
             notes: BTreeMap::from([("a".to_owned(), note("agreed by mail"))]),
+            ..ContractDecisions::default()
         };
         assert_eq!(store.contract_decisions()?, expected);
         Ok(())

@@ -60,6 +60,10 @@ pub enum EntryHint {
     Invoiced(String),
     /// The period is not in the workbook's year.
     OtherYear(u16),
+    /// SAP has postings for a row that gets new terms.
+    NewTerms(String),
+    /// Formulas in these cells use a row that should be deleted.
+    RowInUse(u32, Vec<String>),
 }
 
 impl Display for EntryHint {
@@ -84,6 +88,15 @@ impl Display for EntryHint {
             Self::OtherYear(year) => {
                 write!(f, "The period is outside the workbook's year {year}.")
             }
+            Self::NewTerms(id) => write!(
+                f,
+                "SAP has postings of this year for {id}. The new terms count for the whole year."
+            ),
+            Self::RowInUse(row, cells) => write!(
+                f,
+                "Formulas in {} use row {row}, so it must not be deleted before they are changed.",
+                cells.join(", ")
+            ),
         }
     }
 }
@@ -393,7 +406,11 @@ impl EntryBook {
         let replaced = text(EntryField::Replaces);
         if replaced.is_empty() {
             let name = text(EntryField::Description);
-            let mut rows = self.rows_of(supplier);
+            // A draft leaves the signed rows as they are.
+            let is_new_draft = draft.is(EntryField::Signed, "no");
+            let mut rows = self
+                .rows_of(supplier)
+                .filter(|row| !is_new_draft || row.get(EntryField::Signed) == "no");
             let same = rows.find(|row| same_name(name, row.get(EntryField::Description)));
             hints.extend(
                 same.map(|row| EntryHint::SameName(row.get(EntryField::Number).to_owned())),

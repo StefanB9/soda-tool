@@ -2,6 +2,7 @@
 
 mod form;
 mod panel;
+mod sign;
 mod table;
 mod write;
 
@@ -13,7 +14,7 @@ use gpui_kit::{
     SharedString, Styled, Subscription, Window,
     base::TestSupportExt,
     component::{
-        ActiveTheme, Disableable,
+        ActiveTheme, Disableable, Selectable,
         alert::Alert,
         button::{Button, ButtonVariants},
         h_flex,
@@ -25,7 +26,8 @@ use gpui_kit::{
 use soda_core::{CellChange, EntryDraft, EntryField, PlannedChange};
 use tracing::error;
 
-use self::{form::Form, table::Lines};
+pub(crate) use self::sign::SignedContract;
+use self::{form::Form, sign::SignForm, table::Lines};
 use crate::{
     app::{SharedStore, Today},
     entries::{EntryItem, EntryList},
@@ -48,6 +50,9 @@ pub(crate) struct EntriesView {
     table: Entity<TableState<Lines>>,
     selected: Option<EntryItem>,
     form: Option<Form>,
+    /// The questions about the selected draft.
+    sign_form: Option<SignForm>,
+    contract: Option<SignedContract>,
     message: Option<Message>,
     writing: bool,
     _selection: Subscription,
@@ -82,6 +87,8 @@ impl EntriesView {
             table,
             selected: None,
             form: None,
+            sign_form: None,
+            contract: None,
             message: None,
             writing: false,
             _selection: selection,
@@ -95,24 +102,40 @@ impl EntriesView {
     /// Shows a line with its form.
     pub(crate) fn select(&mut self, item: EntryItem, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = Some(item);
-        self.form = match item {
-            EntryItem::Entry(id) => {
-                let list = self.table.read(cx).delegate().list.clone();
-                Form::new(id, &list, window, cx)
-            }
-            EntryItem::Change(_) => None,
+        let list = self.table.read(cx).delegate().list.clone();
+        (self.form, self.sign_form) = match item {
+            EntryItem::Entry(id) => (Form::new(id, &list, window, cx), None),
+            EntryItem::Draft(index) => (None, SignForm::new(index, &list, window, cx)),
+            EntryItem::Change(_) | EntryItem::Signed(_) => (None, None),
         };
         cx.notify();
     }
 
     /// Selects a line in the table too.
     pub(crate) fn show(&mut self, item: EntryItem, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_drafts(matches!(item, EntryItem::Draft(_)), cx);
         let place = self.table.read(cx).delegate().place(item);
         if let Some(place) = place {
             self.table
                 .update(cx, |table, cx| table.set_selected_row(place, cx));
         }
         self.select(item, window, cx);
+    }
+
+    /// Shows the drafts of the workbook or what has to be entered.
+    fn show_drafts(&mut self, shows_drafts: bool, cx: &mut Context<Self>) {
+        if self.table.read(cx).delegate().shows_drafts() == shows_drafts {
+            return;
+        }
+        self.selected = None;
+        self.form = None;
+        self.sign_form = None;
+        self.table.update(cx, |table, cx| {
+            table.delegate_mut().show_drafts(shows_drafts);
+            table.clear_selection(cx);
+            table.refresh(cx);
+        });
+        cx.notify();
     }
 
     /// Adds drafts with their contract's conditions and shows the first one.
@@ -171,6 +194,8 @@ impl EntriesView {
                 };
                 self.store.borrow_mut().remove_entry_changes(&[change])
             }
+            // Those are taken back.
+            EntryItem::Signed(_) | EntryItem::Draft(_) => return,
         };
         self.selected = None;
         self.form = None;
@@ -220,7 +245,25 @@ impl Render for EntriesView {
             let own = Alert::error("entries-problem-text", text);
             return page.child(alert("entries-problem", own));
         }
-        let is_empty = list.ready().is_empty() && list.changes().is_empty();
+        let is_empty =
+            list.ready().is_empty() && list.changes().is_empty() && list.signed().is_empty();
+        let shows_drafts = self.table.read(cx).delegate().shows_drafts();
+        let tabs = [
+            ("To enter", false, list.items().len()),
+            ("Drafts in the workbook", true, list.drafts().len()),
+        ];
+        let tabs = tabs.map(|(name, drafts, count)| {
+            let id = if drafts {
+                "entries-drafts"
+            } else {
+                "entries-list"
+            };
+            Button::new(id)
+                .ghost()
+                .label(format!("{name}  {count}"))
+                .selected(shows_drafts == drafts)
+                .on_click(cx.listener(move |this, _, _, cx| this.show_drafts(drafts, cx)))
+        });
         let summary = Self::summary(list);
         let numbers = list.no_numbers();
         let numbers = numbers.map(|text| {
@@ -243,6 +286,7 @@ impl Render for EntriesView {
         });
         let bar = h_flex()
             .gap_3()
+            .child(h_flex().gap_1().children(tabs))
             .child(
                 Button::new("entries-add")
                     .label("Empty row")

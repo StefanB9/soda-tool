@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, ensure};
-use soda_core::{CellChange, EntryBook, EntryCell, EntryDraft, date, entry_file};
+use soda_core::{CellChange, EntryBook, EntryCell, EntryDraft, SignedDraft, date, entry_file};
 use soda_excel::{NewCell, NewSheet, StoredValue, Workbook, new_workbook, save_new};
 
 use crate::outputs::files::free_name;
@@ -18,6 +18,7 @@ pub(crate) struct EntryOrder {
     /// The new conditions with their positions in the database.
     pub(crate) entries: Vec<(i64, EntryDraft)>,
     pub(crate) changes: Vec<CellChange>,
+    pub(crate) signed: Vec<SignedDraft>,
     /// Today, counted from 1970-01-01.
     pub(crate) day: u32,
 }
@@ -55,7 +56,13 @@ pub(crate) fn entry_bytes(order: &EntryOrder) -> Result<Vec<u8>> {
         .iter()
         .map(|(_, draft)| draft.clone())
         .collect();
-    let file = entry_file(&order.book, &drafts, &order.changes, order.day);
+    let file = entry_file(
+        &order.book,
+        &drafts,
+        &order.changes,
+        &order.signed,
+        order.day,
+    );
     let file = file.map_err(|(index, problems)| {
         let problem = problems.first().map(ToString::to_string);
         anyhow!("new row {}: {}", index + 1, problem.unwrap_or_default())
@@ -158,8 +165,31 @@ pub(crate) mod test_support {
     /// A workbook with Acme's quarterly services: number, description and
     /// share.
     pub(crate) fn entry_workbook(rows: &[[&str; 3]]) -> Result<Vec<u8>> {
-        let rows: Vec<Vec<&str>> = rows
-            .iter()
+        draft_workbook(rows, &[])
+    }
+
+    /// The same with drafts below them.
+    pub(crate) fn draft_workbook(rows: &[[&str; 3]], drafts: &[[&str; 3]]) -> Result<Vec<u8>> {
+        let mut drafts = lines(drafts);
+        for draft in &mut drafts {
+            for (cell, text) in draft.iter_mut().skip(13).zip([
+                "no",
+                "2026",
+                "draft",
+                "probable",
+                "46000",
+                "Not Signed Yet",
+            ]) {
+                *cell = text;
+            }
+        }
+        let mut rows = lines(rows);
+        rows.append(&mut drafts);
+        workbook_of(&rows)
+    }
+
+    fn lines<'a>(rows: &[[&'a str; 3]]) -> Vec<Vec<&'a str>> {
+        rows.iter()
             .map(|[id, description, share]| {
                 vec![
                     "",
@@ -192,7 +222,10 @@ pub(crate) mod test_support {
                     share,
                 ]
             })
-            .collect();
+            .collect()
+    }
+
+    fn workbook_of(rows: &[Vec<&str>]) -> Result<Vec<u8>> {
         let mut lines: Vec<&[&str]> = vec![&[], &[], &HEAD];
         lines.extend(rows.iter().map(Vec::as_slice));
         lines.push(&["", "_TEMP", "XXXX"]);

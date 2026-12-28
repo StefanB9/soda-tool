@@ -153,6 +153,22 @@ impl ContractList {
         Some(contract.supplier.as_deref().unwrap_or(&file.name))
     }
 
+    /// The name of the contract's file.
+    pub(crate) fn file_name(&self) -> Option<&str> {
+        self.files.get(self.current).map(|file| file.name.as_str())
+    }
+
+    /// True if the user said that the contract is not signed yet.
+    pub(crate) fn is_unsigned(&self) -> bool {
+        let name = self.file_name();
+        name.is_some_and(|name| self.decisions.unsigned.contains(name))
+    }
+
+    /// Every condition of the contract.
+    pub(crate) fn conditions(&self) -> &[ContractCondition] {
+        &self.check.conditions
+    }
+
     /// The supplier the contract is compared with.
     pub(crate) fn supplier(&self) -> &Supplier {
         &self.supplier

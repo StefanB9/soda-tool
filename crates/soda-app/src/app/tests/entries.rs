@@ -16,14 +16,14 @@ const ROWS: [[&str; 3]; 2] = [
 ];
 
 impl Harness<'_> {
-    fn new_rows(&mut self) -> Result<Entity<EntriesView>> {
+    pub(super) fn new_rows(&mut self) -> Result<Entity<EntriesView>> {
         self.cx.update(|cx| match &self.soda.read(cx).screen {
             Screen::Contracts(page, _) => Ok(page.read(cx).entries().clone()),
             _ => bail!("not on the contracts page"),
         })
     }
 
-    fn load_postings(&mut self) -> Result<()> {
+    pub(super) fn load_postings(&mut self) -> Result<()> {
         let postings = postings()?;
         self.cx.update(|cx| {
             let store = self.soda.read(cx).store.clone();
@@ -32,13 +32,13 @@ impl Harness<'_> {
     }
 
     /// The new conditions with their status.
-    fn drafts(&mut self) -> Result<Vec<(EntryDraft, EntryStatus)>> {
+    pub(super) fn drafts(&mut self) -> Result<Vec<(EntryDraft, EntryStatus)>> {
         let view = self.new_rows()?;
         Ok(self.cx.update(|cx| {
             let list = view.read(cx).list(cx);
             let entries = list.items().into_iter().filter_map(|item| match item {
                 EntryItem::Entry(id) => list.entry(id),
-                EntryItem::Change(_) => None,
+                _ => None,
             });
             entries
                 .map(|entry| (entry.draft.clone(), list.status(entry)))
@@ -50,13 +50,13 @@ impl Harness<'_> {
         self.drafts()?.into_iter().next().context("no new row")
     }
 
-    fn lines(&mut self) -> Result<usize> {
+    pub(super) fn lines(&mut self) -> Result<usize> {
         let view = self.new_rows()?;
         Ok(self.cx.update(|cx| view.read(cx).list(cx).items().len()))
     }
 
     /// Selects the condition at `place` of a list.
-    fn condition(&mut self, tab: ContractTab, place: usize) -> Result<()> {
+    pub(super) fn condition(&mut self, tab: ContractTab, place: usize) -> Result<()> {
         let tab = ContractTab::ALL.iter().position(|own| *own == tab);
         self.click(("contracts-tab", tab.context("no tab")?))?;
         self.select_contract_line(place)

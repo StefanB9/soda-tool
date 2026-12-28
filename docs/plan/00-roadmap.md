@@ -27,6 +27,7 @@ recalculates the conditions and builds the SAP output. It does not replace the w
 | 5. Outputs | SAP upload sheet, purchase price reduction file, service file, accruals | They match a past closing and their totals agree |
 | 6. Contracts | Signed contracts compared with the conditions ([plan](06-contract-check.md)) | An example contract gives all its conditions and the known differences |
 | 7. New conditions | Rows, manual lines and changed cells for the workbook, prefilled from a contract ([plan](07-new-conditions.md)) | Rows rebuilt from a contract match the typed cells of the original |
+| 8. Drafts | Unsigned contracts entered as drafts, which take the place of the signed rows later ([plan](08-drafts.md)) | Every draft of the real workbook gives the right row, number and cells |
 
 If stage 1 fails, work stops until the approach is agreed again: every other stage depends on it.
 Each stage gets its own approved plan before it is built, and ends with exact manual test steps.

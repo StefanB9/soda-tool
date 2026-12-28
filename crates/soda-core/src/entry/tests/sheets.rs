@@ -32,7 +32,7 @@ fn percent(value: i64, scale: u32) -> EntryCell {
 }
 
 fn file(drafts: &[EntryDraft]) -> Result<EntryFile> {
-    let file = entry_file(&book()?, drafts, &[], DAY);
+    let file = entry_file(&book()?, drafts, &[], &[], DAY);
     file.map_err(|(index, problems)| anyhow::anyhow!("{index}: {problems:?}"))
 }
 
@@ -243,7 +243,7 @@ fn test_changes_clear_levels_that_are_gone() -> Result<()> {
 fn test_file_refuses_a_draft_with_problems() -> Result<()> {
     let mut bad = draft()?;
     bad.clear(EntryField::Kind);
-    let refused = entry_file(&book()?, &[draft()?, bad], &[], DAY);
+    let refused = entry_file(&book()?, &[draft()?, bad], &[], &[], DAY);
     assert_eq!(refused.err().map(|(index, _)| index), Some(1));
     Ok(())
 }

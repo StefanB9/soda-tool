@@ -2,7 +2,7 @@
 
 use rust_decimal::Decimal;
 
-use super::{EntryBook, EntryCell, EntryField, EntryRow, prefill::term_values};
+use super::{EntryBook, EntryCell, EntryField, EntryRow, prefill::term_values, sheets::CANCELLED};
 use crate::{
     check::EXCEL_TO_1970,
     contract::{Aspect, Contract, ContractTerm},
@@ -48,7 +48,7 @@ impl From<&CellChange> for PlannedChange {
 }
 
 /// What a cell holds, as a cell like `new`.
-fn old_cell(value: Option<&Value>, new: &EntryCell) -> EntryCell {
+pub(super) fn old_cell(value: Option<&Value>, new: &EntryCell) -> EntryCell {
     match value {
         None | Some(Value::Empty) => EntryCell::Empty,
         Some(Value::Number(number)) => {
@@ -75,6 +75,35 @@ fn old_cell(value: Option<&Value>, new: &EntryCell) -> EntryCell {
 }
 
 impl EntryBook {
+    /// A cell that shows what kind of value a row has in a column.
+    pub(super) fn kind(&self, row: &EntryRow, column: u32) -> EntryCell {
+        let columns = &self.columns;
+        let days = [EntryField::From, EntryField::Until, EntryField::Due];
+        let mut days = days.into_iter().filter_map(|day| columns.plain.get(&day));
+        let is_share = |unit| old_cell(row.values.get(&unit), &EntryCell::Empty).is("in %");
+        let mut levels = columns.levels.iter();
+        if column == columns.excluded || days.any(|day| *day == column) {
+            EntryCell::Day(0)
+        } else if levels.any(|(from, discount)| {
+            (*from == column && is_share(columns.levels_in))
+                || (*discount == column && is_share(columns.discount_in))
+        }) {
+            EntryCell::Share(Decimal::ZERO)
+        } else {
+            EntryCell::Empty
+        }
+    }
+
+    /// What a row holds, as a cell like the one that takes its place.
+    fn old(&self, row: &EntryRow, column: u32, new: &EntryCell) -> EntryCell {
+        let value = row.values.get(&column);
+        if *new == EntryCell::Empty {
+            old_cell(value, &self.kind(row, column))
+        } else {
+            old_cell(value, new)
+        }
+    }
+
     /// The cells of a row that a contract changes, for some of the aspects
     /// that differ.
     pub fn changes(
@@ -113,19 +142,19 @@ impl EntryBook {
     pub fn resolve(&self, plan: &PlannedChange) -> Option<CellChange> {
         let row = self.row_with(&plan.id)?;
         let mut columns = row.values.iter();
-        let (column, value) = columns.find(|(column, _)| self.header(**column) == plan.header)?;
+        let (column, _) = columns.find(|(column, _)| self.header(**column) == plan.header)?;
         Some(CellChange {
             id: plan.id.clone(),
             row: row.row,
             column: *column,
             header: plan.header.clone(),
-            old: old_cell(Some(value), &plan.new),
+            old: self.old(row, *column, &plan.new),
             new: plan.new.clone(),
         })
     }
 
     /// The cells that cancel a condition on a day.
-    pub(super) fn cancel(&self, id: &str, day: u32) -> Vec<CellChange> {
+    pub fn cancel(&self, id: &str, day: u32) -> Vec<CellChange> {
         let Some(row) = self.row_with(id) else {
             return Vec::new();
         };
@@ -133,12 +162,12 @@ impl EntryBook {
         let cells = vec![
             (self.columns.agreement, text("old")),
             (self.columns.excluded, EntryCell::Day(day)),
-            (self.columns.comment, text("Cancel, Old")),
+            (self.columns.comment, text(CANCELLED)),
         ];
         self.changed(row, cells)
     }
 
-    fn changed(&self, row: &EntryRow, cells: Vec<(u32, EntryCell)>) -> Vec<CellChange> {
+    pub(super) fn changed(&self, row: &EntryRow, cells: Vec<(u32, EntryCell)>) -> Vec<CellChange> {
         cells
             .into_iter()
             .map(|(column, new)| CellChange {
@@ -146,7 +175,7 @@ impl EntryBook {
                 row: row.row,
                 column,
                 header: self.header(column),
-                old: old_cell(row.values.get(&column), &new),
+                old: self.old(row, column, &new),
                 new,
             })
             .filter(|change| change.old != change.new)

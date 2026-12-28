@@ -61,7 +61,8 @@ pub use crate::{
     detail::{DetailColumn, DetailColumns},
     entry::{
         CellChange, EntryBook, EntryCell, EntryCheck, EntryDraft, EntryField, EntryFile, EntryHint,
-        EntryProblem, EntryRow, Numbers, PlannedChange, entry_file, read_entry_book,
+        EntryProblem, EntryRow, Numbers, PlannedChange, SignedDraft, Signing, entry_file,
+        read_entry_book,
     },
     error::CoreError,
     layout::{AutoshipRows, Content, Formula, Grid, Value, read_rows},

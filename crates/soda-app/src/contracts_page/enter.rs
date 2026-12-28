@@ -11,23 +11,32 @@ use gpui_kit::{
     prelude::FluentBuilder,
 };
 use soda_core::{
-    CellChange, ContractCondition, ContractRow, EntryDraft, EntryField, MatchedRow, Matching,
-    same_name,
+    Aspect, CellChange, ContractCondition, ContractRow, EntryDraft, EntryField, MatchedRow,
+    Matching, same_name,
 };
 
 use super::ContractsPage;
-use crate::entries::EntryItem;
+use crate::{contracts::ContractList, entries::EntryItem, entries_page::SignedContract};
 
 impl ContractsPage {
     /// Shows the list of what has to be entered.
     pub(super) fn show_entries(&mut self, cx: &mut Context<Self>) {
+        let list = self.list(cx);
+        let supplier = list.supplier().name().filter(|_| !list.is_unsigned());
+        let contract = list.contract().zip(supplier);
+        let contract = contract.map(|(contract, supplier)| SignedContract {
+            contract: contract.clone(),
+            supplier: supplier.to_owned(),
+        });
+        self.entries
+            .update(cx, |entries, cx| entries.set_contract(contract, cx));
         self.shows_entries = true;
         cx.notify();
     }
 
-    fn show_entry(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+    fn show_entry(&mut self, item: EntryItem, window: &mut Window, cx: &mut Context<Self>) {
         self.entries.update(cx, |entries, cx| {
-            entries.show(EntryItem::Entry(id), window, cx);
+            entries.show(item, window, cx);
         });
         self.show_entries(cx);
     }
@@ -48,7 +57,10 @@ impl ContractsPage {
         let conditions = conditions.into_iter();
         conditions
             .map(|condition| {
-                let draft = book.prefill(contract, &condition.term, supplier);
+                let mut draft = book.prefill(contract, &condition.term, supplier);
+                if list.is_unsigned() {
+                    draft.set(EntryField::Signed, "no");
+                }
                 (condition.key.clone(), draft)
             })
             .collect()
@@ -63,6 +75,38 @@ impl ContractsPage {
         self.entries
             .update(cx, |entries, cx| entries.add(drafts, window, cx));
         self.show_entries(cx);
+    }
+
+    /// The conditions of an unsigned contract that have no draft.
+    pub(super) fn not_drafted(&self, cx: &Context<Self>) -> Vec<ContractCondition> {
+        let list = self.list(cx);
+        let entries = self.entries.read(cx).list(cx);
+        let (Some(contract), Ok(book)) = (list.contract(), entries.book()) else {
+            return Vec::new();
+        };
+        let supplier = list.supplier().name();
+        let drafts = entries.drafts().into_iter();
+        let drafts = drafts.filter(|row| Some(row.get(EntryField::Supplier)) == supplier);
+        let drafted: Vec<_> = drafts
+            .filter_map(|row| book.term_of(row.id(), contract))
+            .collect();
+        list.conditions()
+            .iter()
+            .filter(|condition| entries.of_origin(&condition.key).is_none())
+            .filter(|condition| !drafted.contains(&&condition.term))
+            .filter(|condition| {
+                let rows = ContractList::rows_of(condition).into_iter();
+                let mut rows = rows.filter_map(|row| list.row(row));
+                !rows.any(|row| entries.draft_with(&row.id).is_some())
+            })
+            .cloned()
+            .collect()
+    }
+
+    pub(super) fn enter_drafts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let missing = self.not_drafted(cx);
+        let drafts = self.drafts(&missing, cx);
+        self.enter(drafts, window, cx);
     }
 
     /// The conditions without a row that are not entered yet.
@@ -126,7 +170,7 @@ impl ContractsPage {
                     .small()
                     .label("Show")
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.show_entry(id, window, cx);
+                        this.show_entry(EntryItem::Entry(id), window, cx);
                     })),
             )
     }
@@ -145,8 +189,63 @@ impl ContractsPage {
         else {
             return Vec::new();
         };
-        let aspects: Vec<_> = matched.differences.iter().map(|one| one.aspect).collect();
+        let aspects = matched.differences.iter().map(|one| one.aspect);
+        // A draft stays one.
+        let aspects = aspects.filter(|own| !list.is_unsigned() || *own != Aspect::Counts);
+        let aspects: Vec<_> = aspects.collect();
         book.changes(row.row, contract, &condition.term, &aspects)
+    }
+
+    /// The button for a draft whose contract is signed now.
+    fn draft_steps(draft: usize, row: usize, cx: &Context<Self>) -> Div {
+        v_flex()
+            .gap_2()
+            .child(div().text_color(cx.theme().muted_foreground).child(
+                "This row is a draft. If this contract is signed, choose what becomes of it.",
+            ))
+            .child(
+                h_flex().child(
+                    Button::new(("contracts-now-signed", row))
+                        .small()
+                        .primary()
+                        .label("Now signed…")
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.show_entry(EntryItem::Draft(draft), window, cx);
+                        })),
+                ),
+            )
+    }
+
+    /// The button for a signed row whose new contract is not signed yet.
+    fn new_draft_steps(
+        &self,
+        condition: &ContractCondition,
+        row: usize,
+        cx: &Context<Self>,
+    ) -> Div {
+        let entries = self.entries.read(cx).list(cx);
+        let steps = v_flex().gap_2();
+        if let Some(id) = entries.of_origin(&condition.key) {
+            return steps.child(Self::entered(id, cx));
+        }
+        let own = condition.clone();
+        steps
+            .child(
+                div().text_color(cx.theme().muted_foreground).child(
+                    "This row is signed and stays as it is until the new contract is signed.",
+                ),
+            )
+            .child(
+                h_flex().child(
+                    Button::new(("contracts-enter-draft", row))
+                        .small()
+                        .label("Enter it as a draft")
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            let drafts = this.drafts(Some(&own), cx);
+                            this.enter(drafts, window, cx);
+                        })),
+                ),
+            )
     }
 
     /// The buttons for a row that differs: with the same name its cells
@@ -159,6 +258,14 @@ impl ContractsPage {
         cx: &Context<Self>,
     ) -> Option<Div> {
         let entries = self.entries.read(cx).list(cx);
+        let is_unsigned = self.list(cx).is_unsigned();
+        let draft = entries.draft_with(&row.id).filter(|_| !row.id.is_empty());
+        if let Some(draft) = draft.filter(|_| !is_unsigned) {
+            return Some(Self::draft_steps(draft, matched.row, cx));
+        }
+        if draft.is_none() && is_unsigned && entries.book().is_ok() {
+            return Some(self.new_draft_steps(condition, matched.row, cx));
+        }
         // Changes are remembered by the number.
         if matched.differences.is_empty() || row.id.is_empty() || entries.book().is_err() {
             return None;
@@ -171,7 +278,8 @@ impl ContractsPage {
         if !changes.is_empty() && entries.has_changes(&changes) {
             return Some(steps.child("Its cells are on the list \"New rows\"."));
         }
-        let is_same = same_name(&condition.term.name, &row.description);
+        // A draft of a contract that is not signed only gets other cells.
+        let is_same = draft.is_some() || same_name(&condition.term.name, &row.description);
         let replaced = row.id.clone();
         let own = condition.clone();
         let change = (!changes.is_empty()).then(|| {
@@ -194,7 +302,9 @@ impl ContractsPage {
                 }
                 this.enter(drafts, window, cx);
             }));
-        let why = if is_same {
+        let why = if draft.is_some() {
+            "This row is the draft. Its cells change until the contract is signed."
+        } else if is_same {
             "The name is the same, so the number stays and only its cells change."
         } else {
             "The names differ. If only the wording changed, change the cells. If it is a new \
@@ -202,9 +312,12 @@ impl ContractsPage {
         };
         let muted = cx.theme().muted_foreground;
         Some(
-            steps
-                .child(div().text_color(muted).child(why))
-                .child(h_flex().gap_2().children(change).child(replace)),
+            steps.child(div().text_color(muted).child(why)).child(
+                h_flex()
+                    .gap_2()
+                    .children(change)
+                    .children(draft.is_none().then_some(replace)),
+            ),
         )
     }
 }

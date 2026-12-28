@@ -1,0 +1,16 @@
+# Scripts
+
+Helpers that need Windows itself and cannot be a `cargo xtask` task. Nothing that is needed again
+belongs in `target/`: `cargo clean` empties it.
+
+- `window/helpers.ps1`: finds buttons, rows and file windows of the app and takes screenshots. It
+  uses messages, not the mouse, and a database of its own.
+- `window/drafts.ps1`: enters a draft contract and signs drafts.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\window\drafts.ps1 -Exe <soda.exe> -Out <folder> `
+    -Book <workbook> -Sap <postings> -Contract <pdf> -Same <draft number> -New <draft number>
+```
+
+Paths, numbers and names are always arguments, because this repository is public. The output folder
+belongs outside the repository.

@@ -13,7 +13,7 @@ use gpui_kit::{
     div,
     prelude::FluentBuilder,
 };
-use soda_core::{EntryCell, EntryField};
+use soda_core::{EntryCell, EntryField, Signing};
 use soda_store::SavedEntries;
 
 use crate::entries::{EntryItem, EntryList, EntryStatus};
@@ -37,7 +37,8 @@ struct Line {
 /// The list as the table shows it.
 pub(super) struct Lines {
     pub(super) list: Rc<EntryList>,
-    lines: Vec<Line>,
+    shown: Vec<Line>,
+    shows_drafts: bool,
 }
 
 /// A cell's text; an empty one is named.
@@ -52,7 +53,8 @@ impl Lines {
     pub(super) fn new(list: EntryList) -> Self {
         let mut lines = Self {
             list: Rc::new(list),
-            lines: Vec::new(),
+            shown: Vec::new(),
+            shows_drafts: false,
         };
         lines.refresh();
         lines
@@ -63,19 +65,37 @@ impl Lines {
         self.refresh();
     }
 
+    /// True if it shows the drafts of the workbook.
+    pub(super) fn shows_drafts(&self) -> bool {
+        self.shows_drafts
+    }
+
+    pub(super) fn show_drafts(&mut self, shows_drafts: bool) {
+        self.shows_drafts = shows_drafts;
+        self.refresh();
+    }
+
     /// What stands at `place`.
     pub(super) fn at(&self, place: usize) -> Option<EntryItem> {
-        self.lines.get(place).map(|line| line.item)
+        self.shown.get(place).map(|line| line.item)
     }
 
     /// Where an item stands.
     pub(super) fn place(&self, item: EntryItem) -> Option<usize> {
-        self.lines.iter().position(|line| line.item == item)
+        self.shown.iter().position(|line| line.item == item)
     }
 
     fn refresh(&mut self) {
-        let items = self.list.items().into_iter();
-        self.lines = items.filter_map(|item| self.line(item)).collect();
+        let items = if self.shows_drafts {
+            let drafts = 0..self.list.drafts().len();
+            drafts.map(EntryItem::Draft).collect()
+        } else {
+            self.list.items()
+        };
+        self.shown = items
+            .into_iter()
+            .filter_map(|item| self.line(item))
+            .collect();
     }
 
     fn line(&self, item: EntryItem) -> Option<Line> {
@@ -123,6 +143,8 @@ impl Lines {
                 ];
                 (texts, false)
             }
+            EntryItem::Signed(index) => (self.signed_texts(index)?, false),
+            EntryItem::Draft(index) => self.draft_texts(index)?,
         };
         Some(Line {
             item,
@@ -131,8 +153,61 @@ impl Lines {
         })
     }
 
+    fn signed_texts(&self, index: usize) -> Option<[String; COLUMNS.len()]> {
+        let signed = self.list.signed().get(index)?;
+        let (what, value) = match &signed.signing {
+            Signing::Keeps(id) => (
+                format!("Signed, {id} takes over its terms"),
+                "Delete the draft's row".to_owned(),
+            ),
+            Signing::Becomes { number, .. } => (
+                "Signed, its row counts from now on".to_owned(),
+                format!("New number {number}"),
+            ),
+        };
+        let place = self.list.draft_with(&signed.draft);
+        let drafts = self.list.drafts();
+        let row = place.and_then(|place| drafts.get(place));
+        let state = row.map_or_else(
+            || "Not in the workbook".to_owned(),
+            |row| format!("Row {}", row.row),
+        );
+        let supplier = row.map(|row| row.get(EntryField::Supplier).to_owned());
+        Some([
+            signed.draft.clone(),
+            supplier.unwrap_or_default(),
+            what,
+            value,
+            state,
+        ])
+    }
+
+    /// The texts of a draft of the workbook, and whether it needs the user.
+    fn draft_texts(&self, index: usize) -> Option<([String; COLUMNS.len()], bool)> {
+        let drafts = self.list.drafts();
+        let row = drafts.get(index)?;
+        let grants = self.list.book().ok()?.grants(row.id());
+        let is_signed = self.list.signed_as(row.id()).is_some();
+        let has_forgotten_number = row.get(EntryField::Signed) != "no";
+        let state = if is_signed {
+            "Signed, on the list"
+        } else if has_forgotten_number {
+            "Signed, draft's number"
+        } else {
+            "Draft"
+        };
+        let texts = [
+            row.id().to_owned(),
+            row.get(EntryField::Supplier).to_owned(),
+            row.get(EntryField::Description).to_owned(),
+            grants.map_or_else(String::new, |own| own.to_string()),
+            state.to_owned(),
+        ];
+        Some((texts, has_forgotten_number && !is_signed))
+    }
+
     fn text(&self, place: usize, column: usize) -> SharedString {
-        self.lines
+        self.shown
             .get(place)
             .and_then(|line| line.texts.get(column).cloned())
             .unwrap_or_default()
@@ -145,7 +220,7 @@ impl TableDelegate for Lines {
     }
 
     fn rows_count(&self, _: &App) -> usize {
-        self.lines.len()
+        self.shown.len()
     }
 
     fn column(&self, column: usize, _: &App) -> Column {
@@ -164,7 +239,7 @@ impl TableDelegate for Lines {
         if column + 1 < COLUMNS.len() {
             return div().w_full().truncate().child(text);
         }
-        let is_open = self.lines.get(place).is_some_and(|line| line.is_open);
+        let is_open = self.shown.get(place).is_some_and(|line| line.is_open);
         let tag = if is_open {
             Tag::warning()
         } else {
@@ -194,6 +269,10 @@ impl TableDelegate for Lines {
             .size_full()
             .justify_center()
             .text_color(cx.theme().muted_foreground)
-            .child("Nothing has to be entered")
+            .child(if self.shows_drafts {
+                "The workbook has no drafts"
+            } else {
+                "Nothing has to be entered"
+            })
     }
 }

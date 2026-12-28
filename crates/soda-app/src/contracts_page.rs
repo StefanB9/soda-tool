@@ -243,6 +243,15 @@ impl ContractsPage {
         self.renew_supplier(window, cx);
     }
 
+    /// Remembers whether the contract shown is signed.
+    fn set_signed(&mut self, is_signed: bool, cx: &mut Context<Self>) {
+        let Some(name) = self.list(cx).file_name().map(str::to_owned) else {
+            return;
+        };
+        let saved = self.store.borrow().save_contract_signed(&name, is_signed);
+        self.changed(saved, cx);
+    }
+
     fn renew_supplier(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let list = self.list(cx).clone();
         (self.supplier, self.supplier_chosen) = Self::supplier_choice(&list, window, cx);
@@ -385,7 +394,9 @@ impl Render for ContractsPage {
                 Alert::error("contracts-problem-text", text),
             ));
         };
-        let page = page.child(self.contract_line(&contract, cx));
+        let page = page
+            .child(self.contract_line(&contract, cx))
+            .child(self.signed_line(cx));
         let nothing = if self.list(cx).supplier() == &Supplier::Unknown {
             Some("Choose the supplier to compare the contract with its rows.")
         } else if contract.terms.is_empty() {

@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 14] = [
+pub(crate) const STEPS: [&str; 15] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -381,6 +381,22 @@ pub(crate) const STEPS: [&str; 14] = [
     -- The numbers that any posting's text names.
     CREATE TABLE sap_number (
         number TEXT PRIMARY KEY
+    ) STRICT;
+",
+    "
+    -- Drafts of the workbook that were signed.
+    CREATE TABLE signed_draft (
+        draft TEXT PRIMARY KEY,
+        -- The signed row that takes over the terms, or else the draft's new
+        -- number and the row it replaces.
+        keeps TEXT,
+        number TEXT,
+        replaces TEXT,
+        CHECK ((keeps IS NULL) <> (number IS NULL))
+    ) STRICT;
+    -- The files of contracts that are not signed yet.
+    CREATE TABLE unsigned_contract (
+        file TEXT PRIMARY KEY
     ) STRICT;
 ",
 ];

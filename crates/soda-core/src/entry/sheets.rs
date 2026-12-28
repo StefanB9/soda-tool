@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    CellChange, EntryBook, EntryCell, EntryDraft, EntryField, EntryProblem, check::column_name,
+    CellChange, EntryBook, EntryCell, EntryDraft, EntryField, EntryProblem, SignedDraft, Signing,
+    check::column_name,
 };
 use crate::{check::CONDITIONS, layout::Value};
 
@@ -93,21 +94,87 @@ fn line_range(first: u32, count: u32) -> String {
     }
 }
 
+/// What a cancelled row says.
+pub(super) const CANCELLED: &str = "Cancel, Old";
+
 const PASTE: &str = "Paste Special with Values and Skip blanks";
 
-/// Builds the file for some drafts and changes on a day. A draft that cannot
-/// be written is named by its position.
+/// Why a listed cell changes.
+fn why(change: &CellChange, changes: &[CellChange], signed: &[SignedDraft]) -> String {
+    let own = |one: &SignedDraft| {
+        let draft = &one.draft;
+        match &one.signing {
+            Signing::Keeps(id) if *id == change.id => {
+                Some(format!("Takes over the terms of {draft}"))
+            }
+            Signing::Becomes { number, .. } if *draft == change.id => {
+                Some(format!("The draft is signed as {number}"))
+            }
+            Signing::Becomes { number, replaces } if replaces.as_ref() == Some(&change.id) => {
+                Some(format!("Replaced by {number}"))
+            }
+            _ => None,
+        }
+    };
+    let is_cancelled = || {
+        let mut own = changes.iter().filter(|one| one.id == change.id);
+        own.any(|one| one.new == text(CANCELLED))
+    };
+    signed.iter().find_map(own).unwrap_or_else(|| {
+        let why = if is_cancelled() {
+            "It is cancelled"
+        } else {
+            "The contract says so"
+        };
+        why.to_owned()
+    })
+}
+
+/// The rows of drafts whose terms went into another row, from the bottom up,
+/// and those of them that can be deleted.
+fn deletions(book: &EntryBook, signed: &[SignedDraft]) -> (Vec<Vec<EntryCell>>, BTreeSet<u32>) {
+    let mut own = BTreeMap::new();
+    for one in signed {
+        if let Signing::Keeps(id) = &one.signing
+            && let Some(row) = book.row_with(&one.draft)
+        {
+            own.insert(row.row, (&one.draft, id));
+        }
+    }
+    let mut deleted = BTreeSet::new();
+    let mut steps = Vec::with_capacity(own.len());
+    for (row, (draft, id)) in own.into_iter().rev() {
+        let what = if let Some(cells) = book.uses.get(&row) {
+            let cells = cells.join(", ");
+            format!("Change the formulas in {cells}, then delete the row")
+        } else {
+            deleted.insert(row);
+            "Delete the row".to_owned()
+        };
+        let why = format!("Signed as {id}. If #REF! appears anywhere, undo it");
+        let mut step = step(what, CONDITIONS, row, &why);
+        if let Some(cell) = step.get_mut(5) {
+            *cell = text(draft);
+        }
+        steps.push(step);
+    }
+    (steps, deleted)
+}
+
+/// Builds the file for some drafts, changes and signed drafts on a day. A
+/// draft that cannot be written is named by its position.
 pub fn entry_file(
     book: &EntryBook,
     drafts: &[EntryDraft],
     changes: &[CellChange],
+    signed: &[SignedDraft],
     day: u32,
 ) -> Result<EntryFile, (usize, Vec<EntryProblem>)> {
     let mut steps: Vec<Vec<EntryCell>> = Vec::new();
     steps.extend(
         changes
             .iter()
-            .map(|change| change_line(change, "The contract says so")),
+            .map(|change| change_line(change, &why(change, changes, signed))),
     );
     let mut cancelled = BTreeSet::new();
     // The drafts by where they belong; the first place is the lowest.
@@ -133,10 +200,18 @@ pub fn entry_file(
         }
     }
     let mut rows: Vec<Vec<EntryCell>> = vec![book.headers.iter().map(text).collect()];
+    let (mut own, deleted) = deletions(book, signed);
+    steps.append(&mut own);
+    // Where a row is once those are gone.
+    let moved = |row: u32| {
+        let above = u32::try_from(deleted.range(..=row).count());
+        row.saturating_sub(above.unwrap_or_default())
+    };
     // From the bottom up, so that the rows above keep their numbers.
     // The template row is below all of them and moves down.
-    let mut template = book.template;
+    let mut template = moved(book.template);
     for ((below, supplier), own) in places.into_iter().rev() {
+        let below = moved(below);
         let first = u32::try_from(rows.len()).unwrap_or(u32::MAX - 1) + 1;
         let count = u32::try_from(own.len()).unwrap_or(1);
         let what = format!(
