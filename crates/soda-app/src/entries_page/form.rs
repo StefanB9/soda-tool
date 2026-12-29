@@ -106,19 +106,19 @@ fn choices(field: EntryField, draft: &EntryDraft, book: &EntryBook) -> Vec<Choic
             fixed(&["permanent", &only])
         }
         EntryField::Supplier => {
-            let mut suppliers = used("");
-            suppliers.sort_by_key(|supplier| supplier.title.to_lowercase());
-            suppliers
+            let suppliers = book.all_suppliers().into_iter();
+            suppliers.map(|name| choice(name, name)).collect()
         }
         EntryField::Source => {
             let mut sources = used("");
             sources.push(choice("None: the supplier's purchases", ""));
             sources
         }
-        EntryField::Currency
-        | EntryField::Organisation
-        | EntryField::Contractor
-        | EntryField::SapNumber => used(supplier),
+        EntryField::Currency => used(supplier),
+        EntryField::Organisation | EntryField::Contractor | EntryField::SapNumber => {
+            let values = book.supplier_values(supplier, field);
+            values.iter().map(|value| choice(value, value)).collect()
+        }
         // A line belongs to where its figures come from.
         EntryField::Identifier => {
             let used = book.choices(supplier, [EntryField::Source, field]);

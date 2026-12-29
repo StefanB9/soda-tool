@@ -62,7 +62,8 @@ pub(super) fn term_values(contract: &Contract, term: &ContractTerm) -> Vec<(Entr
 }
 
 impl EntryBook {
-    /// A draft with what is the same for every condition of a supplier.
+    /// A draft with what is the same for every condition of a supplier, or
+    /// what is known about one without conditions.
     pub fn empty_draft(&self, supplier: &str) -> EntryDraft {
         let mut draft = EntryDraft::default();
         for (field, text) in [
@@ -82,8 +83,13 @@ impl EntryBook {
             EntryField::SapNumber,
             EntryField::Currency,
         ];
+        let has_rows = self.rows_of(supplier).next().is_some();
         for field in fields {
-            let own = only(self.rows_of(supplier).map(|row| row.get(field)));
+            let own = if has_rows {
+                only(self.rows_of(supplier).map(|row| row.get(field)))
+            } else {
+                only(self.known.values(supplier, field))
+            };
             if let Some(own) = own.filter(|own| !own.is_empty()) {
                 draft.set(field, own);
             }

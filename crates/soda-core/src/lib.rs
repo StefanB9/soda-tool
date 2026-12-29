@@ -13,6 +13,7 @@ mod entered;
 mod entry;
 mod error;
 mod headers;
+mod known;
 mod layout;
 mod output;
 mod propose;
@@ -69,6 +70,7 @@ pub use crate::{
         read_entry_book,
     },
     error::CoreError,
+    known::{KnownSuppliers, SUPPLIER_SHEETS},
     layout::{AutoshipRows, Content, Formula, Grid, Value, read_rows},
     output::{
         Before, Billed, Billing, Hold, Layout, OutputBook, OutputCell, OutputCondition, OutputItem,

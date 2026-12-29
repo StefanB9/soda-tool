@@ -8,6 +8,7 @@ mod numbers;
 mod prefill;
 mod sheets;
 mod sign;
+mod suppliers;
 #[cfg(test)]
 mod tests;
 mod uses;

@@ -3,6 +3,7 @@
 mod enter;
 mod header;
 mod panel;
+mod supplier;
 mod table;
 mod ticket;
 
@@ -27,7 +28,7 @@ use soda_core::TicketNotes;
 use soda_store::ContractNote;
 use tracing::error;
 
-use self::table::Items;
+use self::{supplier::NewSupplier, table::Items};
 use crate::{
     app::{SharedStore, Today},
     contracts::{ContractItem, ContractList, ContractTab, Supplier},
@@ -75,6 +76,8 @@ pub(crate) struct ContractsPage {
     selected: Option<ContractItem>,
     error: Option<SharedString>,
     supplier_chosen: Subscription,
+    /// The name of a supplier that the workbook does not know.
+    new_supplier: Option<NewSupplier>,
     /// The ticket that the contracts belong to and what is known about it.
     ticket: Option<(String, TicketNotes)>,
     _subscriptions: [Subscription; 3],
@@ -131,32 +134,10 @@ impl ContractsPage {
             selected: None,
             error: None,
             supplier_chosen,
+            new_supplier: None,
             ticket: None,
             _subscriptions: subscriptions,
         }
-    }
-
-    fn supplier_choice(
-        list: &ContractList,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> (ChoiceState, Subscription) {
-        let choices: Vec<Choice> = list
-            .suppliers()
-            .into_iter()
-            .map(|name| Choice {
-                title: name.to_owned().into(),
-                value: name.to_owned(),
-            })
-            .collect();
-        let chosen = list.supplier().name().map(str::to_owned);
-        let state = Self::choice(choices, chosen, window, cx);
-        let subscription = cx.subscribe_in(&state, window, |this, _, event, window, cx| {
-            if let SelectEvent::Confirm(Some(name)) = event {
-                this.set_supplier(name, window, cx);
-            }
-        });
-        (state, subscription)
     }
 
     fn choice(
@@ -257,11 +238,6 @@ impl ContractsPage {
         self.changed(saved, cx);
     }
 
-    fn renew_supplier(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let list = self.list(cx).clone();
-        (self.supplier, self.supplier_chosen) = Self::supplier_choice(&list, window, cx);
-    }
-
     /// Changes what the table shows; nothing stays selected.
     fn change_table(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Items)) {
         self.selected = None;
@@ -272,21 +248,6 @@ impl ContractsPage {
             table.refresh(cx);
         });
         cx.notify();
-    }
-
-    /// Remembers the supplier of the contract shown.
-    pub(crate) fn set_supplier(
-        &mut self,
-        supplier: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(name) = self.list(cx).contract_name().map(str::to_owned) else {
-            return;
-        };
-        let saved = self.store.borrow().save_contract_supplier(&name, supplier);
-        self.changed(saved, cx);
-        self.renew_supplier(window, cx);
     }
 
     /// Remembers that a row belongs to a condition or does not.
@@ -401,9 +362,14 @@ impl Render for ContractsPage {
         };
         let page = page
             .child(self.contract_line(&contract, cx))
+            .children(self.new_supplier_line(cx))
+            .children(self.no_rows_line(cx))
             .child(self.signed_line(cx));
         let nothing = if self.list(cx).supplier() == &Supplier::Unknown {
-            Some("Choose the supplier to compare the contract with its rows.")
+            Some(
+                "Choose the supplier to compare the contract with its rows. If the list does not \
+                 have it, click \"New supplier…\".",
+            )
         } else if contract.terms.is_empty() {
             Some("No off-invoice condition was found. Please check this contract by hand.")
         } else {

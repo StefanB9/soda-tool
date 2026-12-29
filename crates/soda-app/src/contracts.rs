@@ -174,9 +174,9 @@ impl ContractList {
         &self.supplier
     }
 
-    /// All suppliers of the workbook.
-    pub(crate) fn suppliers(&self) -> Vec<&str> {
-        self.book.suppliers()
+    /// The workbook's conditions and suppliers.
+    pub(crate) fn book(&self) -> &ContractBook {
+        &self.book
     }
 
     /// A row of the workbook.

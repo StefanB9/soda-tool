@@ -11,6 +11,8 @@ Found while using the app. The first four are planned in
 | 4 | New conditions | New: cover the tracking of conditions that come in by Jira ticket | Built |
 | 5 | Tickets | No option for a contract that is not a condition agreement or has nothing to enter | Built |
 | 6 | Tickets, contracts, new rows, written files | A ticket's key cannot be clicked to open the ticket | Built |
+| 7 | Tickets | Tickets can belong to last year's workbook, but the page only knows one workbook | Open |
+| 8 | Contracts, new rows | A contract with a new supplier cannot be entered from the contracts page | Built |
 
 ## 1. 0 is not the same as empty in `Manual Entries`
 
@@ -194,3 +196,66 @@ of the tickets with "no" was checked by a colleague.
 - In written files: the colleagues' file, and in the file with the new conditions the sheets "New
   rows" and "Changes". New rows are now pasted with "Formulas" instead of "Values", because "Values"
   would turn the link into a text.
+
+## 7. Tickets that belong to last year's workbook
+
+**Found:** 2026-12-29, on the tickets page.
+
+**Today:** each year has its own master workbook. The tickets page looks for a ticket's rows only in
+the one workbook that is open.
+
+**What happens** (from reading the code, not yet reproduced in a test)
+
+- A ticket whose rows are in last year's workbook looks as if it had none. Depending on its status,
+  it is listed as still to enter, or the app asks whether it was signed or cancelled.
+- Opening last year's workbook instead turns this around: this year's tickets then look as if they
+  had no rows. The app also remembers which tickets had rows in the last workbook opened, so
+  switching between the two can set a wrong day of entry.
+
+**Expected:** the page handles tickets of both years, and a ticket with rows in last year's workbook
+is not listed as missing.
+
+**Decided (2026-12-29):** conditions are still entered into last year's workbook. So the app not only
+looks up rows there, it also prepares new rows and "Now signed" for it. It has to know which
+workbook a ticket belongs to and must not mix the two in the written files.
+
+**Decided (2026-12-29):** the app suggests the year and the user can change it. Rows in one of the two
+workbooks decide first, then the start date of the contract once it was opened. If neither is known,
+the app asks.
+
+**Decided (2026-12-29):** one ticket can need rows in both workbooks, for example when a contract starts
+last year and extends automatically. The app tracks both years separately, and the ticket is only
+done once both are. So the suggestion must look at the contract's extension too, not only at its
+start date.
+
+**Known (2026-12-29):** last year's workbook has the same columns; only the year numbers differ. The
+contract reader already says whether a contract is extended every year.
+
+## 8. New suppliers
+
+**Found:** 2026-12-29, while entering the conditions of a supplier that is not in the workbook yet.
+
+**What happens:** the page asks to choose the supplier to compare the contract with its rows, but
+the list has no fitting entry and there is no option for a new supplier.
+
+**Expected:** the user can say that the supplier is new and give its name. All conditions of the
+contract are then listed as new and can be entered, prefilled from the contract.
+
+**Where it comes from** (from reading the code, not yet reproduced in a test)
+
+- The list only offers suppliers that have rows in the workbook (`soda-app/src/contracts.rs`,
+  `suppliers`).
+- Without a supplier nothing is compared, so no condition is shown and none can be entered from the
+  contract (`soda-app/src/contracts_page.rs`; `contracts_page/enter.rs`, `drafts`).
+- "Empty row" on the page with the new conditions takes any supplier name, but fills in nothing from
+  the contract.
+- A new supplier has no rows to copy from: organisation, contractor, SAP number, currency and the
+  row for its figures have to come from the contract or the user.
+
+**Built (2026-12-29),** as planned in [stage 10](plan/10-new-suppliers.md):
+
+- The list also has the suppliers that the workbook knows without conditions. Organisation,
+  contractor and SAP number are filled in if there is only one value.
+- "New supplier…" takes any other name. A name the workbook has in another spelling is not used
+  twice, and similar names are shown.
+- If several names fit the contract, none is suggested and the user chooses.

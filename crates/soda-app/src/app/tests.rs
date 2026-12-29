@@ -3,6 +3,7 @@ mod calculate;
 mod contracts;
 mod drafts;
 mod entries;
+mod new_suppliers;
 mod outputs;
 mod reporting;
 mod tickets;

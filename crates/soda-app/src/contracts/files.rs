@@ -13,7 +13,10 @@ use soda_core::{
 };
 use soda_excel::Workbook;
 
-use crate::{files::file_name, sheet::sheet};
+use crate::{
+    files::file_name,
+    sheet::{known_suppliers, sheet},
+};
 
 /// The sheet with the manual figures.
 const FIGURES: &str = "Manual Entries";
@@ -80,9 +83,14 @@ fn read_book(path: &Path) -> Result<(ContractBook, Result<EntryBook, String>)> {
     let conditions = sheet(&workbook, CONDITIONS)?;
     let entries =
         sheet(&workbook, FIGURES).and_then(|figures| Ok(read_entry_book(&conditions, &figures)?));
+    let book = read_contract_book(&conditions)?;
+    let known = known_suppliers(&workbook);
+    let book = book.with_suppliers(&known);
     // The contracts can be checked anyway.
-    let entries = entries.map_err(|error| format!("{error:#}"));
-    Ok((read_contract_book(&conditions)?, entries))
+    let entries = entries
+        .map(|entries| entries.with_suppliers(known))
+        .map_err(|error| format!("{error:#}"));
+    Ok((book, entries))
 }
 
 /// Builds files for tests.
