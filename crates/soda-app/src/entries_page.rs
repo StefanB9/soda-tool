@@ -146,7 +146,9 @@ impl EntriesView {
         cx: &mut Context<Self>,
     ) {
         let (origins, mut drafts): (Vec<_>, Vec<_>) = entries.into_iter().unzip();
-        self.list(cx).fill_numbers(&mut drafts, None);
+        let list = self.list(cx);
+        list.reuse_numbers(&mut drafts);
+        list.fill_numbers(&mut drafts, None);
         let added = {
             let mut store = self.store.borrow_mut();
             let both = origins.iter().zip(&drafts);
@@ -186,6 +188,17 @@ impl EntriesView {
     }
 
     fn confirm(&mut self, id: i64, cx: &mut Context<Self>) {
+        // Only this says later that the row was there before.
+        let list = self.list(cx);
+        let row = list.entry(id).and_then(|entry| list.taken_over(entry));
+        if let Some(own) = row.map(|row| row.id().to_owned()) {
+            let is_open = list
+                .entry(id)
+                .is_some_and(|entry| entry.draft.get(EntryField::Replaces).is_none());
+            if is_open {
+                self.set(id, &[(EntryField::Replaces, Some(&own))], cx);
+            }
+        }
         let saved = self.store.borrow().confirm_entry(id);
         self.saved(saved, cx);
     }

@@ -21,7 +21,7 @@ pub use self::{
     parse::read_contracts,
 };
 pub(crate) use self::{
-    matching::mentions,
+    matching::{mentions, plain},
     values::{amount, dates, share},
 };
 use crate::{

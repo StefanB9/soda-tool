@@ -79,6 +79,12 @@ fn compare(term: &str, row: &str) -> Name {
     }
 }
 
+/// A name without what does not matter.
+pub(crate) fn plain(name: &str) -> String {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    words.join(" ").to_lowercase()
+}
+
 /// True if two names mean the same condition.
 pub fn same_name(a: &str, b: &str) -> bool {
     a.trim().eq_ignore_ascii_case(b.trim()) || compare(a, b) == Name::Same
@@ -124,6 +130,8 @@ fn fit(term: &ContractTerm, row: &ContractRow) -> Option<Fit> {
     let is_likely = match name {
         Name::Other => false,
         Name::Partly => value || range_named,
+        // The number stays if the name does.
+        Name::Same if plain(&term.name) == plain(&row.description) => true,
         // Without its range another row may be meant.
         Name::Within | Name::Same => value || range_named || range.is_none(),
     };

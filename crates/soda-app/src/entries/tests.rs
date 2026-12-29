@@ -156,6 +156,66 @@ fn test_entry_list_needs_the_postings_for_numbers() -> Result<()> {
     Ok(())
 }
 
+/// A row's terms with this share, entered under its number.
+fn over(list: &EntryList, number: &str, name: &str) -> Result<EntryDraft> {
+    let mut own = draft(list)?;
+    own.set(EntryField::Number, number);
+    own.set(EntryField::Description, name);
+    Ok(own)
+}
+
+#[test]
+fn test_entry_list_lets_a_condition_keep_a_number() -> Result<()> {
+    let mut store = Store::in_memory()?;
+    store.save_sap(&postings()?)?;
+    let mut list = EntryList::open(book("entry-list-keep", &ROWS)?, &mut store)?;
+    assert_eq!(list.was_invoiced("WKZ-9001"), Some(true));
+    assert_eq!(list.was_invoiced("WKZ-9002"), Some(false));
+    let mut own = over(&list, "WKZ-9002", "Shelf")?;
+    own.set(EntryField::Replaces, "WKZ-9002");
+    let id = store.add_entry("", &own)?;
+    list.set_saved(store.entries()?);
+    assert_eq!(list.status(only(&list)?), EntryStatus::Unconfirmed);
+    assert!(list.is_taken("WKZ-9002"));
+
+    // A second one cannot have it too.
+    let second = store.add_entry("", &over(&list, "WKZ-9002", "Fair")?)?;
+    list.set_saved(store.entries()?);
+    let check = list.check(list.entry(second).context("no entry")?);
+    assert_eq!(
+        check.problems,
+        [EntryProblem::Listed("WKZ-9002".to_owned())]
+    );
+    store.remove_entry(second)?;
+
+    // The workbook has the number all along, but not the terms.
+    store.confirm_entry(id)?;
+    store.entries_written(&[id], "a.xlsx", 20_700)?;
+    list.set_saved(store.entries()?);
+    assert_eq!(list.status(only(&list)?), EntryStatus::Written);
+    Ok(())
+}
+
+#[test]
+fn test_entry_list_offers_numbers_without_postings_by_name_only() -> Result<()> {
+    let mut store = Store::in_memory()?;
+    let list = EntryList::open(book("entry-list-offer", &ROWS)?, &mut store)?;
+    assert_eq!(list.was_invoiced("WKZ-9001"), None);
+    let id = store.add_entry("", &over(&list, "", ROWS[1][1])?)?;
+    let offered = |store: &mut Store| -> Result<Vec<String>> {
+        let list = EntryList::open(book("entry-list-offer-2", &ROWS)?, store)?;
+        let entry = list.entry(id).context("no entry")?;
+        let rows = list.reusable(entry).into_iter();
+        Ok(rows.map(|row| row.id().to_owned()).collect())
+    };
+    assert_eq!(offered(&mut store)?, ["WKZ-9002"]);
+    store.save_entry_fields(id, &[(EntryField::Description, Some("Shelf"))])?;
+    assert_eq!(offered(&mut store)?, [""; 0]);
+    store.save_sap(&postings()?)?;
+    assert_eq!(offered(&mut store)?, ["WKZ-9002"], "9001 is invoiced");
+    Ok(())
+}
+
 #[test]
 fn test_entry_list_warns_about_invoiced_rows() -> Result<()> {
     let mut store = Store::in_memory()?;

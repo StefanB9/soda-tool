@@ -51,6 +51,15 @@ impl Numbers {
         }
     }
 
+    /// Forgets a number.
+    pub fn remove(&mut self, id: &str) {
+        if let Some((prefix, number)) = split(id)
+            && let Some(own) = self.0.get_mut(prefix)
+        {
+            own.remove(&number);
+        }
+    }
+
     /// True if a number is used, whatever its leading zeros.
     pub fn has(&self, id: &str) -> bool {
         split(id).is_some_and(|(prefix, number)| {

@@ -30,6 +30,15 @@ pub enum EntryProblem {
     /// The number is not free.
     #[error("{0} is already used.")]
     Used(String),
+    /// Another condition cannot take over a number with invoices.
+    #[error(
+        "{0} was already invoiced this year, so only a condition with exactly the same name can \
+         keep it. Take a new number."
+    )]
+    InvoicedNumber(String),
+    /// A row of the workbook gets other changes too.
+    #[error("{0} already gets other changes on this list. Remove those first.")]
+    Listed(String),
     /// The number does not fit to whether it is signed.
     #[error("Drafts have a Temp number, signed conditions have none.")]
     DraftNumber,
@@ -56,6 +65,8 @@ pub enum EntryHint {
     NewFigures(String),
     /// A row has the same name.
     SameName(String),
+    /// The condition takes over this number and overwrites its row.
+    TakesOver(String, u32),
     /// The replaced condition is already invoiced in the workbook's year.
     Invoiced(String),
     /// The period is not in the workbook's year.
@@ -78,7 +89,11 @@ impl Display for EntryHint {
             ),
             Self::SameName(id) => write!(
                 f,
-                "{id} has the same name. If only its terms changed, change that row instead."
+                "{id} has the same name. If only its terms changed, give this one its number."
+            ),
+            Self::TakesOver(id, row) => write!(
+                f,
+                "{id} stays: the new terms overwrite row {row}, and no row is added."
             ),
             Self::Invoiced(id) => write!(
                 f,
@@ -360,8 +375,37 @@ impl EntryBook {
         }
     }
 
-    /// Checks a draft. `numbers` are the used ones without its own, and
-    /// `invoiced` the conditions with postings of the workbook's year.
+    /// Whether a draft can have its number. That of an existing row is meant
+    /// to overwrite it.
+    fn check_number(
+        &self,
+        draft: &EntryDraft,
+        numbers: &Numbers,
+        invoiced: &BTreeSet<String>,
+    ) -> EntryCheck {
+        let mut check = EntryCheck::default();
+        let number = draft.get(EntryField::Number).unwrap_or_default();
+        let id = || number.to_owned();
+        let is_used = numbers.has(number);
+        match self.taken_over(draft).filter(|_| !is_used) {
+            Some(row) if Self::can_take_over(draft, row, invoiced) => {
+                check.hints.push(EntryHint::TakesOver(id(), row.row));
+                if invoiced.contains(number) {
+                    check.hints.push(EntryHint::NewTerms(id()));
+                }
+            }
+            Some(_) => check.problems.push(EntryProblem::InvoicedNumber(id())),
+            None if is_used || self.row_with(number).is_some() => {
+                check.problems.push(EntryProblem::Used(id()));
+            }
+            None => {}
+        }
+        check
+    }
+
+    /// Checks a draft. `numbers` are the used ones without its own and without
+    /// that of the row it overwrites, and `invoiced` the conditions with
+    /// postings of the workbook's year.
     pub fn check(
         &self,
         draft: &EntryDraft,
@@ -369,12 +413,11 @@ impl EntryBook {
         invoiced: &BTreeSet<String>,
     ) -> EntryCheck {
         let mut problems = self.cells(draft, 0).err().unwrap_or_default();
-        let mut hints = Vec::new();
+        let mut own = self.check_number(draft, numbers, invoiced);
+        problems.append(&mut own.problems);
+        let mut hints = own.hints;
         let text = |field| draft.get(field).unwrap_or_default();
         let number = text(EntryField::Number);
-        if numbers.has(number) {
-            problems.push(EntryProblem::Used(number.to_owned()));
-        }
         let is_draft = number.starts_with("Temp-");
         let is_known = !problems.contains(&EntryProblem::Unreadable(EntryField::Number));
         if !number.is_empty() && is_known && is_draft != draft.is(EntryField::Signed, "no") {
@@ -404,7 +447,10 @@ impl EntryBook {
             hints.push(EntryHint::NewFigures(line.to_owned()));
         }
         let replaced = text(EntryField::Replaces);
-        if replaced.is_empty() {
+        let overwrites = self.taken_over(draft).is_some();
+        if overwrites && (replaced.is_empty() || replaced == number) {
+            // Nothing else changes.
+        } else if replaced.is_empty() {
             let name = text(EntryField::Description);
             // A draft leaves the signed rows as they are.
             let is_new_draft = draft.is(EntryField::Signed, "no");

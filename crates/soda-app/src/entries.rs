@@ -125,7 +125,8 @@ impl EntryList {
         match &self.sap {
             None => Some(
                 "Load the SAP postings on the first page to get free numbers: some numbers are \
-                 only used there.",
+                 only used there. They also say which numbers were invoiced and cannot be used \
+                 for another condition.",
             ),
             Some(file) if file.postings.numbers.is_empty() => Some(
                 "Load the SAP postings on the first page once more to get free numbers: they were \
@@ -174,12 +175,15 @@ impl EntryList {
             Signing::Becomes { replaces, .. } => replaces.as_deref() == Some(id),
             Signing::Cancelled => one.draft == id,
         };
+        let mut entries = self.saved.entries.iter();
+        let is_overwritten = entries.any(|entry| entry.draft.get(EntryField::Number) == Some(id));
         let mut cancelled = self
             .book
             .iter()
             .map(|book| book.cancel(id, 0))
             .filter(|cancel| !cancel.is_empty());
-        self.saved.signed.iter().any(is_own)
+        is_overwritten
+            || self.saved.signed.iter().any(is_own)
             || self.replacing(id).is_some()
             || cancelled.any(|cancel| {
                 // The day is another one.
@@ -188,6 +192,60 @@ impl EntryList {
                     .filter(|change| change.new.to_string() == "old");
                 cancel.any(|change| self.saved.changes.contains(&change.into()))
             })
+    }
+
+    /// True if something else on the list changes a row.
+    fn is_listed(&self, id: &str, without: Option<i64>) -> bool {
+        let entries = self.saved.entries.iter();
+        let mut entries = entries.filter(|entry| Some(entry.id) != without);
+        let fields = [EntryField::Number, EntryField::Replaces];
+        entries.any(|entry| {
+            fields
+                .iter()
+                .any(|field| entry.draft.get(*field) == Some(id))
+        }) || self.saved.changes.iter().any(|change| change.id == id)
+            || self.saved.signed.iter().any(|one| match &one.signing {
+                Signing::Keeps(own) => own == id || one.draft == id,
+                Signing::Becomes { replaces, .. } => {
+                    one.draft == id || replaces.as_deref() == Some(id)
+                }
+                Signing::Cancelled => one.draft == id,
+            })
+    }
+
+    /// Whether SAP has postings of the workbook's year for a number; `None`
+    /// without a file of them.
+    pub(crate) fn was_invoiced(&self, id: &str) -> Option<bool> {
+        self.sap.as_ref().map(|_| self.invoiced.contains(id))
+    }
+
+    /// The rows whose number a new condition can keep.
+    pub(crate) fn reusable(&self, entry: &SavedEntry) -> Vec<&EntryRow> {
+        let Ok(book) = &self.book else {
+            return Vec::new();
+        };
+        let rows = if self.sap.is_some() {
+            book.reusable(&entry.draft, &self.invoiced)
+        } else {
+            // Any of them could be invoiced.
+            let all = book.numbers().map(str::to_owned).collect();
+            book.reusable(&entry.draft, &all)
+        };
+        let rows = rows.into_iter();
+        rows.filter(|row| !self.is_listed(row.id(), Some(entry.id)))
+            .collect()
+    }
+
+    /// Gives drafts the number of the row with exactly their name.
+    pub(crate) fn reuse_numbers(&self, drafts: &mut [EntryDraft]) {
+        if let Ok(book) = &self.book {
+            book.reuse_numbers(drafts, |id| self.is_listed(id, None));
+        }
+    }
+
+    /// The row that a new condition overwrites.
+    pub(crate) fn taken_over(&self, entry: &SavedEntry) -> Option<&EntryRow> {
+        self.book.as_ref().ok()?.taken_over(&entry.draft)
     }
 
     /// Why a signed draft cannot have a number.
@@ -292,10 +350,20 @@ impl EntryList {
 
     /// What is wrong or unusual about a new condition.
     pub(crate) fn check(&self, entry: &SavedEntry) -> EntryCheck {
-        self.book.as_ref().map_or_else(
-            |_| EntryCheck::default(),
-            |book| book.check(&entry.draft, &self.numbers(Some(entry.id)), &self.invoiced),
-        )
+        let Ok(book) = &self.book else {
+            return EntryCheck::default();
+        };
+        let mut numbers = self.numbers(Some(entry.id));
+        let Some(row) = self.taken_over(entry) else {
+            return book.check(&entry.draft, &numbers, &self.invoiced);
+        };
+        numbers.remove(row.id());
+        let mut check = book.check(&entry.draft, &numbers, &self.invoiced);
+        if self.is_listed(row.id(), Some(entry.id)) {
+            let listed = EntryProblem::Listed(row.id().to_owned());
+            check.problems.insert(0, listed);
+        }
+        check
     }
 
     /// How far a new condition is.
@@ -303,7 +371,13 @@ impl EntryList {
         if entry.written.is_some() {
             let number = entry.draft.get(EntryField::Number);
             let mut numbers = self.book.iter().flat_map(EntryBook::numbers);
-            if numbers.any(|own| Some(own) == number) {
+            // An overwritten row had the number before.
+            let is_open = number == entry.draft.get(EntryField::Replaces)
+                && self
+                    .book
+                    .iter()
+                    .any(|book| !book.take_over_changes(&entry.draft).is_empty());
+            if !is_open && numbers.any(|own| Some(own) == number) {
                 return EntryStatus::InWorkbook;
             }
             return EntryStatus::Written;

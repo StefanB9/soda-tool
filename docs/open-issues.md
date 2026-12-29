@@ -16,7 +16,7 @@ Found while using the app. The first four are planned in
 | 9 | Contracts | Files with several pages: a second table with conditions is not read, and nobody is told | Built |
 | 10 | New rows | The suggested number is the next one, not the first free block | Built |
 | 11 | App | The program has no icon and no name of its own | Built |
-| 12 | Contracts, new rows | An existing number is not suggested although it can stay | Open |
+| 12 | Contracts, new rows | An existing number is not suggested although it can stay | Built |
 
 ## 1. 0 is not the same as empty in `Manual Entries`
 
@@ -333,4 +333,7 @@ later conditions stay close to those already listed for it.
 - A signed draft can take over a signed row with the same or a similar name, but not one with a
   different name that was never invoiced.
 
-**Open:** whether "nothing invoiced" is about all years or only the workbook's.
+**Decided (2026-12-29):** "nothing invoiced" is about the workbook's year only. The old row is
+overwritten, so every number stays in one row.
+
+**Built (2026-12-29),** as planned in [stage 12](plan/12-reuse-numbers.md).

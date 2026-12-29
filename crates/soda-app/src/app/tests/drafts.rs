@@ -39,6 +39,16 @@ impl Harness<'_> {
         }))
     }
 
+    /// Says which row the draft shown replaces.
+    fn replace_by_draft(&mut self, id: &str) -> Result<()> {
+        let view = self.new_rows()?;
+        self.cx.update_window(self.window, |_, window, cx| {
+            view.update(cx, |view, cx| view.set_replaced(id, window, cx));
+        })?;
+        self.cx.run_until_parked();
+        Ok(())
+    }
+
     fn select_draft(&mut self, index: usize) -> Result<()> {
         let view = self.new_rows()?;
         self.cx.update_window(self.window, |_, window, cx| {
@@ -174,6 +184,33 @@ fn signed_drafts_take_the_place_of_signed_rows(cx: &mut TestAppContext) -> Resul
     Ok(())
 }
 
+fn a_draft_keeps_the_number_of_a_row_without_invoices(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("draft-keeps-number", cx)?;
+    app.load_postings()?;
+    app.contracts_in(&draft_workbook(&ROWS, &DRAFTS)?)?;
+    app.click("contracts-new-rows")?;
+    app.click("entries-drafts")?;
+    app.select_draft(1)?;
+    assert!(!app.shows("sign-keep-replaced")?, "none is replaced");
+    app.replace_by_draft("WKZ-9001")?;
+    assert!(!app.shows("sign-keep-replaced")?, "it is invoiced");
+    app.replace_by_draft("WKZ-9002")?;
+    app.click("sign-keep-replaced")?;
+    assert!(app.shows("sign-deletes")?);
+    app.click("sign-confirm")?;
+    let kept = SignedDraft {
+        draft: "Temp-0002".to_owned(),
+        signing: Signing::Keeps("WKZ-9002".to_owned()),
+    };
+    assert_eq!(app.signed()?, [kept]);
+    let changes = app.changes()?;
+    assert!(
+        changes.contains(&"WKZ-9002 Description (on JV): Promotion".to_owned()),
+        "{changes:?}"
+    );
+    Ok(())
+}
+
 fn a_draft_leads_from_the_signed_contract_to_signing(cx: &mut TestAppContext) -> Result<()> {
     let mut app = Harness::new("draft-in-contract", cx)?;
     // Without postings no number is suggested.
@@ -203,6 +240,11 @@ fn test_an_unsigned_contract_gives_drafts(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn test_signed_drafts_take_the_place_of_signed_rows(cx: &mut TestAppContext) {
     check(&signed_drafts_take_the_place_of_signed_rows(cx));
+}
+
+#[gpui_kit::test]
+fn test_a_draft_keeps_the_number_of_a_row_without_invoices(cx: &mut TestAppContext) {
+    check(&a_draft_keeps_the_number_of_a_row_without_invoices(cx));
 }
 
 #[gpui_kit::test]

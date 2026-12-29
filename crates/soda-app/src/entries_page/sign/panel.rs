@@ -185,7 +185,8 @@ impl EntriesView {
             panel
                 .child(Self::targets(form, list, book, row, cx))
                 .children(
-                    (form.target == Some(Target::Draft)).then(|| Self::own_row(form, row, cx)),
+                    (form.target == Some(Target::Draft))
+                        .then(|| Self::own_row(form, list, row, cx)),
                 )
                 .children(
                     problem.map(|problem| div().text_color(danger).child(problem.to_string())),
@@ -276,6 +277,16 @@ impl EntriesView {
         let muted = cx.theme().muted_foreground;
         let same = free(list, book.same_named(row.id()));
         let similar = free(list, book.similar_named(row.id()));
+        // One with another name that was not invoiced.
+        let chosen = match &form.target {
+            Some(Target::Row(id)) => list
+                .book()
+                .ok()
+                .into_iter()
+                .flat_map(|book| book.signed_rows(row.get(EntryField::Supplier)))
+                .find(|own| own.id() == id && !same.contains(own) && !similar.contains(own)),
+            _ => None,
+        };
         let why = match (same.len(), similar.len()) {
             (1, _) => "A signed row has exactly this name, so its number stays:",
             (0, 0) => "No signed row has this name, so the draft's row counts from now on:",
@@ -284,6 +295,7 @@ impl EntriesView {
         };
         let same = same.into_iter().map(|own| (own, ""));
         let rows = same.chain(similar.into_iter().map(|own| (own, ", named alike")));
+        let rows = rows.chain(chosen.map(|own| (own, ", not invoiced")));
         let rows = rows.enumerate().map(|(place, (own, alike))| {
             let target = Target::Row(own.id().to_owned());
             let grants = book.grants(own.id());
@@ -311,7 +323,7 @@ impl EntriesView {
     }
 
     /// The number of the draft's row and what it replaces.
-    fn own_row(form: &SignForm, row: &EntryRow, cx: &Context<Self>) -> Div {
+    fn own_row(form: &SignForm, list: &EntryList, row: &EntryRow, cx: &Context<Self>) -> Div {
         let muted = cx.theme().muted_foreground;
         let line = |name: &'static str| {
             h_flex()
@@ -333,10 +345,35 @@ impl EntriesView {
             .small()
             .search_placeholder("Search")
             .accessibility_label("Replaces");
+        let chosen = form.replaces.read(cx).selected_value().cloned();
+        // Nothing invoiced belongs to the old name.
+        let kept = chosen.filter(|id| !id.is_empty() && list.was_invoiced(id) == Some(false));
+        let kept = kept.map(|id| {
+            let target = Target::Row(id.clone());
+            v_flex()
+                .gap_1()
+                .child(
+                    div()
+                        .text_color(muted)
+                        .child(format!("Nothing was invoiced for {id} this year.")),
+                )
+                .child(
+                    h_flex().child(
+                        Button::new("sign-keep-replaced")
+                            .small()
+                            .primary()
+                            .label(format!("Keep {id} and overwrite its row"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.set_target(target.clone(), cx);
+                            })),
+                    ),
+                )
+        });
         v_flex()
             .gap_1()
             .children(number)
             .child(line("Replaces").child(div().flex_1().min_w_0().child(replaces)))
+            .children(kept)
     }
 
     /// The supplier's other signed rows; the new contract may have ended
