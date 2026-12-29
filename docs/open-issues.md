@@ -214,5 +214,8 @@ the one workbook that is open.
 **Expected:** the page handles tickets of both years, and a ticket with rows in last year's workbook
 is not listed as missing.
 
-**To decide:** whether the app only looks up rows in last year's workbook, or also prepares new rows
-for it.
+**Decided (2026-12-29):** conditions are still entered into last year's workbook. So the app not only
+looks up rows there, it also prepares new rows and "Now signed" for it. It has to know which
+workbook a ticket belongs to and must not mix the two in the written files.
+
+**To decide:** how the app knows which year a ticket belongs to.
