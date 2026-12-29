@@ -25,7 +25,8 @@ pub(crate) enum Command {
     /// Deletes the app's database on this computer, with every decision in it.
     /// There is no copy: back up soda.db first if you still need it.
     Clean,
-    /// Builds soda.exe as a single file that runs on other Windows computers.
+    /// Builds "Baking SODA.exe" as a single file that runs on other Windows
+    /// computers.
     Package,
     /// Changes cells in a copy of a workbook, saves it as a new file and lists
     /// the parts that differ.

@@ -84,7 +84,7 @@ fn main() -> Result<()> {
             let bounds = Bounds::centered(None, size(px(1480.), px(860.)), cx);
             let options = WindowOptions {
                 titlebar: Some(TitlebarOptions {
-                    title: Some("soda".into()),
+                    title: Some("Baking SODA".into()),
                     ..TitlebarOptions::default()
                 }),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

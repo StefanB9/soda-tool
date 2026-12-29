@@ -122,13 +122,9 @@ fn test_numbers_stay_close_to_the_suppliers_own() {
         Some("WKZ-9014")
     );
     assert_eq!(
-        suggest("WKZ", &[], 1).as_deref(),
-        Some("WKZ-9101"),
-        "after the last"
-    );
-    assert_eq!(
         suggest("BON", &["WKZ-9011"], 1).as_deref(),
-        Some("BON-9003")
+        Some("BON-0001"),
+        "other letters are not close"
     );
     assert_eq!(
         suggest("Temp", &["Temp-92"], 1).as_deref(),
@@ -136,6 +132,19 @@ fn test_numbers_stay_close_to_the_suppliers_own() {
     );
     assert_eq!(suggest("WKZ", &[], 9_999), None);
     assert!(numbers.has("Temp-0092") && !numbers.has("WKZ-9012"));
+}
+
+#[test]
+fn test_numbers_without_own_ones_are_the_first_block() {
+    let used = (1..=9_000).chain([9_002, 9_005, 9_099]);
+    let used: Vec<String> = used.map(|number| format!("WKZ-{number:04}")).collect();
+    let numbers = Numbers::new(used.iter().map(String::as_str));
+    for (count, first) in [(1, 9_001), (2, 9_003), (3, 9_006), (94, 9_100)] {
+        let first = format!("WKZ-{first}");
+        assert_eq!(numbers.suggest("WKZ", &[], count), Some(first), "{count}");
+    }
+    let first = Numbers::default().suggest("BON", &[], 5);
+    assert_eq!(first.as_deref(), Some("BON-0001"));
 }
 
 #[test]
@@ -154,7 +163,7 @@ fn test_fill_numbers_gives_one_block_for_each_kind() -> Result<()> {
         kept,
         named("Shop"),
     ];
-    book.fill_numbers(&mut drafts, &numbers);
+    book.fill_numbers(&mut drafts, &numbers, &[]);
     let found: Vec<_> = drafts
         .iter()
         .map(|draft| draft.get(EntryField::Number))
@@ -391,6 +400,20 @@ proptest! {
         let shown = offer.to_string();
         let read = parse_offer(&shown);
         prop_assert_eq!(read.map(|read| read.to_string()), Some(shown));
+    }
+
+    #[test]
+    fn test_no_earlier_block_is_free_without_own_numbers(
+        used in prop::collection::btree_set(1_u32..60, 0..50),
+        count in 1_u32..6,
+    ) {
+        let name = |number: u32| format!("WKZ-{number:04}");
+        let used: Vec<String> = used.into_iter().map(name).collect();
+        let numbers = Numbers::new(used.iter().map(String::as_str));
+        let mut firsts = (1_u32..).filter(|first| {
+            (*first..first + count).all(|number| !numbers.has(&name(number)))
+        });
+        prop_assert_eq!(numbers.suggest("WKZ", &[], count), firsts.next().map(name));
     }
 
     #[test]

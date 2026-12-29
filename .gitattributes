@@ -9,3 +9,4 @@
 *.yml text eol=lf
 *.yaml text eol=lf
 *.ttf binary
+*.ico binary

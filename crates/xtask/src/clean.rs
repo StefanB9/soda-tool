@@ -23,10 +23,12 @@ pub(crate) fn run(host: &mut impl Host, local_data: Option<&str>) -> Result<()> 
     let mut is_empty = true;
     for name in FILES {
         let path = folder.join(name);
-        if host
-            .remove_file(&path)
-            .with_context(|| format!("cannot delete {}; is soda still open?", path.display()))?
-        {
+        if host.remove_file(&path).with_context(|| {
+            format!(
+                "cannot delete {}; is Baking SODA still open?",
+                path.display()
+            )
+        })? {
             is_empty = false;
             info!("deleted {}", path.display());
         }
