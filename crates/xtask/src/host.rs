@@ -1,6 +1,6 @@
-//! Processes behind a trait, so tasks are tested with mocks.
+//! Processes and files behind a trait, so tasks are tested with mocks.
 
-use std::process::Command;
+use std::{fs, io::ErrorKind, path::Path, process::Command};
 
 use anyhow::{Context, Result};
 
@@ -31,10 +31,13 @@ impl<'a> Invocation<'a> {
     }
 }
 
-/// Runs programs.
+/// Runs programs and deletes files.
 pub(crate) trait Host {
     /// Runs an invocation to completion; true if it succeeded.
     fn run(&mut self, invocation: &Invocation<'_>) -> Result<bool>;
+
+    /// Deletes a file; false if there is none.
+    fn remove_file(&mut self, path: &Path) -> Result<bool>;
 }
 
 /// The real system.
@@ -55,11 +58,21 @@ impl Host for SystemHost {
             })?;
         Ok(status.success())
     }
+
+    fn remove_file(&mut self, path: &Path) -> Result<bool> {
+        match fs::remove_file(path) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
 }
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    use anyhow::Result;
+    use std::path::{Path, PathBuf};
+
+    use anyhow::{Result, ensure};
 
     use super::{Host, Invocation};
 
@@ -71,6 +84,10 @@ pub(crate) mod test_support {
         /// The environment of each call, as `NAME=value`.
         pub(crate) env: Vec<Vec<String>>,
         pub(crate) fail_at: Option<usize>,
+        /// The files that exist.
+        pub(crate) files: Vec<PathBuf>,
+        /// A file that cannot be deleted.
+        pub(crate) in_use: Option<PathBuf>,
     }
 
     impl Host for MockHost {
@@ -89,6 +106,13 @@ pub(crate) mod test_support {
                 invocation.args.join(" ")
             ));
             Ok(ok)
+        }
+
+        fn remove_file(&mut self, path: &Path) -> Result<bool> {
+            ensure!(self.in_use.as_deref() != Some(path), "in use");
+            let before = self.files.len();
+            self.files.retain(|file| file != path);
+            Ok(self.files.len() < before)
         }
     }
 }

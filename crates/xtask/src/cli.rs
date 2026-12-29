@@ -22,6 +22,9 @@ pub(crate) enum Command {
     /// The pre-merge checks: fmt, clippy, check and nextest, stopping at the
     /// first failure.
     Check,
+    /// Deletes the app's database on this computer, with every decision in it.
+    /// There is no copy: back up soda.db first if you still need it.
+    Clean,
     /// Builds soda.exe as a single file that runs on other Windows computers.
     Package,
     /// Changes cells in a copy of a workbook, saves it as a new file and lists
@@ -74,6 +77,15 @@ mod tests {
         assert_eq!(
             Cli::try_parse_from(["xtask", "package"])?.command,
             Command::Package
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_cli_parses_clean() -> Result<()> {
+        assert_eq!(
+            Cli::try_parse_from(["xtask", "clean"])?.command,
+            Command::Clean
         );
         Ok(())
     }

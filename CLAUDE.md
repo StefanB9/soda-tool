@@ -13,7 +13,8 @@ crates/
 │                    workbooks, compares files by part)
 ├── soda-pdf/       (library — the text of a PDF with its positions, as lines of cells)
 ├── soda-store/     (library — the user's decisions in a local SQLite database)
-└── xtask/          (binary — project tooling: `cargo xtask check`, `package`, `try-write`)
+└── xtask/          (binary — project tooling: `cargo xtask check`, `clean`, `package`,
+│                    `try-write`)
 ```
 
 `docs/plan/00-roadmap.md` names the crates still to come. Add each one here when it is built.
@@ -45,6 +46,7 @@ Do not silently make architectural decisions. If the implementation plan documen
 
 ```bash
 cargo xtask check                             # Pre-merge checks: fmt, clippy, check, nextest
+cargo xtask clean                             # Deletes the app's soda.db on this computer, no copy
 cargo xtask package                           # soda.exe as one file for other Windows computers
 cargo nextest run --workspace                 # All workspace tests (use nextest, not cargo test)
 cargo clippy --workspace --all-targets        # Zero warnings required (includes tests)
