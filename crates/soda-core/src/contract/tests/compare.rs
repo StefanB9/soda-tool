@@ -4,11 +4,11 @@ use anyhow::{Context, Result};
 use proptest::prelude::*;
 use rust_decimal::Decimal;
 
-use super::{ENGLISH, GERMAN, pages};
+use super::{ENGLISH, GERMAN, pages, read_contract};
 use crate::{
     contract::{
         Aspect, Contract, ContractBook, ContractCheck, ContractChoices, ContractCondition,
-        Matching, compare_contract, read_contract, read_contract_book, suggest_contract_supplier,
+        Matching, compare_contract, read_contract_book, suggest_contract_supplier,
     },
     known::KnownSuppliers,
     layout::test_support::Cells,

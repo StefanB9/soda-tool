@@ -18,7 +18,7 @@ pub use self::{
         Matching, compare_contract,
     },
     matching::same_name,
-    parse::read_contract,
+    parse::read_contracts,
 };
 pub(crate) use self::{
     matching::mentions,
@@ -68,6 +68,9 @@ pub enum ContractError {
     /// It has no text.
     #[error("the pages are only pictures, such as a scan, so the text cannot be read")]
     NoText,
+    /// The conditions can be on a page without text.
+    #[error("no conditions were found, and some pages are only pictures, such as a scan")]
+    Pictures,
     /// It lacks a part of the template.
     #[error("this is not the usual template: \"{0}\" is missing")]
     OtherLayout(&'static str),
@@ -118,6 +121,8 @@ pub struct ContractTerm {
 /// What a contract says about conditions that are invoiced separately.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Contract {
+    /// Which of the tables with conditions in its file it is, from 1.
+    pub part: u32,
     /// The supplier's name.
     pub supplier: Option<String>,
     /// Its first day, counted from 1970-01-01.

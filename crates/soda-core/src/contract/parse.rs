@@ -1,17 +1,16 @@
 //! Recognises the parts of the template.
 
+mod pages;
 mod prose;
 mod rows;
 
+pub use self::pages::read_contracts;
 use self::{
     prose::{paragraphs, period},
     rows::Rows,
 };
-use super::{Contract, ContractCell, ContractError, ContractLine, ContractPage, values};
+use super::{Contract, ContractCell, ContractError, ContractLine, values};
 use crate::output::OutputKind;
-
-/// The electronic signature prints this on every page.
-const STAMP: &str = "docusign envelope";
 
 /// A part of the template starts with one of these words.
 type Heading = (&'static str, [&'static str; 2]);
@@ -89,18 +88,13 @@ fn split<'a>(
         .ok_or(ContractError::OtherLayout(heading.0))
 }
 
-/// Reads a contract that uses the template.
-pub fn read_contract(pages: &[ContractPage]) -> Result<Contract, ContractError> {
-    let own = |page: &ContractPage| page.lines.iter().any(|line| !starts(line, &[STAMP]));
-    if !pages.first().is_some_and(own) {
-        return Err(ContractError::NoText);
-    }
-    let lines: Vec<&ContractLine> = pages
-        .iter()
-        .flat_map(|page| &page.lines)
-        .filter(|line| !starts(line, &[STAMP]))
-        .collect();
-    let (title, rest) = split(&lines, ON_INVOICE)?;
+/// Reads a table with conditions and what stands below it. The supplier can
+/// be named on an earlier page.
+fn read_table(
+    earlier: &[&ContractLine],
+    lines: &[&ContractLine],
+) -> Result<Contract, ContractError> {
+    let (title, rest) = split(lines, ON_INVOICE)?;
     let (_, table) = split(rest, OFF_INVOICE)?;
     let columns = columns(rest)?;
     let (off_invoice, rest) = split(table, TOTAL)?;
@@ -121,7 +115,8 @@ pub fn read_contract(pages: &[ContractPage]) -> Result<Contract, ContractError> 
     let period = period(rest);
     let mut days = values::dates(&period).into_iter();
     Ok(Contract {
-        supplier: supplier(title),
+        part: 1,
+        supplier: supplier(title).or_else(|| supplier(earlier)),
         from: days.next(),
         until: days.next(),
         extended: period.to_lowercase().contains("automati"),

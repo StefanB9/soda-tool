@@ -1,10 +1,11 @@
 mod compare;
+mod pages;
 mod parse;
 
 use anyhow::{Context, Result};
 use rust_decimal::Decimal;
 
-use super::{ContractCell, ContractLine, ContractPage};
+use super::{Contract, ContractCell, ContractError, ContractLine, ContractPage, read_contracts};
 
 /// A contract with invented terms. A line is its height, then its cells, each
 /// with its left edge. An empty line starts a page.
@@ -113,6 +114,12 @@ fn page(text: &str) -> Result<ContractPage> {
     Ok(ContractPage {
         lines: lines.collect::<Result<_>>()?,
     })
+}
+
+/// The first contract of some pages.
+pub(super) fn read_contract(pages: &[ContractPage]) -> Result<Contract, ContractError> {
+    let first = read_contracts(pages).into_iter().next();
+    first.unwrap_or(Err(ContractError::NoText))
 }
 
 /// A share written in percent.

@@ -118,7 +118,7 @@ pub fn compare_contract(
         .enumerate()
         .filter(|(_, row)| row.supplier == supplier)
         .collect();
-    let keys = keys(&contract.terms, supplier);
+    let keys = keys(contract, supplier);
     let chosen: Vec<Vec<usize>> = keys
         .iter()
         .map(|key| {
@@ -173,14 +173,20 @@ pub fn compare_contract(
     }
 }
 
-/// The key of each condition; a second one with the same name gets a number.
-fn keys(terms: &[ContractTerm], supplier: &str) -> Vec<String> {
+/// The key of each condition; a second one with the same name gets a number,
+/// and those of a file's second table are not the first one's.
+fn keys(contract: &Contract, supplier: &str) -> Vec<String> {
     let mut seen: BTreeMap<String, u32> = BTreeMap::new();
+    let part = if contract.part > 1 {
+        format!("|part {}", contract.part)
+    } else {
+        String::new()
+    };
+    let terms = contract.terms.iter();
     terms
-        .iter()
         .map(|term| {
             let range = term.range.as_deref().unwrap_or_default();
-            let key = format!("{supplier}|{}|{range}", term.name).to_lowercase();
+            let key = format!("{supplier}|{}|{range}{part}", term.name).to_lowercase();
             let count = seen.entry(key.clone()).or_default();
             *count += 1;
             if *count == 1 {

@@ -259,6 +259,7 @@ pub(super) fn term(name: &str, range: Option<&str>, offer: Offer) -> ContractTer
 /// A contract for 2026 that goes on.
 pub(super) fn contract() -> Contract {
     Contract {
+        part: 1,
         supplier: Some("Acme".to_owned()),
         from: Some(20_454),
         until: Some(20_818),
