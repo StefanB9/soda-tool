@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
     CellChange, EntryBook, EntryCell, EntryDraft, EntryField, EntryHint, EntryProblem, EntryRow,
-    Numbers, change::old_cell, prefill::term_values,
+    Numbers, change::old_cell, day_text, prefill::term_values, reuse::have_other_days,
 };
 use crate::{
     calculate::{Level, Unit},
@@ -95,6 +95,7 @@ impl EntryBook {
         self.signed_rows(draft.get(EntryField::Supplier))
             .filter(|row| row.id() != draft.id())
             .filter(|row| plain(row.get(EntryField::Description)) == name)
+            .filter(|row| !have_other_days(draft.get(EntryField::Due), row))
             .collect()
     }
 
@@ -109,6 +110,7 @@ impl EntryBook {
         self.signed_rows(draft.get(EntryField::Supplier))
             .filter(|row| row.id() != draft.id() && !same.contains(row))
             .filter(|row| same_name(name, row.get(EntryField::Description)))
+            .filter(|row| !have_other_days(draft.get(EntryField::Due), row))
             .collect()
     }
 
@@ -156,7 +158,12 @@ impl EntryBook {
 
     /// The only condition of a contract that a draft can be.
     pub fn term_of<'a>(&self, draft: &str, contract: &'a Contract) -> Option<&'a ContractTerm> {
-        let name = self.row_with(draft)?.get(EntryField::Description);
+        let row = self.row_with(draft)?;
+        let due = contract.supplement.as_ref().and_then(|own| own.due);
+        if due.is_some_and(|due| have_other_days(&day_text(due), row)) {
+            return None;
+        }
+        let name = row.get(EntryField::Description);
         let is_same = |term: &&ContractTerm| match &term.range {
             Some(range) => {
                 same_name(name, &format!("{} - {range}", term.name))

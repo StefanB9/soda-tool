@@ -6,7 +6,7 @@ use super::{EntryBook, EntryDraft, EntryField, EntryRow, day_text};
 use crate::{
     calculate::Invoicing,
     calendar::{date, day},
-    contract::{Contract, ContractTerm, mentions, same_name},
+    contract::{Contract, ContractTerm, Supplement, mentions, plain, same_name},
     output::OutputKind,
 };
 
@@ -38,6 +38,10 @@ pub(super) fn term_values(contract: &Contract, term: &ContractTerm) -> Vec<(Entr
             Invoicing::OneOff(_) => "one-off",
         };
         values.push((EntryField::Invoicing, word.to_owned()));
+    }
+    let supplement = contract.supplement.as_ref();
+    if let Some(due) = supplement.and_then(|own| own.due) {
+        values.push((EntryField::Due, day_text(due)));
     }
     if let Some(kind) = term.kind {
         let word = match kind {
@@ -108,7 +112,16 @@ impl EntryBook {
             None => term.name.clone(),
         };
         draft.set(EntryField::Description, &name);
-        if !matches!(term.invoicing, Some(Invoicing::OneOff(_))) && !term.own_period {
+        if contract.supplement.is_some() {
+            for (field, day) in [
+                (EntryField::From, contract.from),
+                (EntryField::Until, contract.until),
+            ] {
+                if let Some(day) = day {
+                    draft.set(field, &day_text(day));
+                }
+            }
+        } else if !matches!(term.invoicing, Some(Invoicing::OneOff(_))) && !term.own_period {
             let (first, last) = self.period(contract);
             draft.set(EntryField::From, &first);
             draft.set(EntryField::Until, &last);
@@ -118,6 +131,42 @@ impl EntryBook {
             draft.set(EntryField::Identifier, identifier);
         }
         draft
+    }
+
+    /// Adds the quarter to the name of a supplementary agreement if a row of
+    /// its supplier or one of the `others` has the same name.
+    pub fn name_apart<'a>(
+        &self,
+        draft: &mut EntryDraft,
+        contract: &Contract,
+        others: impl IntoIterator<Item = &'a str>,
+    ) {
+        let supplement = contract.supplement.as_ref();
+        let (Some(quarter), Some(name)) = (
+            supplement.and_then(Supplement::quarter),
+            draft.get(EntryField::Description),
+        ) else {
+            return;
+        };
+        let own = plain(name);
+        let mut words = own.split(|c: char| !c.is_alphanumeric());
+        if words.any(|word| ["q1", "q2", "q3", "q4"].contains(&word)) {
+            return;
+        }
+        let is_same = |other: &str| {
+            let other = plain(other);
+            let rest = other.strip_prefix(&own);
+            rest.is_some_and(|rest| ["", " - q1", " - q2", " - q3", " - q4"].contains(&rest))
+        };
+        let supplier = draft.get(EntryField::Supplier).unwrap_or_default();
+        let rows = self.rows_of(supplier);
+        let mut names = rows.map(|row| row.get(EntryField::Description));
+        let is_used = names.any(is_same) || others.into_iter().any(is_same);
+        drop(names);
+        if is_used {
+            let name = format!("{name} - Q{quarter}");
+            draft.set(EntryField::Description, &name);
+        }
     }
 
     /// The part of the workbook's year in which a contract is valid.

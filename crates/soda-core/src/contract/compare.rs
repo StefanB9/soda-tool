@@ -11,7 +11,7 @@ use super::{Contract, ContractBook, ContractRow, ContractTerm, Offer, matching};
 use crate::{
     amount::amount_text,
     calculate::{Invoicing, Unit},
-    calendar::date,
+    calendar::{date, day_text},
     output::OutputKind,
 };
 
@@ -32,6 +32,8 @@ pub enum Aspect {
     Currency,
     /// When it is invoiced.
     Invoicing,
+    /// The day of a one-off.
+    Due,
     /// Price reduction or service.
     Kind,
     /// Whether it goes on after the contract's last day.
@@ -129,7 +131,7 @@ pub fn compare_contract(
             own.map(|(index, _)| *index).collect()
         })
         .collect();
-    let found = matching::find(&contract.terms, &rows, &chosen);
+    let found = matching::find(contract, &rows, &chosen);
     let named: BTreeSet<usize> = found
         .iter()
         .flat_map(|found| found.rows.iter().chain(&found.possible))
@@ -137,6 +139,8 @@ pub fn compare_contract(
         .collect();
     let unmentioned = rows
         .iter()
+        // An agreement only adds to the contract that has the others.
+        .filter(|_| contract.supplement.is_none())
         .filter(|(index, row)| row.counts && !named.contains(index))
         .map(|(index, _)| *index)
         .collect();
@@ -177,7 +181,11 @@ pub fn compare_contract(
 /// and those of a file's second table are not the first one's.
 fn keys(contract: &Contract, supplier: &str) -> Vec<String> {
     let mut seen: BTreeMap<String, u32> = BTreeMap::new();
-    let part = if contract.part > 1 {
+    let part = if let Some(own) = &contract.supplement {
+        // Several can have the same title.
+        let number = own.number.as_deref().unwrap_or_default();
+        format!("|agreement {number}|{}", own.date)
+    } else if contract.part > 1 {
         format!("|part {}", contract.part)
     } else {
         String::new()
@@ -254,6 +262,9 @@ fn compare_row(
             answer(row.interpolated),
         );
         both.push(own);
+    }
+    if let Some(own) = &contract.supplement {
+        both.push((Aspect::Due, own.due.map(day_text), row.due.map(day_text)));
     }
     // What happens once or has a period of its own is not extended.
     if !term.own_period && !matches!(term.invoicing, Some(Invoicing::OneOff(_))) {

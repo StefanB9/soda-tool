@@ -59,7 +59,7 @@ pub use crate::{
     contract::{
         Aspect, Contract, ContractBook, ContractCell, ContractCheck, ContractChoices,
         ContractCondition, ContractDifference, ContractError, ContractLine, ContractPage,
-        ContractRow, ContractTerm, MatchedRow, Matching, Offer, compare_contract,
+        ContractRow, ContractTerm, MatchedRow, Matching, Offer, Supplement, compare_contract,
         read_contract_book, read_contracts, same_name, suggest_contract_supplier,
     },
     country::Country,

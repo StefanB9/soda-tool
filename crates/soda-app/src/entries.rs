@@ -307,6 +307,15 @@ impl EntryList {
             .map(|entry| entry.id)
     }
 
+    /// The names of a supplier's new conditions, apart from a contract's own.
+    pub(crate) fn names_of(&self, supplier: &str, origin: &str) -> impl Iterator<Item = &str> {
+        let entries = self.saved.entries.iter();
+        entries
+            .filter(move |entry| entry.origin != origin)
+            .filter(move |entry| entry.draft.get(EntryField::Supplier) == Some(supplier))
+            .filter_map(|entry| entry.draft.get(EntryField::Description))
+    }
+
     /// The new condition that replaces a row.
     pub(crate) fn replacing(&self, id: &str) -> Option<i64> {
         let mut entries = self.saved.entries.iter();

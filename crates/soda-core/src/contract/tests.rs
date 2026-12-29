@@ -1,6 +1,7 @@
 mod compare;
 mod pages;
 mod parse;
+mod supplement;
 
 use anyhow::{Context, Result};
 use rust_decimal::Decimal;

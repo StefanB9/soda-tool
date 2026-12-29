@@ -2,25 +2,93 @@
 
 use super::{
     super::{Contract, ContractError, ContractLine, ContractPage},
-    BASE, CURRENCY, FOOTNOTES, OFF_INVOICE, ON_INVOICE, TOTAL, read_table, starts,
+    BASE, CURRENCY, FOOTNOTES, OFF_INVOICE, ON_INVOICE, TOTAL, read_table, starts, supplement,
 };
 
 /// The electronic signature prints this on every page.
 const STAMP: &str = "docusign envelope";
 
+/// A page with its number.
+type Page<'a> = (usize, &'a ContractPage);
+
 /// Reads every table with conditions that uses the template, from top to
-/// bottom, or says why one cannot be read. There is always at least one
-/// result.
+/// bottom, and then the supplementary agreements, or says why one cannot be
+/// read. There is always at least one result.
 pub fn read_contracts(pages: &[ContractPage]) -> Vec<Result<Contract, ContractError>> {
+    let (others, agreements) = split_agreements(pages);
+    if agreements.is_empty() {
+        return read_tables(&others);
+    }
+    let mut agreements: Vec<_> = agreements
+        .iter()
+        .map(|lines| supplement::read(lines))
+        .collect();
+    let mut found = read_tables(&others);
+    // Other pages, such as an attachment, need no conditions.
+    if let [Err(error)] = found.as_slice() {
+        let is_unread = matches!(error, ContractError::OtherLayout(part) if *part != ON_INVOICE.0);
+        if !is_unread && *error != ContractError::Letters {
+            found.clear();
+            let pictures = others
+                .iter()
+                .filter(|(_, page)| own_lines(page).next().is_none());
+            let first = agreements.iter_mut().find_map(|one| one.as_mut().ok());
+            if let Some(first) = first {
+                first
+                    .to_read
+                    .extend(pictures.map(|(number, _)| picture(*number)));
+            }
+        }
+    }
+    found.append(&mut agreements);
+    found
+}
+
+fn own_lines(page: &ContractPage) -> impl Iterator<Item = &ContractLine> {
+    page.lines.iter().filter(|line| !starts(line, &[STAMP]))
+}
+
+fn picture(number: usize) -> String {
+    format!("Page {number} is empty or only a picture. Check it yourself.")
+}
+
+/// Takes the lines of each supplementary agreement out of the pages.
+fn split_agreements(pages: &[ContractPage]) -> (Vec<Page<'_>>, Vec<Vec<&ContractLine>>) {
+    let mut others = Vec::new();
+    let mut agreements: Vec<Vec<&ContractLine>> = Vec::new();
+    for (number, page) in (1..).zip(pages) {
+        let goes_on = agreements
+            .last()
+            .is_some_and(|own| !supplement::is_complete(own));
+        let has_text = own_lines(page).next().is_some();
+        let is_agreement = page.lines.iter().any(supplement::is_heading);
+        if !is_agreement && (!goes_on || !has_text) {
+            others.push((number, page));
+            continue;
+        }
+        for line in own_lines(page) {
+            if supplement::is_heading(line) {
+                agreements.push(Vec::new());
+            }
+            // What stands above the first heading is a letterhead.
+            if let Some(own) = agreements.last_mut() {
+                own.push(line);
+            }
+        }
+    }
+    (others, agreements)
+}
+
+fn read_tables(pages: &[Page<'_>]) -> Vec<Result<Contract, ContractError>> {
     let mut lines: Vec<&ContractLine> = Vec::new();
     // Where each page starts.
     let mut starts_at = Vec::with_capacity(pages.len());
     let mut pictures = Vec::new();
-    for (number, page) in (1..).zip(pages) {
+    for (number, page) in pages {
         starts_at.push(lines.len());
-        lines.extend(page.lines.iter().filter(|line| !starts(line, &[STAMP])));
+        lines.extend(own_lines(page));
         if starts_at.last() == Some(&lines.len()) {
-            pictures.push(number);
+            pictures.push(*number);
         }
     }
     if lines.is_empty() {
@@ -66,9 +134,7 @@ pub fn read_contracts(pages: &[ContractPage]) -> Vec<Result<Contract, ContractEr
     }
     // Such a page can have conditions as well.
     if let Some(first) = found.iter_mut().find_map(|contract| contract.as_mut().ok()) {
-        let notes = pictures
-            .iter()
-            .map(|page| format!("Page {page} is empty or only a picture. Check it yourself."));
+        let notes = pictures.into_iter().map(picture);
         first.to_read.splice(0..0, notes);
     }
     found

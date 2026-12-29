@@ -6,6 +6,7 @@ mod entries;
 mod new_suppliers;
 mod outputs;
 mod reporting;
+mod supplements;
 mod tickets;
 
 use std::path::PathBuf;

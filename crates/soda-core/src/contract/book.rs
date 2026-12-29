@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use rust_decimal::Decimal;
 
-use super::{Contract, Offer};
+use super::{Contract, Offer, values::day_of};
 use crate::{
     calculate::{Invoicing, Level, Unit},
     check::{head_row, is_active, is_condition, number},
@@ -40,6 +40,8 @@ pub struct ContractRow {
     pub currency: String,
     /// When it is invoiced.
     pub invoicing: Option<Invoicing>,
+    /// The day of a one-off, counted from 1970-01-01.
+    pub due: Option<u32>,
     /// Price reduction or service.
     pub kind: Option<OutputKind>,
     /// The share rises evenly between two levels.
@@ -120,6 +122,8 @@ pub fn read_contract_book(grid: &impl Grid) -> Result<ContractBook, CoreError> {
     let identifier = headers.named("Identifier (for match only)")?;
     let currency = headers.named("Currency (manual)")?;
     let invoicing = headers.named("Invoicing")?;
+    // Only one-offs need it.
+    let due = headers.find("Condition date (one-off)");
     let kind = headers.named("Considered as…")?;
     let validity = headers.named("Validity")?;
     let agreement = headers.named("status of agreement (categorisation)")?;
@@ -160,6 +164,7 @@ pub fn read_contract_book(grid: &impl Grid) -> Result<ContractBook, CoreError> {
             }),
             currency: text(currency),
             invoicing: Invoicing::read(&text(invoicing), None),
+            due: due.and_then(|column| day_of(&text(column))),
             kind: match text(kind).as_str() {
                 "Service" => Some(OutputKind::Service),
                 "Purchase Price Reduction" => Some(OutputKind::PriceReduction),

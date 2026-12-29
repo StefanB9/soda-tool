@@ -17,6 +17,7 @@ Found while using the app. The first four are planned in
 | 10 | New rows | The suggested number is the next one, not the first free block | Built |
 | 11 | App | The program has no icon and no name of its own | Built |
 | 12 | Contracts, new rows | An existing number is not suggested although it can stay | Built |
+| 13 | Contracts | New: read supplementary agreements | Built |
 
 ## 1. 0 is not the same as empty in `Manual Entries`
 
@@ -337,3 +338,29 @@ later conditions stay close to those already listed for it.
 overwritten, so every number stays in one row.
 
 **Built (2026-12-29),** as planned in [stage 12](plan/12-reuse-numbers.md).
+
+## 13. Supplementary agreements
+
+**Found:** 2026-12-29, with four signed examples.
+
+**What happens:** the app refuses them, because the table "Conditions I" is missing.
+
+**What they look like**
+
+- One page with one condition: title, description, service or price reduction marked with "x",
+  invoice date, net amount and comments. They have a number of their own and add to a contract that
+  stays valid.
+- Several of them can have the same title and only differ in the invoice date.
+- An invoice date can be a day that does not exist, such as the 31st of a month with 30 days.
+
+**Expected:** each one is read as a one-off condition and can be compared and entered like those of a
+contract. The supplier's other rows are not reported as missing in the contract.
+
+**To consider**
+
+- With the same title, the rule for exactly the same name (issue 12) would overwrite the row of the
+  agreement before. The name needs something that tells them apart.
+
+**Decided:** the quarter is added to the name only if the invoice date clearly shows it and the title
+is used more than once. The same description in several rows is fine. Built as described in
+[plan 13](plan/13-supplementary-agreements.md).

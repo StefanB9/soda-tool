@@ -15,10 +15,14 @@ impl Harness<'_> {
         let book = self.dir.file("contracts.xlsx", book)?;
         let contract = self.dir.file("acme.pdf", &pdf(CONTRACT)?)?;
         let broken = self.dir.file("broken.pdf", b"no PDF")?;
+        self.contract_files(book, vec![contract, broken])
+    }
+
+    /// Opens files next to a workbook.
+    pub(super) fn contract_files(&mut self, book: PathBuf, files: Vec<PathBuf>) -> Result<()> {
         self.choose("open-workbook", book)?;
         self.click("open-contracts")?;
-        self.cx
-            .simulate_path_prompt_response(|_| Some(vec![contract, broken]));
+        self.cx.simulate_path_prompt_response(|_| Some(files));
         self.cx.run_until_parked();
         Ok(())
     }

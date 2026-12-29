@@ -55,9 +55,13 @@ impl ContractsPage {
             return Vec::new();
         };
         let conditions = conditions.into_iter();
+        let names = list.other_titles();
         conditions
             .map(|condition| {
                 let mut draft = book.prefill(contract, &condition.term, supplier);
+                let names = names.iter().copied();
+                let names = names.chain(entries.names_of(supplier, &condition.key));
+                book.name_apart(&mut draft, contract, names);
                 if list.is_unsigned() {
                     draft.set(EntryField::Signed, "no");
                 }

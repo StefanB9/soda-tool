@@ -153,6 +153,19 @@ impl ContractList {
         Some(contract.supplier.as_deref().unwrap_or(&file.name))
     }
 
+    /// The titles of the same supplier's other supplementary agreements.
+    pub(crate) fn other_titles(&self) -> Vec<&str> {
+        let supplier = self.contract().and_then(|own| own.supplier.as_deref());
+        let files = self.files.iter().enumerate();
+        files
+            .filter(|(index, _)| *index != self.current)
+            .filter_map(|(_, file)| file.contract.as_ref().ok())
+            .filter(|own| own.supplement.is_some() && own.supplier.as_deref() == supplier)
+            .flat_map(|own| &own.terms)
+            .map(|term| term.name.as_str())
+            .collect()
+    }
+
     /// The name of the contract's file.
     pub(crate) fn file_name(&self) -> Option<&str> {
         self.files.get(self.current).map(|file| file.name.as_str())

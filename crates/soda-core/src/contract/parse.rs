@@ -3,6 +3,7 @@
 mod pages;
 mod prose;
 mod rows;
+mod supplement;
 
 pub use self::pages::read_contracts;
 use self::{
@@ -120,6 +121,7 @@ fn read_table(
         from: days.next(),
         until: days.next(),
         extended: period.to_lowercase().contains("automati"),
+        supplement: None,
         terms,
         to_read,
     })

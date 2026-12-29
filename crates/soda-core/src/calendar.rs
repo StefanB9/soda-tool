@@ -60,6 +60,13 @@ pub(crate) fn day(year: u16, month: u8, day: u8) -> Option<u32> {
     ((found_month, found_day) == (month, day)).then_some(found)
 }
 
+/// A day such as "31.12.2026".
+pub(crate) fn day_text(day: u32) -> String {
+    date(day).map_or_else(String::new, |(year, month, day)| {
+        format!("{day:02}.{month:02}.{year}")
+    })
+}
+
 /// The last day of a month.
 pub(crate) fn last_day(year: u16, month: u8) -> Option<u32> {
     (28..=31).rev().find_map(|last| day(year, month, last))
