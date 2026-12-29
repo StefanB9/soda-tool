@@ -294,8 +294,11 @@ contract are then listed as new and can be entered, prefilled from the contract.
 
 **Expected:** the first free block that is large enough for all conditions entered together.
 
-**Open:** whether this is only for suppliers without rows, or for all. Low numbers can also be free
-only because last year's workbook used them; the app does not know that workbook.
+**Decided (2026-12-29):** only for suppliers without rows. Suppliers with rows keep getting the free
+numbers closest to their own.
+
+**Known:** low numbers can be free only because last year's workbook used them; the app does not know
+that workbook.
 
 ## 11. An icon and a name
 
