@@ -16,6 +16,7 @@ Found while using the app. The first four are planned in
 | 9 | Contracts | Files with several pages: a second table with conditions is not read, and nobody is told | Built |
 | 10 | New rows | The suggested number is the next one, not the first free block | Built |
 | 11 | App | The program has no icon and no name of its own | Built |
+| 12 | Contracts, new rows | An existing number is not suggested although it can stay | Open |
 
 ## 1. 0 is not the same as empty in `Manual Entries`
 
@@ -312,3 +313,24 @@ later conditions stay close to those already listed for it.
 **Expected:** an icon of its own and a good name.
 
 **Built (2026-12-29):** the app is called "Baking SODA" and has an orange icon with a box and an "S".
+
+## 12. Existing numbers are not reused
+
+**Found:** 2026-12-29, while entering real conditions.
+
+**Expected:** a condition keeps an existing number of the supplier if
+
+- the name is exactly the same, or
+- nothing was invoiced for that number yet, even if the name is different.
+
+**What happens** (from reading the code)
+
+- If the contract names a product range and the terms changed, a row with exactly the same name is
+  only listed as a possible one (`soda-core/src/contract/matching.rs`, `fit`). The app does not say
+  that its number stays, and "Enter it as a new row" gives a new one.
+- For a different name the app recommends a new number. It never looks at whether the old one was
+  invoiced (`soda-app/src/contracts_page/enter.rs`, `row_steps`). It only warns if it was.
+- A signed draft can take over a signed row with the same or a similar name, but not one with a
+  different name that was never invoiced.
+
+**Open:** whether "nothing invoiced" is about all years or only the workbook's.
