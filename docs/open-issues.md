@@ -11,6 +11,7 @@ Found while using the app. The first four are planned in
 | 4 | New conditions | New: cover the tracking of conditions that come in by Jira ticket | Built |
 | 5 | Tickets | No option for a contract that is not a condition agreement or has nothing to enter | Built |
 | 6 | Tickets, contracts, new rows, written files | A ticket's key cannot be clicked to open the ticket | Built |
+| 7 | Tickets | Tickets can belong to last year's workbook, but the page only knows one workbook | Open |
 
 ## 1. 0 is not the same as empty in `Manual Entries`
 
@@ -194,3 +195,24 @@ of the tickets with "no" was checked by a colleague.
 - In written files: the colleagues' file, and in the file with the new conditions the sheets "New
   rows" and "Changes". New rows are now pasted with "Formulas" instead of "Values", because "Values"
   would turn the link into a text.
+
+## 7. Tickets that belong to last year's workbook
+
+**Found:** 2026-12-29, on the tickets page.
+
+**Today:** each year has its own master workbook. The tickets page looks for a ticket's rows only in
+the one workbook that is open.
+
+**What happens** (from reading the code, not yet reproduced in a test)
+
+- A ticket whose rows are in last year's workbook looks as if it had none. Depending on its status,
+  it is listed as still to enter, or the app asks whether it was signed or cancelled.
+- Opening last year's workbook instead turns this around: this year's tickets then look as if they
+  had no rows. The app also remembers which tickets had rows in the last workbook opened, so
+  switching between the two can set a wrong day of entry.
+
+**Expected:** the page handles tickets of both years, and a ticket with rows in last year's workbook
+is not listed as missing.
+
+**To decide:** whether the app only looks up rows in last year's workbook, or also prepares new rows
+for it.
