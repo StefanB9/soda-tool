@@ -20,6 +20,7 @@ use crate::{
     no_entry::no_entry_buttons,
     panel::line,
     text,
+    ticket_link::ticket_link,
     tickets::{Ticket, open_drafts, step_text},
 };
 
@@ -87,7 +88,11 @@ impl TicketsPage {
             .child(
                 v_flex()
                     .gap_1()
-                    .child(div().text_base().child(ticket.key.to_owned()))
+                    .child(h_flex().text_base().child(ticket_link(
+                        "tickets-open-shown",
+                        ticket.key,
+                        list.links(),
+                    )))
                     .child(summary),
             )
             .child(
@@ -360,9 +365,13 @@ impl TicketsPage {
             let (file, own) = (one.clone(), one.clone());
             h_flex()
                 .gap_2()
+                .child(ticket_link(
+                    ("tickets-open-conflict", index),
+                    &one.key,
+                    list.links(),
+                ))
                 .child(div().flex_1().min_w_0().child(format!(
-                    "{}, {}: here \"{known}\", in the file \"{}\"",
-                    one.key,
+                    "{}: here \"{known}\", in the file \"{}\"",
                     list.checker(one.place),
                     check_text(&one.read)
                 )))

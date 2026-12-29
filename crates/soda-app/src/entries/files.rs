@@ -29,6 +29,10 @@ pub(crate) fn new_cell(cell: &EntryCell) -> NewCell {
         EntryCell::Number(number) => NewCell::Number(*number),
         EntryCell::Share(share) => NewCell::Share(*share),
         EntryCell::Text(text) => NewCell::Text(text.clone()),
+        EntryCell::Link { text, url } => NewCell::Link {
+            text: text.clone(),
+            url: url.clone(),
+        },
         EntryCell::Day(day) => NewCell::Day(*day),
     }
 }
@@ -41,7 +45,9 @@ fn is_same(cell: &EntryCell, found: Option<&StoredValue>) -> bool {
             EntryCell::Number(number) | EntryCell::Share(number),
             Some(StoredValue::Number(found)),
         ) => number.round_dp(12) == found.round_dp(12),
-        (EntryCell::Text(text), Some(StoredValue::Text(found))) => text == found,
+        (EntryCell::Text(text) | EntryCell::Link { text, .. }, Some(StoredValue::Text(found))) => {
+            text == found
+        }
         (EntryCell::Day(day), Some(StoredValue::Number(found))) => {
             *found == (day + EXCEL_TO_1970).into()
         }
@@ -116,7 +122,7 @@ pub(crate) fn write_entries(day: u32, bytes: &[u8], folder: &Path) -> Result<Pat
 #[cfg(test)]
 pub(crate) mod test_support {
     use anyhow::Result;
-    use rust_xlsxwriter::Workbook as Writer;
+    use rust_xlsxwriter::{Formula, Workbook as Writer};
 
     use crate::book::test_support::fill;
 
@@ -260,11 +266,14 @@ pub(crate) mod test_support {
         lines.extend(rows.iter().map(Vec::as_slice));
         lines.push(&["", "_TEMP", "XXXX"]);
         let mut writer = Writer::new();
-        fill(
-            writer.add_worksheet().set_name("Combined - Details")?,
-            0,
-            &lines,
-        )?;
+        let conditions = writer.add_worksheet().set_name("Combined - Details")?;
+        fill(conditions, 0, &lines)?;
+        for (row, line) in (0..).zip(&lines).skip(3) {
+            if let Some(key) = line.first().filter(|key| !key.is_empty()) {
+                let link = format!("HYPERLINK(\"https://tickets.example/\"&\"{key}\",\"{key}\")");
+                conditions.write_formula(row, 0, Formula::new(link).set_result(*key))?;
+            }
+        }
         let figures: [&[&str]; 2] = [
             &[
                 "Contractor",

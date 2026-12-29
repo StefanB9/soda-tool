@@ -10,6 +10,7 @@ Found while using the app. The first four are planned in
 | 3 | Supplier reports | New: track which reports have arrived and which are missing | Built |
 | 4 | New conditions | New: cover the tracking of conditions that come in by Jira ticket | Built |
 | 5 | Tickets | No option for a contract that is not a condition agreement or has nothing to enter | Built |
+| 6 | Tickets, contracts, new rows, written files | A ticket's key cannot be clicked to open the ticket | Built |
 
 ## 1. 0 is not the same as empty in `Manual Entries`
 
@@ -177,3 +178,19 @@ of the tickets with "no" was checked by a colleague.
 - If the ticket has rows all the same, it is listed under "Findings" until the user takes the
   answer back or the rows are gone.
 - Tickets that were already "no" stay done, without a reason.
+
+## 6. A ticket's key does not open the ticket
+
+**Found:** 2026-12-29, on the tickets page.
+
+**Expected:** wherever a ticket's key is shown, a click opens the ticket, as in the workbook.
+
+**Built**
+
+- The address is not in the code or in a setting: the app takes it from the `HYPERLINK` formulas in
+  the workbook's ticket column. The lowest link counts. A workbook without links shows plain texts.
+- In the app: the list and panel of the tickets page, checks that differ, the contracts page, the
+  form of a new row, and changes of the ticket's cell.
+- In written files: the colleagues' file, and in the file with the new conditions the sheets "New
+  rows" and "Changes". New rows are now pasted with "Formulas" instead of "Values", because "Values"
+  would turn the link into a text.

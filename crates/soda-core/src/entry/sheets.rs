@@ -46,7 +46,7 @@ fn wide(width: usize, cells: BTreeMap<u32, EntryCell>) -> Vec<EntryCell> {
     row
 }
 
-fn change_line(change: &CellChange, why: &str) -> Vec<EntryCell> {
+fn change_line(book: &EntryBook, change: &CellChange, why: &str) -> Vec<EntryCell> {
     vec![
         text("Change the cell"),
         text(CONDITIONS),
@@ -55,7 +55,7 @@ fn change_line(change: &CellChange, why: &str) -> Vec<EntryCell> {
         text(&change.header),
         text(&change.id),
         change.old.clone(),
-        change.new.clone(),
+        book.linked(change.column, change.new.clone()),
         text(why),
     ]
 }
@@ -98,6 +98,10 @@ fn line_range(first: u32, count: u32) -> String {
 pub(super) const CANCELLED: &str = "Cancel, Old";
 
 const PASTE: &str = "Paste Special with Values and Skip blanks";
+
+/// The links to the tickets are formulas, which "Values" would turn into
+/// texts. Everything else in these rows is a value either way.
+const PASTE_ROWS: &str = "Paste Special with Formulas and Skip blanks";
 
 /// Why a listed cell changes.
 fn why(change: &CellChange, changes: &[CellChange], signed: &[SignedDraft]) -> String {
@@ -177,7 +181,7 @@ pub fn entry_file(
     steps.extend(
         changes
             .iter()
-            .map(|change| change_line(change, &why(change, changes, signed))),
+            .map(|change| change_line(book, change, &why(change, changes, signed))),
     );
     let mut cancelled = BTreeSet::new();
     // The drafts by where they belong; the first place is the lowest.
@@ -193,7 +197,7 @@ pub fn entry_file(
         if !replaced.is_empty() && cancelled.insert(replaced) {
             let why = format!("Replaced by {}", get(EntryField::Number));
             let own = book.cancel(replaced, day);
-            steps.extend(own.iter().map(|change| change_line(change, &why)));
+            steps.extend(own.iter().map(|change| change_line(book, change, &why)));
         }
         let place = (book.place(supplier), supplier);
         places.entry(place).or_default().push(cells);
@@ -218,7 +222,8 @@ pub fn entry_file(
         let first = u32::try_from(rows.len()).unwrap_or(u32::MAX - 1) + 1;
         let count = u32::try_from(own.len()).unwrap_or(1);
         let what = format!(
-            "Insert {} of row {} below row {below}, then paste {} of \"New rows\" there: {PASTE}",
+            "Insert {} of row {} below row {below}, then paste {} of \"New rows\" there: \
+             {PASTE_ROWS}",
             copies(count),
             template,
             line_range(first, count),
@@ -230,7 +235,7 @@ pub fn entry_file(
             below,
             &format!("New conditions of {supplier}"),
         ));
-        rows.extend(own.into_iter().map(|cells| wide(book.headers.len(), cells)));
+        rows.extend(own.into_iter().map(|cells| book.new_row(cells)));
     }
     if let Ok(count @ 1..) = u32::try_from(figures.len() - 1) {
         let last = book.figures.last_row;
@@ -277,6 +282,13 @@ pub fn entry_file(
 }
 
 impl EntryBook {
+    /// A new condition's line, with a link to its ticket.
+    fn new_row(&self, cells: BTreeMap<u32, EntryCell>) -> Vec<EntryCell> {
+        let cells = cells.into_iter();
+        let cells = cells.map(|(column, cell)| (column, self.linked(column, cell)));
+        wide(self.headers.len(), cells.collect())
+    }
+
     /// The line of the manual figures that a draft needs.
     fn figure_line(&self, draft: &EntryDraft) -> Vec<EntryCell> {
         let own = &self.figures;

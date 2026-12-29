@@ -2,12 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{EntryDraft, EntryField, Numbers, numbers::split, uses::uses};
+use super::{EntryCell, EntryDraft, EntryField, Numbers, numbers::split, uses::uses};
 use crate::{
     check::{head_row, header, is_condition},
     error::CoreError,
     headers::Headers,
     layout::{Grid, Value, quarter_header, text},
+    ticket::{TicketLinks, read_ticket_links},
 };
 
 /// The number of the row that new conditions are copied from.
@@ -161,6 +162,8 @@ pub struct EntryBook {
     pub(super) figures: Figures,
     /// The cells whose formulas use a draft's row, by that row.
     pub(super) uses: BTreeMap<u32, Vec<String>>,
+    /// Where the tickets are.
+    pub(super) links: TicketLinks,
 }
 
 /// The letters a draft's number starts with.
@@ -253,6 +256,7 @@ pub fn read_entry_book(
         figures: read_figures(figures, year)?,
         columns,
         uses: BTreeMap::new(),
+        links: read_ticket_links(conditions),
     };
     let drafts = book.drafts().map(|row| row.row).collect();
     book.uses = uses(conditions, head + 1, &drafts);
@@ -325,6 +329,20 @@ impl EntryBook {
     /// The year its conditions are for.
     pub fn year(&self) -> u16 {
         self.year
+    }
+
+    /// Where the tickets are.
+    pub fn links(&self) -> &TicketLinks {
+        &self.links
+    }
+
+    /// A cell for a column; a ticket's key becomes a link.
+    pub fn linked(&self, column: u32, cell: EntryCell) -> EntryCell {
+        if self.columns.plain.get(&EntryField::Ticket) == Some(&column) {
+            cell.linked(&self.links)
+        } else {
+            cell
+        }
     }
 
     /// The numbers of its conditions.

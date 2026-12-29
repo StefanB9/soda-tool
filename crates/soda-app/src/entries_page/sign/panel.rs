@@ -19,7 +19,7 @@ use soda_core::{
 };
 
 use super::{EntriesView, SignForm, Target, free, row_name};
-use crate::entries::EntryList;
+use crate::{entries::EntryList, ticket_link::new_value};
 
 /// A cell's text; an empty one is named.
 fn shown(cell: &EntryCell) -> String {
@@ -29,19 +29,26 @@ fn shown(cell: &EntryCell) -> String {
     }
 }
 
-fn change_lines(changes: &[CellChange]) -> Vec<Div> {
+fn change_lines(id: &'static str, changes: &[CellChange], book: &EntryBook) -> Vec<Div> {
     changes
         .iter()
-        .map(|change| {
+        .enumerate()
+        .map(|(index, change)| {
+            let new = book.linked(change.column, change.new.clone());
+            let old = format!("{} →", shown(&change.old));
             h_flex()
                 .gap_2()
                 .items_start()
                 .child(div().w_40().flex_none().child(change.header.clone()))
-                .child(div().flex_1().min_w_0().child(format!(
-                    "{} → {}",
-                    shown(&change.old),
-                    shown(&change.new)
-                )))
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .flex_wrap()
+                        .gap_1()
+                        .child(old)
+                        .child(new_value((id, index), new)),
+                )
         })
         .collect()
 }
@@ -166,7 +173,7 @@ impl EntriesView {
                 .border_t_1()
                 .border_color(border)
                 .child(div().text_color(muted).child("What changes"))
-                .children(change_lines(&changes))
+                .children(change_lines("sign-open-change", &changes, book))
                 .children(is_deleted.then(|| {
                     div()
                         .id("sign-deletes")
@@ -254,7 +261,7 @@ impl EntriesView {
             .gap_1()
             .text_color(warning)
             .child("The signed contract differs from the draft and is used:")
-            .children(change_lines(&changes));
+            .children(change_lines("sign-open-difference", &changes, book));
         div().child(differs)
     }
 

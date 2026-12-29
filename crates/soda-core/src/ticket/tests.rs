@@ -398,7 +398,7 @@ fn test_colleagues_see_why_nothing_was_entered() {
             purchaser: "",
             step: "",
         };
-        let rows = overview_rows(&[line]);
+        let rows = overview_rows(&[line], &TicketLinks::default());
         let cells = rows.first().map(|row| row.iter().map(ToString::to_string));
         let cells: Vec<String> = cells.into_iter().flatten().collect();
         (cells.get(10).cloned(), cells.get(12).cloned())
@@ -476,7 +476,7 @@ proptest! {
             purchaser: "",
             step: "",
         }).collect();
-        let rows = overview_rows(&lines);
+        let rows = overview_rows(&lines, &TicketLinks::default());
         prop_assert!(rows.iter().all(|row| row.len() == OVERVIEW_HEAD.len()));
         let cells: Vec<Vec<String>> = rows.iter().map(|row| {
             row.iter().map(|cell| match cell {

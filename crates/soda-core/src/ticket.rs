@@ -2,6 +2,7 @@
 //! what has to be done.
 
 mod export;
+mod link;
 mod no_entry;
 mod overview;
 mod rows;
@@ -11,6 +12,7 @@ mod write;
 
 pub use self::{
     export::read_ticket_export,
+    link::{TicketLinks, read_ticket_links},
     no_entry::NoEntry,
     overview::{Overview, TakenOver, read_overview, take_over, tickets_of},
     rows::{TicketRow, read_ticket_rows},

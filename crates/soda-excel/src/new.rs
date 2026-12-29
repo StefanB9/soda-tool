@@ -20,6 +20,13 @@ pub enum NewCell {
     Share(Decimal),
     /// A text, even if it looks like a number.
     Text(String),
+    /// A text that opens an address, as a `HYPERLINK` formula.
+    Link {
+        /// The text.
+        text: String,
+        /// The address.
+        url: String,
+    },
     /// A day, counted from 1970-01-01.
     Day(u32),
     /// A formula, without the leading "=". Excel calculates it when it opens
@@ -46,6 +53,7 @@ pub fn new_workbook(sheets: &[NewSheet<'_>]) -> Result<Vec<u8>> {
     let bold_amount = amount.clone().set_bold();
     let date = Format::new().set_num_format("dd.mm.yyyy");
     let share = Format::new().set_num_format("0.00##%");
+    let link = Format::new().set_hyperlink();
     let mut book = Workbook::new();
     for new in sheets {
         let sheet = book
@@ -77,6 +85,13 @@ pub fn new_workbook(sheets: &[NewSheet<'_>]) -> Result<Vec<u8>> {
                     }
                     NewCell::Text(text) => {
                         sheet.write_string_with_format(row, column, text, format)?;
+                    }
+                    NewCell::Link { text, url } => {
+                        let quoted = |text: &str| text.replace('"', "\"\"");
+                        let formula =
+                            format!("HYPERLINK(\"{}\",\"{}\")", quoted(url), quoted(text));
+                        let formula = Formula::new(formula).set_result(text);
+                        sheet.write_formula_with_format(row, column, formula, &link)?;
                     }
                     NewCell::Formula(text) => {
                         let formula = Formula::new(text);
@@ -113,6 +128,10 @@ mod tests {
                 NewCell::Amount(Decimal::new(-1_234_567, 2)),
                 NewCell::Share(Decimal::new(412, 4)),
                 NewCell::Formula("COUNTA(A1:A2)".to_owned()),
+                NewCell::Link {
+                    text: "ABC-1".to_owned(),
+                    url: "https://a.example/ABC-1".to_owned(),
+                },
             ],
         ];
         let sheets = [
@@ -144,6 +163,14 @@ mod tests {
         assert_eq!(
             formula.and_then(|cell| cell.formula.clone()),
             Some(StoredFormula::Own("COUNTA(A1:A2)".to_owned()))
+        );
+        assert_eq!(value("G2"), Some(StoredValue::Text("ABC-1".to_owned())));
+        let link = "G2".parse().ok().and_then(|at| cells.get(at));
+        assert_eq!(
+            link.and_then(|cell| cell.formula.clone()),
+            Some(StoredFormula::Own(
+                r#"HYPERLINK("https://a.example/ABC-1","ABC-1")"#.to_owned()
+            ))
         );
         assert_eq!(value("B2"), Some(StoredValue::Text("0107".to_owned())));
         assert_eq!(value("E2"), Some(StoredValue::Number(Decimal::new(412, 4))));

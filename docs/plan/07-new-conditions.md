@@ -39,7 +39,7 @@ to a small Excel file that is pasted into the master.
 
 ## Open risk
 
-Pasting into the master (insert a copy of the template row, then Paste Special with Values and Skip
+Pasting into the master (insert a copy of the template row, then Paste Special with Formulas and Skip
 blanks) can only be tested in Excel.
 
 ## Not included

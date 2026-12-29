@@ -45,7 +45,7 @@ fn cell_texts(cell: &EntryCell) -> (&'static str, String) {
         EntryCell::Empty => ("empty", String::new()),
         EntryCell::Number(number) => ("number", number.to_string()),
         EntryCell::Share(share) => ("share", share.to_string()),
-        EntryCell::Text(text) => ("text", text.clone()),
+        EntryCell::Text(text) | EntryCell::Link { text, .. } => ("text", text.clone()),
         EntryCell::Day(day) => ("day", day.to_string()),
     }
 }
