@@ -218,4 +218,10 @@ is not listed as missing.
 looks up rows there, it also prepares new rows and "Now signed" for it. It has to know which
 workbook a ticket belongs to and must not mix the two in the written files.
 
-**To decide:** how the app knows which year a ticket belongs to.
+**Decided (2026-12-29):** the app suggests the year and the user can change it. Rows in one of the two
+workbooks decide first, then the start date of the contract once it was opened. If neither is known,
+the app asks.
+
+**To decide:** whether one ticket can need rows in both workbooks.
+
+**Needed for the plan:** a copy of last year's workbook, to compare its columns with this year's.
