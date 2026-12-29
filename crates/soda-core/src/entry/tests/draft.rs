@@ -132,6 +132,11 @@ fn test_numbers_stay_close_to_the_suppliers_own() {
     );
     assert_eq!(suggest("WKZ", &[], 9_999), None);
     assert!(numbers.has("Temp-0092") && !numbers.has("WKZ-9012"));
+    let mut fewer = numbers.clone();
+    for id in ["Temp-92", "WKZ-9012", "other"] {
+        fewer.remove(id);
+    }
+    assert!(!fewer.has("Temp-0092") && fewer.has("WKZ-9011"));
 }
 
 #[test]
@@ -292,6 +297,15 @@ fn test_problems_and_hints_are_said_in_words() {
         ),
         (EntryProblem::Used("W-1".to_owned()), "W-1 is already used."),
         (
+            EntryProblem::InvoicedNumber("W-1".to_owned()),
+            "W-1 was already invoiced this year, so only a condition with exactly the same name \
+             can keep it. Take a new number.",
+        ),
+        (
+            EntryProblem::Listed("W-1".to_owned()),
+            "W-1 already gets other changes on this list. Remove those first.",
+        ),
+        (
             EntryProblem::DraftNumber,
             "Drafts have a Temp number, signed conditions have none.",
         ),
@@ -325,8 +339,12 @@ fn test_problems_and_hints_are_said_in_words() {
             "Manual Entries has no line \"Wet\" for this supplier, so the file gets one.",
         ),
         (
+            EntryHint::TakesOver("W-1".to_owned(), 7),
+            "W-1 stays: the new terms overwrite row 7, and no row is added.",
+        ),
+        (
             EntryHint::SameName("W-1".to_owned()),
-            "W-1 has the same name. If only its terms changed, change that row instead.",
+            "W-1 has the same name. If only its terms changed, give this one its number.",
         ),
         (
             EntryHint::Invoiced("W-1".to_owned()),

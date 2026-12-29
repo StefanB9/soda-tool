@@ -6,6 +6,7 @@ belongs in `target/`: `cargo clean` empties it.
 - `window/helpers.ps1`: finds buttons, rows and file windows of the app and takes screenshots. It
   uses messages, not the mouse, and a database of its own.
 - `window/drafts.ps1`: enters a draft contract and signs drafts.
+- `window/keep-number.ps1`: enters a condition that keeps the number of a row with another name.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\window\drafts.ps1 -Exe <soda.exe> -Out <folder> `

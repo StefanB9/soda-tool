@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    CellChange, EntryBook, EntryCell, EntryDraft, EntryField, EntryProblem, SignedDraft, Signing,
-    check::column_name,
+    CellChange, EntryBook, EntryCell, EntryDraft, EntryField, EntryProblem, EntryRow, SignedDraft,
+    Signing, check::column_name,
 };
 use crate::{check::CONDITIONS, layout::Value};
 
@@ -168,6 +168,59 @@ fn deletions(book: &EntryBook, signed: &[SignedDraft]) -> (Vec<Vec<EntryCell>>, 
     (steps, deleted)
 }
 
+/// The steps that give a row the new terms in a line of the file: pasting it
+/// and emptying what pasting leaves.
+fn overwrite(
+    book: &EntryBook,
+    row: &EntryRow,
+    emptied: &[CellChange],
+    line: u32,
+) -> Vec<Vec<EntryCell>> {
+    let what = format!(
+        "Paste line {line} of \"New rows\" over row {}: {PASTE_ROWS}",
+        row.row
+    );
+    let why = "The condition keeps its number and gets the new terms";
+    let mut paste = step(what, CONDITIONS, row.row, why);
+    if let Some(cell) = paste.get_mut(5) {
+        *cell = text(row.id());
+    }
+    let emptied = emptied
+        .iter()
+        .map(|change| change_line(book, change, "The new terms leave it empty"));
+    std::iter::once(paste).chain(emptied).collect()
+}
+
+/// The steps for new lines of the manual figures.
+fn figure_steps(book: &EntryBook, count: usize) -> Vec<Vec<EntryCell>> {
+    let mut steps = Vec::new();
+    if let Ok(count @ 1..) = u32::try_from(count) {
+        let last = book.figures.last_row;
+        let what = format!(
+            "Insert {} of row {last} below it, empty what is typed there, then paste {} of \
+             \"Manual entries\": {PASTE}",
+            copies(count),
+            line_range(2, count),
+        );
+        steps.push(step(
+            what,
+            FIGURES,
+            last,
+            "The new conditions use these figures",
+        ));
+        let header = format!("PV {}", book.year - 1);
+        let column = column_name(book.figures.columns.last_year);
+        let what = format!("Fill in \"{header}\" in column {column} of the new lines");
+        steps.push(step(
+            what,
+            FIGURES,
+            last + 1,
+            "The app does not know last year's purchases",
+        ));
+    }
+    steps
+}
+
 /// Builds the file for some drafts, changes and signed drafts on a day. A
 /// draft that cannot be written is named by its position.
 pub fn entry_file(
@@ -185,6 +238,7 @@ pub fn entry_file(
     );
     let mut cancelled = BTreeSet::new();
     // The drafts by where they belong; the first place is the lowest.
+    let mut overwritten: Vec<(&EntryRow, BTreeMap<u32, EntryCell>, Vec<CellChange>)> = Vec::new();
     let mut places: BTreeMap<(u32, &str), Vec<BTreeMap<u32, EntryCell>>> = BTreeMap::new();
     let mut figures: Vec<Vec<EntryCell>> = vec![book.figures.headers.iter().map(text).collect()];
     let mut added = BTreeSet::new();
@@ -194,19 +248,31 @@ pub fn entry_file(
             .map_err(|problems| (index, problems))?;
         let get = |field| draft.get(field).unwrap_or_default();
         let (supplier, replaced) = (get(EntryField::Supplier), get(EntryField::Replaces));
-        if !replaced.is_empty() && cancelled.insert(replaced) {
+        // A row that is overwritten goes on.
+        let is_ended = !replaced.is_empty() && replaced != get(EntryField::Number);
+        if is_ended && cancelled.insert(replaced) {
             let why = format!("Replaced by {}", get(EntryField::Number));
             let own = book.cancel(replaced, day);
             steps.extend(own.iter().map(|change| change_line(book, change, &why)));
         }
-        let place = (book.place(supplier), supplier);
-        places.entry(place).or_default().push(cells);
+        if let Some(row) = book.taken_over(draft) {
+            let (cells, emptied) = book.overwrite(draft, row, cells);
+            overwritten.push((row, cells, emptied));
+        } else {
+            let place = (book.place(supplier), supplier);
+            places.entry(place).or_default().push(cells);
+        }
         let line = get(EntryField::Identifier);
         if !line.is_empty() && !book.has_figures(supplier, line) && added.insert((supplier, line)) {
             figures.push(book.figure_line(draft));
         }
     }
     let mut rows: Vec<Vec<EntryCell>> = vec![book.headers.iter().map(text).collect()];
+    for (row, cells, emptied) in overwritten {
+        let line = u32::try_from(rows.len()).unwrap_or(u32::MAX - 1) + 1;
+        steps.append(&mut overwrite(book, row, &emptied, line));
+        rows.push(book.new_row(cells));
+    }
     let (mut own, deleted) = deletions(book, signed);
     steps.append(&mut own);
     // Where a row is once those are gone.
@@ -237,30 +303,7 @@ pub fn entry_file(
         ));
         rows.extend(own.into_iter().map(|cells| book.new_row(cells)));
     }
-    if let Ok(count @ 1..) = u32::try_from(figures.len() - 1) {
-        let last = book.figures.last_row;
-        let what = format!(
-            "Insert {} of row {last} below it, empty what is typed there, then paste {} of \
-             \"Manual entries\": {PASTE}",
-            copies(count),
-            line_range(2, count),
-        );
-        steps.push(step(
-            what,
-            FIGURES,
-            last,
-            "The new conditions use these figures",
-        ));
-        let header = format!("PV {}", book.year - 1);
-        let column = column_name(book.figures.columns.last_year);
-        let what = format!("Fill in \"{header}\" in column {column} of the new lines");
-        steps.push(step(
-            what,
-            FIGURES,
-            last + 1,
-            "The app does not know last year's purchases",
-        ));
-    }
+    steps.append(&mut figure_steps(book, figures.len() - 1));
     let head = [
         "Step",
         "Sheet",

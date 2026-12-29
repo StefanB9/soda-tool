@@ -83,7 +83,7 @@ impl Columns {
         })
     }
 
-    fn all(&self) -> impl Iterator<Item = u32> {
+    pub(super) fn all(&self) -> impl Iterator<Item = u32> {
         let own = [
             self.agreed,
             self.agreement,

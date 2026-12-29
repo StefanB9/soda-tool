@@ -305,10 +305,31 @@ impl ContractsPage {
                 }
                 this.enter(drafts, window, cx);
             }));
+        // Nothing invoiced belongs to the old name.
+        let was_invoiced = entries.was_invoiced(&row.id);
+        let can_keep = !is_same && was_invoiced == Some(false);
+        let keep = can_keep.then(|| {
+            let (kept, own) = (row.id.clone(), condition.clone());
+            Button::new(("contracts-keep-number", matched.row))
+                .small()
+                .primary()
+                .label(format!("New condition, keep {kept}"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let mut drafts = this.drafts(Some(&own), cx);
+                    for (_, draft) in &mut drafts {
+                        draft.set(EntryField::Number, &kept);
+                        draft.set(EntryField::Replaces, &kept);
+                    }
+                    this.enter(drafts, window, cx);
+                }))
+        });
         let why = if draft.is_some() {
             "This row is the draft. Its cells change until the contract is signed."
         } else if is_same {
             "The name is the same, so the number stays and only its cells change."
+        } else if can_keep {
+            "The names differ, but nothing was invoiced for this number this year. A new condition \
+             can keep it and overwrites the row. If only the wording changed, change the cells."
         } else {
             "The names differ. If only the wording changed, change the cells. If it is a new \
              condition, replace the row: it is cancelled and the new one gets its own number."
@@ -318,6 +339,8 @@ impl ContractsPage {
             steps.child(div().text_color(muted).child(why)).child(
                 h_flex()
                     .gap_2()
+                    .flex_wrap()
+                    .children(keep)
                     .children(change)
                     .children(draft.is_none().then_some(replace)),
             ),

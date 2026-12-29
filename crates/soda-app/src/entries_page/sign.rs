@@ -178,6 +178,18 @@ impl EntriesView {
         Some((&own.contract, term))
     }
 
+    /// Chooses the row that the draft shown replaces.
+    #[cfg(test)]
+    pub(crate) fn set_replaced(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(form) = &self.sign_form {
+            form.replaces.update(cx, |state, cx| {
+                state.set_selected_value(&id.to_owned(), window, cx);
+                cx.notify();
+            });
+            cx.notify();
+        }
+    }
+
     fn set_target(&mut self, target: Target, cx: &mut Context<Self>) {
         if let Some(form) = &mut self.sign_form {
             form.target = Some(target);

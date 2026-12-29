@@ -184,6 +184,7 @@ fn test_sign_clears_terms_but_no_other_cells() -> Result<()> {
     let changes = read(&cells)?.sign(&keeps("WKZ-9050"), None, DAY);
     let expected = [
         "5 Remark: 1 > by mail",
+        "5 Description (on JV): Marketing Rabatt > Shelf",
         "5 PoP until: 31.12.2026 > 30.06.2026",
         "5 Growth level 2: 500 > ",
         "5 Discount level 1: 2% > 1%",

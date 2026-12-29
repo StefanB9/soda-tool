@@ -9,7 +9,7 @@ use super::{
 use crate::{
     calculate::{Level, Unit},
     check::is_active,
-    contract::{Contract, ContractTerm, Offer, mentions, same_name},
+    contract::{Contract, ContractTerm, Offer, mentions, plain, same_name},
     layout::Value,
 };
 
@@ -39,12 +39,6 @@ pub struct SignedDraft {
     pub signing: Signing,
 }
 
-/// A name without what does not matter.
-fn plain(name: &str) -> String {
-    let words: Vec<&str> = name.split_whitespace().collect();
-    words.join(" ").to_lowercase()
-}
-
 impl EntryRow {
     /// The condition's number.
     pub fn id(&self) -> &str {
@@ -60,7 +54,7 @@ impl EntryRow {
         old_cell(self.values.get(&column), &EntryCell::Empty).to_string()
     }
 
-    fn has_draft_number(&self) -> bool {
+    pub(super) fn has_draft_number(&self) -> bool {
         self.id().starts_with("Temp-")
     }
 }
@@ -73,7 +67,7 @@ impl EntryBook {
         !row.id().is_empty() && (row.is_unsigned() || is_forgotten())
     }
 
-    fn counts(&self, row: &EntryRow) -> bool {
+    pub(super) fn counts(&self, row: &EntryRow) -> bool {
         let agreement = row.word(self.columns.agreement);
         is_active(&agreement, &row.word(self.columns.excluded))
     }
@@ -253,6 +247,11 @@ impl EntryBook {
                 let Some(row) = self.row_with(id) else {
                     return Vec::new();
                 };
+                let name = draft.get(EntryField::Description);
+                if !same_name(name, row.get(EntryField::Description)) {
+                    let name = self.cells_of(EntryField::Description, name, 0);
+                    cells.extend(name.unwrap_or_default());
+                }
                 row
             }
             Signing::Becomes { number, replaces } => {

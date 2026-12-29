@@ -454,6 +454,33 @@ fn test_compare_lets_the_user_choose_between_equal_rows() -> Result<()> {
 }
 
 #[test]
+fn test_compare_knows_a_row_by_exactly_its_name() -> Result<()> {
+    // For its products the terms are new, and the row does not name them.
+    let mut rows = AGREED;
+    rows[4][3] = "Other";
+    rows[4][18] = "0.07";
+    let renewed = book(&rows)?;
+    let check = compare(&renewed)?;
+    assert_eq!(matched(&check, &renewed).get(4), Some(&vec!["W-3"]));
+    assert!(differences(&check).contains(&(Aspect::Discount, "8%", "7%")));
+    // Words that only mean the same are not enough.
+    rows[4][2] = "Marketing Discount";
+    let alike = book(&rows)?;
+    let check = compare(&alike)?;
+    assert_eq!(matched(&check, &alike).get(4), Some(&vec!["W-3", "?"]));
+    // With two conditions of that name and one row it could be either.
+    let mut one = AGREED.to_vec();
+    one.remove(4);
+    one[3][18] = "0.07";
+    let one = book(&one)?;
+    let check = compare(&one)?;
+    let found = matched(&check, &one);
+    assert_eq!(found.get(3), Some(&vec!["W-2", "?"]));
+    assert_eq!(found.get(4), Some(&vec!["W-2", "?"]));
+    Ok(())
+}
+
+#[test]
 fn test_compare_never_guesses_by_value_or_name_alone() -> Result<()> {
     // Another name with the same value may be it.
     let renamed = changed(6, "Description (on JV)", "Shelf Budget")?;

@@ -40,6 +40,12 @@ impl SearchableListItem for Choice {
     }
 }
 
+/// True if a condition overwrites the row that has its number.
+fn keeps_number(draft: &EntryDraft) -> bool {
+    let number = draft.get(EntryField::Number);
+    number.is_some() && number == draft.get(EntryField::Replaces)
+}
+
 type ChoiceState = Entity<SelectState<SearchableVec<Choice>>>;
 
 /// One field.
@@ -82,7 +88,13 @@ fn hint(field: EntryField) -> &'static str {
 }
 
 /// What can be chosen for a field.
-fn choices(field: EntryField, draft: &EntryDraft, book: &EntryBook) -> Vec<Choice> {
+fn choices(
+    field: EntryField,
+    entry: &SavedEntry,
+    list: &EntryList,
+    book: &EntryBook,
+) -> Vec<Choice> {
+    let draft = &entry.draft;
     let choice = |title: &str, value: &str| Choice {
         title: title.to_owned().into(),
         values: vec![(field, value.to_owned())],
@@ -136,8 +148,22 @@ fn choices(field: EntryField, draft: &EntryDraft, book: &EntryBook) -> Vec<Choic
                 choice(&format!("{id} · {}", row.get(EntryField::Description)), id)
             })
             .collect(),
-        EntryField::Number
-        | EntryField::Description
+        EntryField::Number => list
+            .reusable(entry)
+            .into_iter()
+            .map(|row| {
+                let id = row.id();
+                let name = row.get(EntryField::Description);
+                Choice {
+                    title: format!("Keep {id} · {name}").into(),
+                    values: vec![
+                        (field, id.to_owned()),
+                        (EntryField::Replaces, id.to_owned()),
+                    ],
+                }
+            })
+            .collect(),
+        EntryField::Description
         | EntryField::Grants
         | EntryField::Due
         | EntryField::ContractYear
@@ -155,7 +181,8 @@ impl Form {
         window: &mut Window,
         cx: &mut Context<EntriesView>,
     ) -> Option<Self> {
-        let draft = &list.entry(id)?.draft;
+        let entry = list.entry(id)?;
+        let draft = &entry.draft;
         let book = list.book().ok()?;
         let mut fields = Vec::with_capacity(EntryField::ALL.len());
         let mut subscriptions = Vec::new();
@@ -170,18 +197,22 @@ impl Form {
                 })
             });
             if let Some(input) = &input {
-                subscriptions.push(cx.subscribe(
+                subscriptions.push(cx.subscribe_in(
                     input,
-                    move |this, input, event: &InputEvent, cx| {
+                    window,
+                    move |this, input, event: &InputEvent, window, cx| {
                         if matches!(event, InputEvent::Change) {
                             let text = input.read(cx).value().trim().to_owned();
                             let text = Some(text.as_str()).filter(|text| !text.is_empty());
+                            if field == EntryField::Number {
+                                this.free_row(id, text, window, cx);
+                            }
                             this.set(id, &[(field, text)], cx);
                         }
                     },
                 ));
             }
-            let choices = choices(field, draft, book);
+            let choices = choices(field, entry, list, book);
             let choices = (!choices.is_empty()).then(|| {
                 let own = text.map(|text| vec![(field, text.to_owned())]);
                 let own = own.filter(|_| is_fixed(field));
@@ -232,7 +263,9 @@ impl Form {
         let fields = self
             .fields
             .iter()
-            .filter(|own| own.field != EntryField::Due || is_one_off);
+            .filter(|own| own.field != EntryField::Due || is_one_off)
+            // The row that is overwritten is no other one.
+            .filter(|own| own.field != EntryField::Replaces || !keeps_number(&entry.draft));
         let lines = fields.map(|own| {
             let field = own.field;
             let has_problem = problems.iter().any(|problem| {
@@ -326,7 +359,31 @@ impl EntriesView {
         self.renew(window, cx);
     }
 
-    /// Gives the condition shown another free number.
+    /// Forgets the row that was overwritten once another number is typed.
+    fn free_row(
+        &mut self,
+        id: i64,
+        number: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let entry = self.list(cx).entry(id);
+        let is_freed = entry.is_some_and(|entry| {
+            keeps_number(&entry.draft) && entry.draft.get(EntryField::Number) != number
+        });
+        if !is_freed {
+            return;
+        }
+        self.set(id, &[(EntryField::Replaces, None)], cx);
+        let fields = self.form.iter().flat_map(|form| &form.fields);
+        let mut fields = fields.filter(|own| own.field == EntryField::Replaces);
+        if let Some(input) = fields.next().and_then(|own| own.input.clone()) {
+            input.update(cx, |input, cx| input.set_value("", window, cx));
+        }
+    }
+
+    /// Gives the condition shown the number of its name or a free one. If it
+    /// keeps a number, it gets a free one.
     fn suggest(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let list = self.list(cx);
         let id = self.form.as_ref().map(|form| form.id);
@@ -335,10 +392,21 @@ impl EntriesView {
         };
         let id = entry.id;
         let mut draft = entry.draft.clone();
+        let is_kept = keeps_number(&draft);
         draft.clear(EntryField::Number);
+        if is_kept {
+            draft.clear(EntryField::Replaces);
+        } else {
+            list.reuse_numbers(std::slice::from_mut(&mut draft));
+        }
         list.fill_numbers(std::slice::from_mut(&mut draft), Some(id));
         let number = draft.get(EntryField::Number).map(str::to_owned);
-        self.set(id, &[(EntryField::Number, number.as_deref())], cx);
+        let replaces = draft.get(EntryField::Replaces).map(str::to_owned);
+        let fields = [
+            (EntryField::Number, number.as_deref()),
+            (EntryField::Replaces, replaces.as_deref()),
+        ];
+        self.set(id, &fields, cx);
         self.renew(window, cx);
     }
 

@@ -182,6 +182,91 @@ fn new_rows_replace_a_row_with_another_name(cx: &mut TestAppContext) -> Result<(
     Ok(())
 }
 
+/// The contract's second condition is "Data"; the row has another name.
+fn a_new_condition_keeps_a_number_without_invoices(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("keep-number", cx)?;
+    app.load_postings()?;
+    let mut rows = ROWS;
+    rows[1][1] = "Data and more";
+    app.contracts_in(&entry_workbook(&rows)?)?;
+    app.condition(ContractTab::Open, 1)?;
+    app.click(("contracts-keep-number", 1_usize))?;
+    let (draft, status) = app.draft()?;
+    assert_eq!(draft.get(EntryField::Number), Some("WKZ-9002"));
+    assert_eq!(draft.get(EntryField::Description), Some("Data"));
+    assert_ne!(status, EntryStatus::InWorkbook);
+    app.condition(ContractTab::Open, 1)?;
+    assert!(
+        !app.shows(("contracts-keep-number", 1_usize))?,
+        "it is on the list"
+    );
+    // The user can still take a new number; then nothing is overwritten.
+    app.click("contracts-new-rows")?;
+    let view = app.new_rows()?;
+    let item = app.cx.update(|cx| view.read(cx).list(cx).items()[0]);
+    app.cx.update_window(app.window, |_, window, cx| {
+        view.update(cx, |view, cx| view.show(item, window, cx));
+    })?;
+    app.cx.run_until_parked();
+    app.click("entries-suggest")?;
+    let (draft, _) = app.draft()?;
+    assert_eq!(draft.get(EntryField::Number), Some("WKZ-9004"));
+    assert_eq!(draft.get(EntryField::Replaces), None);
+    Ok(())
+}
+
+fn an_invoiced_number_is_not_offered_for_another_name(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("invoiced-number", cx)?;
+    app.load_postings()?;
+    let rows = [
+        ["WKZ-9002", "Marketing", "0.09"],
+        ["WKZ-9001", "Data and more", "0.03"],
+    ];
+    app.contracts_in(&entry_workbook(&rows)?)?;
+    app.condition(ContractTab::Open, 1)?;
+    assert!(app.shows(("contracts-replace", 1_usize))?);
+    assert!(!app.shows(("contracts-keep-number", 1_usize))?);
+    Ok(())
+}
+
+fn a_typed_number_of_a_row_is_confirmed(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("typed-number", cx)?;
+    app.load_postings()?;
+    let book = app.dir.file("book.xlsx", &entry_workbook(&ROWS)?)?;
+    app.choose("open-workbook", book)?;
+    app.click("open-entries")?;
+    app.click("entries-add")?;
+    let view = app.new_rows()?;
+    app.cx.update_window(app.window, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            for (field, text) in [
+                (EntryField::Supplier, "Acme"),
+                (EntryField::Description, "Shelf"),
+                (EntryField::Grants, "2%"),
+                (EntryField::Invoicing, "quarterly"),
+                (EntryField::Kind, "Service"),
+                (EntryField::Validity, "permanent"),
+                (EntryField::ContractYear, "2026"),
+                (EntryField::From, "01.01.2026"),
+                (EntryField::Until, "31.12.2026"),
+                (EntryField::Source, ""),
+                (EntryField::Number, ""),
+            ] {
+                view.choose(&[(field, text.to_owned())], window, cx);
+            }
+        });
+    })?;
+    app.cx.run_until_parked();
+    app.click(EntryField::Number.code())?;
+    app.type_text("WKZ-9002")?;
+    assert_eq!(app.draft()?.1, EntryStatus::Unconfirmed, "it is allowed");
+    app.click("entries-confirm")?;
+    let (draft, status) = app.draft()?;
+    assert_eq!(status, EntryStatus::Ready);
+    assert_eq!(draft.get(EntryField::Replaces), Some("WKZ-9002"));
+    Ok(())
+}
+
 fn a_new_row_when_no_similar_one_is_right(cx: &mut TestAppContext) -> Result<()> {
     let mut app = Harness::new("none-of-these", cx)?;
     app.load_postings()?;
@@ -238,6 +323,21 @@ fn test_new_rows_need_no_contract(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn test_new_rows_replace_a_row_with_another_name(cx: &mut TestAppContext) {
     check(&new_rows_replace_a_row_with_another_name(cx));
+}
+
+#[gpui_kit::test]
+fn test_a_new_condition_keeps_a_number_without_invoices(cx: &mut TestAppContext) {
+    check(&a_new_condition_keeps_a_number_without_invoices(cx));
+}
+
+#[gpui_kit::test]
+fn test_an_invoiced_number_is_not_offered_for_another_name(cx: &mut TestAppContext) {
+    check(&an_invoiced_number_is_not_offered_for_another_name(cx));
+}
+
+#[gpui_kit::test]
+fn test_a_typed_number_of_a_row_is_confirmed(cx: &mut TestAppContext) {
+    check(&a_typed_number_of_a_row_is_confirmed(cx));
 }
 
 #[gpui_kit::test]
