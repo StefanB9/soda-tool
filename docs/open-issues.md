@@ -12,6 +12,7 @@ Found while using the app. The first four are planned in
 | 5 | Tickets | No option for a contract that is not a condition agreement or has nothing to enter | Built |
 | 6 | Tickets, contracts, new rows, written files | A ticket's key cannot be clicked to open the ticket | Built |
 | 7 | Tickets | Tickets can belong to last year's workbook, but the page only knows one workbook | Open |
+| 8 | Contracts, new rows | A contract with a new supplier cannot be entered from the contracts page | Open |
 
 ## 1. 0 is not the same as empty in `Manual Entries`
 
@@ -227,4 +228,26 @@ last year and extends automatically. The app tracks both years separately, and t
 done once both are. So the suggestion must look at the contract's extension too, not only at its
 start date.
 
-**Needed for the plan:** a copy of last year's workbook, to compare its columns with this year's.
+**Known (2026-12-29):** last year's workbook has the same columns; only the year numbers differ. The
+contract reader already says whether a contract is extended every year.
+
+## 8. New suppliers
+
+**Found:** 2026-12-29, while entering the conditions of a supplier that is not in the workbook yet.
+
+**What happens:** the page asks to choose the supplier to compare the contract with its rows, but
+the list has no fitting entry and there is no option for a new supplier.
+
+**Expected:** the user can say that the supplier is new and give its name. All conditions of the
+contract are then listed as new and can be entered, prefilled from the contract.
+
+**Where it comes from** (from reading the code, not yet reproduced in a test)
+
+- The list only offers suppliers that have rows in the workbook (`soda-app/src/contracts.rs`,
+  `suppliers`).
+- Without a supplier nothing is compared, so no condition is shown and none can be entered from the
+  contract (`soda-app/src/contracts_page.rs`; `contracts_page/enter.rs`, `drafts`).
+- "Empty row" on the page with the new conditions takes any supplier name, but fills in nothing from
+  the contract.
+- A new supplier has no rows to copy from: organisation, contractor, SAP number, currency and the
+  row for its figures have to come from the contract or the user.
