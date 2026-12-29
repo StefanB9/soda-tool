@@ -75,7 +75,7 @@ impl TicketsPage {
         cx: &mut App,
     ) -> Result<Entity<Self>> {
         let entries = EntryList::open(opened.entries, &mut store.borrow_mut())?;
-        let mut list = TicketList::new(store.borrow().tickets()?, opened.rows);
+        let mut list = TicketList::new(store.borrow().tickets()?, opened.rows, opened.links);
         remember_rows(&mut list, store, today)?;
         Ok(cx.new(|cx| Self::new(list, entries, store, today, window, cx)))
     }

@@ -8,7 +8,7 @@ use crate::{
     entry::{
         EntryCell, EntryDraft, EntryField, EntryFile, PlannedChange, entry_file, read_entry_book,
     },
-    layout::Value,
+    layout::{Formula, Value},
 };
 
 const DAY: u32 = 20_800;
@@ -90,6 +90,41 @@ fn test_file_has_the_typed_columns_only() -> Result<()> {
         step.contains("row 10") && step.contains("below row 8"),
         "{step}"
     );
+    Ok(())
+}
+
+#[test]
+fn test_file_links_the_ticket_where_the_workbook_does() -> Result<()> {
+    let mut cells = conditions(&ROWS);
+    let link = cells.0.entry((4, 1)).or_default();
+    link.formula = Some(Formula::Own(
+        r#"HYPERLINK("https://a.example/"&"ABC-1","ABC-1")"#.to_owned(),
+    ));
+    link.value = Value::Text("ABC-1".to_owned());
+    let book = read_entry_book(&cells, &figures())?;
+    let mut draft = draft()?;
+    draft.set(EntryField::Ticket, "ABC-2");
+    let planned = PlannedChange {
+        id: "WKZ-9050".to_owned(),
+        header: "Link to CCH".to_owned(),
+        new: text("ABC-3"),
+    };
+    let change = book.resolve(&planned).context("no such cell")?;
+    let file = entry_file(&book, &[draft], &[change], &[], DAY);
+    let file = file.map_err(|(index, problems)| anyhow::anyhow!("{index}: {problems:?}"))?;
+    let link = |key: &str| EntryCell::Link {
+        text: key.to_owned(),
+        url: format!("https://a.example/{key}"),
+    };
+    let row = file.rows.get(1).context("no row")?;
+    assert_eq!(at(row, "Link to CCH")?, link("ABC-2"));
+    assert_eq!(at(row, "Condition ID")?, text("WKZ-9054"), "no ticket");
+    let step = file.changes.get(1).context("no step")?;
+    assert_eq!(step.get(7), Some(&link("ABC-3")));
+    // "Values" would turn the link into a text.
+    let paste = file.changes.get(2).and_then(|step| step.first());
+    let paste = paste.context("no step")?.to_string();
+    assert!(paste.contains("Paste Special with Formulas"), "{paste}");
     Ok(())
 }
 

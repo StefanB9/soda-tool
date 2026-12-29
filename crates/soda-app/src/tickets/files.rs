@@ -10,8 +10,8 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use soda_core::{
     CONDITIONS, EntryBook, EntryCell, ExportedTicket, Grid, OVERVIEW_HEAD, Overview, Quarter,
-    TicketRow, Value, date, read_entry_book, read_overview, read_ticket_export, read_ticket_rows,
-    tickets_of,
+    TicketLinks, TicketRow, Value, date, read_entry_book, read_overview, read_ticket_export,
+    read_ticket_links, read_ticket_rows, tickets_of,
 };
 use soda_excel::{NewCell, NewSheet, Workbook, new_workbook, save_new};
 
@@ -29,6 +29,8 @@ const PURCHASERS: &str = "Purchaser Match";
 pub(crate) struct OpenedTickets {
     /// Its rows with tickets.
     pub(crate) rows: Vec<TicketRow>,
+    /// Where the tickets are.
+    pub(crate) links: TicketLinks,
     /// What new conditions need, or why they cannot be entered.
     pub(crate) entries: Result<EntryBook, String>,
 }
@@ -56,6 +58,7 @@ pub(crate) fn open_tickets(path: &Path) -> Result<OpenedTickets> {
             .and_then(|figures| Ok(read_entry_book(&conditions, &figures)?));
         Ok(OpenedTickets {
             rows: read_ticket_rows(&conditions)?,
+            links: read_ticket_links(&conditions),
             entries: entries.map_err(|error: anyhow::Error| format!("{error:#}")),
         })
     };

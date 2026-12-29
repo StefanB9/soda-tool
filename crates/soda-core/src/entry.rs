@@ -28,7 +28,7 @@ pub use self::{
     sheets::{EntryFile, entry_file},
     sign::{SignedDraft, Signing},
 };
-use crate::{calendar, contract::Offer};
+use crate::{calendar, contract::Offer, ticket::TicketLinks};
 
 /// What the user fills in for a new condition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -211,11 +211,29 @@ pub enum EntryCell {
     Share(Decimal),
     /// A text.
     Text(String),
+    /// A ticket's key that opens the ticket.
+    Link {
+        /// The key.
+        text: String,
+        /// The address.
+        url: String,
+    },
     /// A day, counted from 1970-01-01.
     Day(u32),
 }
 
 impl EntryCell {
+    /// A text that is a ticket's key as a link to it.
+    pub(crate) fn linked(self, links: &TicketLinks) -> Self {
+        match self {
+            Self::Text(text) => match links.url(&text) {
+                Some(url) => Self::Link { text, url },
+                None => Self::Text(text),
+            },
+            cell => cell,
+        }
+    }
+
     fn is(&self, text: &str) -> bool {
         matches!(self, Self::Text(own) if own == text)
     }
@@ -227,7 +245,7 @@ impl Display for EntryCell {
             Self::Empty => Ok(()),
             Self::Number(number) => write!(f, "{}", number.normalize()),
             Self::Share(share) => write!(f, "{}", Offer::Share(*share)),
-            Self::Text(text) => f.write_str(text),
+            Self::Text(text) | Self::Link { text, .. } => f.write_str(text),
             Self::Day(day) => f.write_str(&day_text(*day)),
         }
     }

@@ -22,7 +22,7 @@ fn opened(dir: &TempDir, rows: &[[&str; 4]]) -> Result<(Store, TicketList, Entry
     let names = ["Ann".to_owned(), String::new()];
     store.take_over_tickets(&taken, &names, &tracking.purchasers)?;
     let book = open_tickets(&dir.file("book.xlsx", &ticket_file(rows)?)?)?;
-    let list = TicketList::new(store.tickets()?, book.rows);
+    let list = TicketList::new(store.tickets()?, book.rows, book.links);
     let entries = EntryList::open(book.entries, &mut store)?;
     Ok((store, list, entries))
 }
@@ -77,7 +77,7 @@ fn test_list_notes_the_day_only_for_rows_that_came_later() -> Result<()> {
     let mut rows = ROWS.to_vec();
     rows.push(["ABC-4", "Temp-0002", "Shelf", "no"]);
     let book = open_tickets(&dir.file("later.xlsx", &ticket_file(&rows)?)?)?;
-    let list = TicketList::new(store.tickets()?, book.rows);
+    let list = TicketList::new(store.tickets()?, book.rows, book.links);
     let seen = list.seen(20_710);
     assert_eq!(seen.len(), 1);
     assert_eq!(later(&seen, "ABC-4"), Some(20_710));
@@ -129,6 +129,15 @@ fn test_file_for_the_colleagues_comes_back_with_their_checks() -> Result<()> {
     let bytes = overview_bytes(&own)?;
     let folder = dir.file("x", b"")?;
     let folder = folder.parent().context("no folder")?;
+    let written = soda_excel::Workbook::open(bytes.clone())?;
+    let cells = written.cells("OVERVIEW 26-Q3")?;
+    let first = cells.get("A5".parse()?).context("no ticket")?;
+    assert_eq!(
+        first.formula,
+        Some(soda_excel::StoredFormula::Own(
+            r#"HYPERLINK("https://tickets.example/ABC-1","ABC-1")"#.to_owned()
+        ))
+    );
     let path = write_overview(quarter, 20_700, &bytes, folder)?;
     let name = path.file_name().and_then(|name| name.to_str());
     assert_eq!(name, Some("Tickets_2026-Q3_2026-09-04.xlsx"));

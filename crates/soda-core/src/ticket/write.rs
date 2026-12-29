@@ -2,7 +2,7 @@
 
 use rust_decimal::Decimal;
 
-use super::{ExportedTicket, TicketNotes, TicketRow};
+use super::{ExportedTicket, TicketLinks, TicketNotes, TicketRow};
 use crate::entry::EntryCell;
 
 /// The headers of the sheet.
@@ -64,9 +64,10 @@ fn yes_or_no(answer: Option<bool>) -> EntryCell {
     }
 }
 
-/// The sheet's lines, each in the columns of [`OVERVIEW_HEAD`].
-pub fn overview_rows(tickets: &[OverviewTicket<'_>]) -> Vec<Vec<EntryCell>> {
-    let lines = tickets.iter().map(|one| {
+/// The sheet's lines, each in the columns of [`OVERVIEW_HEAD`], with links to
+/// the tickets.
+pub fn overview_rows(tickets: &[OverviewTicket<'_>], links: &TicketLinks) -> Vec<Vec<EntryCell>> {
+    let rows = tickets.iter().map(|one| {
         let (ticket, notes, rows) = (one.ticket, one.notes, one.rows);
         let has_rows = !rows.is_empty();
         let signed = has_rows.then(|| rows.iter().all(|row| row.is_signed));
@@ -83,7 +84,7 @@ pub fn overview_rows(tickets: &[OverviewTicket<'_>]) -> Vec<Vec<EntryCell>> {
         let [first_day, first_finding] = first;
         let [second_day, second_finding] = second;
         vec![
-            text(&ticket.key),
+            text(&ticket.key).linked(links),
             text(&ticket.summary),
             text(&ticket.kind),
             text(&ticket.status),
@@ -109,5 +110,5 @@ pub fn overview_rows(tickets: &[OverviewTicket<'_>]) -> Vec<Vec<EntryCell>> {
             text(one.step),
         ]
     });
-    lines.collect()
+    rows.collect()
 }

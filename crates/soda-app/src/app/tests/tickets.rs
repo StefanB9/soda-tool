@@ -84,6 +84,33 @@ fn tickets_are_tracked_from_the_export_on(cx: &mut TestAppContext) -> Result<()>
     Ok(())
 }
 
+fn tickets_open_in_the_browser(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("tickets-links", cx)?;
+    app.load_postings()?;
+    app.tickets_in(&ROWS)?;
+    app.track()?;
+    let opened = |app: &Harness| app.cx.opened_url();
+    let address = |key: &str| Some(format!("https://tickets.example/{key}"));
+    // The list shows ABC-2 and ABC-4.
+    app.click(("tickets-open", 1_usize))?;
+    assert_eq!(opened(&app), address("ABC-4"));
+    app.show_ticket("ABC-2")?;
+    app.click("tickets-open-shown")?;
+    assert_eq!(opened(&app), address("ABC-2"));
+    app.show_ticket("ABC-4")?;
+    let contract = app.dir.file("acme.pdf", &pdf(CONTRACT)?)?;
+    app.choose("tickets-contract", contract)?;
+    app.click("contracts-open-ticket")?;
+    assert_eq!(opened(&app), address("ABC-4"));
+    app.click("contracts-back")?;
+    app.click("open-tickets")?;
+    app.show_ticket("ABC-4")?;
+    app.click("tickets-enter")?;
+    // The field is below the visible part of the form.
+    assert!(app.shows("entries-open-ticket")?);
+    Ok(())
+}
+
 fn tickets_lead_to_new_rows_and_drafts(cx: &mut TestAppContext) -> Result<()> {
     let mut app = Harness::new("tickets-enter", cx)?;
     app.load_postings()?;
@@ -250,6 +277,11 @@ fn test_tickets_can_have_nothing_to_enter(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn test_tickets_are_tracked_from_the_export_on(cx: &mut TestAppContext) {
     check(&tickets_are_tracked_from_the_export_on(cx));
+}
+
+#[gpui_kit::test]
+fn test_tickets_open_in_the_browser(cx: &mut TestAppContext) {
+    check(&tickets_open_in_the_browser(cx));
 }
 
 #[gpui_kit::test]

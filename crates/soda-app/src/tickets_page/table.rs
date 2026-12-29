@@ -15,6 +15,7 @@ use rust_decimal::Decimal;
 use crate::{
     entries::EntryList,
     text,
+    ticket_link::ticket_link,
     tickets::{Ticket, TicketList, TicketTab, step_text},
 };
 
@@ -147,6 +148,10 @@ impl TableDelegate for Lines {
         _: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
         let text = self.text(place, column);
+        if column == 0 {
+            let link = ticket_link(("tickets-open", place), &text, self.list.links());
+            return h_flex().child(link);
+        }
         if column + 1 < COLUMNS.len() {
             return div().w_full().truncate().child(text);
         }

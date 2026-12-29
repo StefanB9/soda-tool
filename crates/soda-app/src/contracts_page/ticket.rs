@@ -6,11 +6,11 @@ use gpui_kit::{
     component::{ActiveTheme, h_flex},
     div,
 };
-use soda_core::{NoEntry, TicketNotes};
+use soda_core::{EntryBook, NoEntry, TicketLinks, TicketNotes};
 use tracing::error;
 
 use super::ContractsPage;
-use crate::no_entry::no_entry_buttons;
+use crate::{no_entry::no_entry_buttons, ticket_link::ticket_link};
 
 impl ContractsPage {
     /// New rows get this ticket.
@@ -45,10 +45,15 @@ impl ContractsPage {
                 .text_color(cx.theme().muted_foreground)
                 .child("The ticket is done. Click again to take it back.")
         });
+        // Without the workbook's rows nobody knows where the tickets are.
+        let nowhere = TicketLinks::default();
+        let book = self.entries.read(cx).list(cx).book();
+        let links = book.map_or(&nowhere, EntryBook::links);
+        let link = ticket_link("contracts-open-ticket", key, links);
         Some(
             h_flex()
                 .gap_3()
-                .child(format!("Ticket {key}"))
+                .child(h_flex().gap_1().child("Ticket").child(link))
                 .child(buttons)
                 .children(done),
         )

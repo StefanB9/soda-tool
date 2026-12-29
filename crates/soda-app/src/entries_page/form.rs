@@ -19,7 +19,7 @@ use soda_core::{EntryBook, EntryDraft, EntryField, EntryProblem};
 use soda_store::SavedEntry;
 
 use super::EntriesView;
-use crate::entries::EntryList;
+use crate::{entries::EntryList, ticket_link::opens};
 
 /// Something to choose, with the fields it fills in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -268,6 +268,12 @@ impl Form {
                     .label("Suggest")
                     .on_click(cx.listener(|this, _, window, cx| this.suggest(window, cx)))
             });
+            let url = (field == EntryField::Ticket).then(|| {
+                let key = entry.draft.get(field)?;
+                list.book().ok()?.links().url(key)
+            });
+            let open = url.flatten();
+            let open = open.map(|url| opens("entries-open-ticket", "Open".to_owned(), url));
             h_flex()
                 .gap_2()
                 .child(
@@ -280,6 +286,7 @@ impl Form {
                 .children(input)
                 .children(choices)
                 .children(suggest)
+                .children(open)
         });
         v_flex().gap_1().children(lines)
     }

@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 
 use soda_core::{
     EntryDraft, EntryField, ExportedTicket, Finished, NoEntry, OverviewTicket, Quarter, Signing,
-    Stage, TicketCheck, TicketFacts, TicketNotes, TicketRow, Todo, overview_rows, ticket_number,
+    Stage, TicketCheck, TicketFacts, TicketLinks, TicketNotes, TicketRow, Todo, overview_rows,
+    ticket_number,
 };
 use soda_store::SavedTickets;
 
@@ -105,11 +106,12 @@ pub(crate) struct TicketList {
     saved: SavedTickets,
     rows: BTreeMap<String, Vec<TicketRow>>,
     conflicts: Vec<Conflict>,
+    links: TicketLinks,
 }
 
 impl TicketList {
     /// The saved tickets with the workbook's rows.
-    pub(crate) fn new(saved: SavedTickets, rows: Vec<TicketRow>) -> Self {
+    pub(crate) fn new(saved: SavedTickets, rows: Vec<TicketRow>, links: TicketLinks) -> Self {
         let mut own: BTreeMap<String, Vec<TicketRow>> = BTreeMap::new();
         for row in rows {
             own.entry(row.ticket.clone()).or_default().push(row);
@@ -118,7 +120,13 @@ impl TicketList {
             saved,
             rows: own,
             conflicts: Vec::new(),
+            links,
         }
+    }
+
+    /// Where the tickets are.
+    pub(crate) fn links(&self) -> &TicketLinks {
+        &self.links
     }
 
     pub(crate) fn saved(&self) -> &SavedTickets {
@@ -326,7 +334,7 @@ impl TicketList {
                 step: step_text(ticket.todo),
             })
             .collect();
-        overview_rows(&lines)
+        overview_rows(&lines, &self.links)
     }
 }
 

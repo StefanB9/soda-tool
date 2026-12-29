@@ -16,6 +16,7 @@ use super::EntriesView;
 use crate::{
     entries::{EntryItem, EntryStatus},
     text,
+    ticket_link::new_value,
 };
 
 /// The problems in words, with everything that is missing in one line.
@@ -60,12 +61,11 @@ impl EntriesView {
                         format!("Row {}, now {old}", change.row)
                     },
                 );
-                let new = plan.new.to_string();
-                let new = if new.is_empty() {
-                    "empty".to_owned()
-                } else {
-                    new
+                let new = match (list.resolve(plan), list.book()) {
+                    (Some(change), Ok(book)) => book.linked(change.column, change.new),
+                    _ => plan.new.clone(),
                 };
+                let new = new_value("entries-open-change", new);
                 v_flex()
                     .p_4()
                     .gap_3()
@@ -75,7 +75,7 @@ impl EntriesView {
                             .child(format!("{} · {}", plan.id, plan.header)),
                     )
                     .child(div().text_color(muted).child(place))
-                    .child(format!("Change it to: {new}"))
+                    .child(h_flex().gap_1().child("Change it to:").child(new))
                     .child(
                         "The file lists it under \"Changes\". It leaves this list once a workbook \
                          with the new value is opened here.",
