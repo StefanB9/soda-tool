@@ -31,13 +31,16 @@ impl<'a> Invocation<'a> {
     }
 }
 
-/// Runs programs and deletes files.
+/// Runs programs, deletes and copies files.
 pub(crate) trait Host {
     /// Runs an invocation to completion; true if it succeeded.
     fn run(&mut self, invocation: &Invocation<'_>) -> Result<bool>;
 
     /// Deletes a file; false if there is none.
     fn remove_file(&mut self, path: &Path) -> Result<bool>;
+
+    /// Copies a file; one with the new name is replaced.
+    fn copy_file(&mut self, from: &Path, to: &Path) -> Result<()>;
 }
 
 /// The real system.
@@ -66,6 +69,11 @@ impl Host for SystemHost {
             Err(error) => Err(error.into()),
         }
     }
+
+    fn copy_file(&mut self, from: &Path, to: &Path) -> Result<()> {
+        fs::copy(from, to)?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -88,6 +96,8 @@ pub(crate) mod test_support {
         pub(crate) files: Vec<PathBuf>,
         /// A file that cannot be deleted.
         pub(crate) in_use: Option<PathBuf>,
+        /// The files that were copied, with their new names.
+        pub(crate) copies: Vec<(PathBuf, PathBuf)>,
     }
 
     impl Host for MockHost {
@@ -113,6 +123,11 @@ pub(crate) mod test_support {
             let before = self.files.len();
             self.files.retain(|file| file != path);
             Ok(self.files.len() < before)
+        }
+
+        fn copy_file(&mut self, from: &Path, to: &Path) -> Result<()> {
+            self.copies.push((from.to_owned(), to.to_owned()));
+            Ok(())
         }
     }
 }

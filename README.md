@@ -1,4 +1,4 @@
-# soda-tool
+# Baking SODA (soda-tool)
 
 A Windows desktop app that helps with off-invoice supplier conditions: bonuses, marketing
 contributions and other discounts that are settled after the invoice. It works next to an existing
@@ -31,7 +31,7 @@ Excel master workbook and does not replace it.
 ## Using it
 
 1. Refresh the queries in the workbook, save it, and make a copy.
-2. Start `soda.exe`. It needs no installation.
+2. Start `Baking SODA.exe`. It needs no installation.
 3. Choose the files on the first page. Only the workbook copy is always needed; SAP postings are
    needed for reliable accruals and for free condition numbers.
 4. Click the step you need. The app says what it needs from you.
@@ -51,19 +51,20 @@ toolchain is installed from `rust-toolchain.toml`. Tests run with
 
 ```bash
 cargo run --release -p soda-app    # Start the app
-cargo xtask package                # Build soda.exe for other Windows computers
+cargo xtask package                # Build the app for other Windows computers
 cargo xtask check                  # Format, lints, type check and all tests
 cargo xtask clean                  # Delete the app's database on this computer, without a copy
 ```
 
-`cargo xtask package` writes `target/portable/x86_64-pc-windows-msvc/release/soda.exe`. A normal
+`cargo xtask package` writes
+`target/portable/x86_64-pc-windows-msvc/release/Baking SODA.exe`. A normal
 release build is tuned for the computer it is built on and may not start on another one.
 
 ## Structure
 
 | Crate | Contents |
 |---|---|
-| `soda-app` | The window (`soda.exe`) |
+| `soda-app` | The window ("Baking SODA") |
 | `soda-core` | The rules, without any file access |
 | `soda-excel` | Reads workbooks, changes cells in a copy, writes new ones |
 | `soda-pdf` | Reads the text of a PDF with its positions |

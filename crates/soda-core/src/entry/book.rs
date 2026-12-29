@@ -384,8 +384,15 @@ impl EntryBook {
     }
 
     /// Gives drafts without a number a free one, close to their suppliers'
-    /// own. Those with the same letters follow each other.
-    pub fn fill_numbers(&self, drafts: &mut [EntryDraft], numbers: &Numbers) {
+    /// own, also those of drafts that are `listed` already. A supplier without
+    /// any gets the first free ones. Those with the same letters follow each
+    /// other.
+    pub fn fill_numbers(
+        &self,
+        drafts: &mut [EntryDraft],
+        numbers: &Numbers,
+        listed: &[&EntryDraft],
+    ) {
         let mut groups: BTreeMap<&str, Vec<&mut EntryDraft>> = BTreeMap::new();
         for draft in drafts {
             if draft.get(EntryField::Number).is_none() {
@@ -396,8 +403,14 @@ impl EntryBook {
             let own: Vec<&str> = drafts
                 .iter()
                 .filter_map(|draft| draft.get(EntryField::Supplier))
-                .flat_map(|supplier| self.rows_of(supplier))
-                .map(|row| row.get(EntryField::Number))
+                .flat_map(|supplier| {
+                    let rows = self.rows_of(supplier);
+                    let rows = rows.map(|row| row.get(EntryField::Number));
+                    let listed = listed.iter();
+                    let listed =
+                        listed.filter(move |one| one.get(EntryField::Supplier) == Some(supplier));
+                    rows.chain(listed.filter_map(|one| one.get(EntryField::Number)))
+                })
                 .collect();
             let count = u32::try_from(drafts.len()).unwrap_or(u32::MAX);
             let first = numbers.suggest(prefix, &own, count);

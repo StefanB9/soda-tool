@@ -320,7 +320,7 @@ impl EntryBook {
         for field in [EntryField::Supplier, EntryField::Description] {
             own.set(field, row.get(field));
         }
-        self.fill_numbers(std::slice::from_mut(&mut own), numbers);
+        self.fill_numbers(std::slice::from_mut(&mut own), numbers, &[]);
         own.get(EntryField::Number).map(str::to_owned)
     }
 }

@@ -112,6 +112,32 @@ fn test_entry_list_follows_a_row_into_the_workbook() -> Result<()> {
 }
 
 #[test]
+fn test_entry_list_keeps_a_new_suppliers_numbers_together() -> Result<()> {
+    let mut store = Store::in_memory()?;
+    let mut sap = postings()?;
+    let used = (1..=8_980).chain([8_982]);
+    let used = used.map(|number| format!("WKZ-{number:04}"));
+    sap.postings.numbers.extend(used);
+    store.save_sap(&sap)?;
+    let mut list = EntryList::open(book("entry-list-new", &ROWS)?, &mut store)?;
+    let mut new = draft(&list)?;
+    new.set(EntryField::Supplier, "Dune");
+    let mut both = [new.clone(), new.clone()];
+    list.fill_numbers(&mut both, None);
+    let numbers = both.each_ref().map(|one| one.get(EntryField::Number));
+    assert_eq!(numbers, ["WKZ-8983", "WKZ-8984"].map(Some));
+    for one in &both {
+        store.add_entry("", one)?;
+    }
+    list.set_saved(store.entries()?);
+    let mut third = [new];
+    list.fill_numbers(&mut third, None);
+    // 8981 is the first free one, but 8985 follows the others.
+    assert_eq!(third[0].get(EntryField::Number), Some("WKZ-8985"));
+    Ok(())
+}
+
+#[test]
 fn test_entry_list_needs_the_postings_for_numbers() -> Result<()> {
     let mut store = Store::in_memory()?;
     let list = EntryList::open(book("entry-list-sap", &ROWS)?, &mut store)?;

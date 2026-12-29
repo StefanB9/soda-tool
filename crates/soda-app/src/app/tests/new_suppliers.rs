@@ -78,6 +78,9 @@ fn unknown_suppliers_get_a_name(cx: &mut TestAppContext) -> Result<()> {
     app.condition(ContractTab::Open, 0)?;
     app.click("contracts-enter")?;
     assert_eq!(app.supplier_fields()?, ["Acme Ltd.", "", "", ""]);
+    let drafts = app.drafts()?;
+    let (draft, _) = drafts.first().context("no new row")?;
+    assert_eq!(draft.get(EntryField::Number), Some("WKZ-0001"));
     app.click("contracts-back")?;
     app.contracts_in(&book)?;
     assert!(!app.shows("contracts-nothing")?, "the name is remembered");

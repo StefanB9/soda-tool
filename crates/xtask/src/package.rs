@@ -1,6 +1,8 @@
-//! `cargo xtask package`: `soda.exe` for other Windows computers.
+//! `cargo xtask package`: `Baking SODA.exe` for other Windows computers.
 
-use anyhow::{Result, bail};
+use std::path::Path;
+
+use anyhow::{Context, Result, bail};
 use tracing::info;
 
 use crate::host::{Host, Invocation};
@@ -17,6 +19,9 @@ const BUILD: [&str; 8] = [
     "--target-dir",
     "target/portable",
 ];
+
+/// Where cargo puts the app.
+const FOLDER: &str = "target/portable/x86_64-pc-windows-msvc/release";
 
 /// Replaces the flags in `.cargo/config.toml`, which tune for this computer's
 /// processor. `x86-64-v2` runs on any processor Windows 11 supports, and
@@ -41,7 +46,12 @@ pub(crate) fn run(host: &mut impl Host, cargo: &str) -> Result<()> {
     if !host.run(&Invocation::new(cargo, &BUILD).with_env(&env))? {
         bail!("building soda-app failed");
     }
-    info!("built target/portable/x86_64-pc-windows-msvc/release/soda.exe");
+    let folder = Path::new(FOLDER);
+    let named = folder.join("Baking SODA.exe");
+    // Cargo has no spaces in the names of programs.
+    host.copy_file(&folder.join("soda.exe"), &named)
+        .with_context(|| format!("cannot write {}", named.display()))?;
+    info!("built {}", named.display());
     Ok(())
 }
 
@@ -63,6 +73,16 @@ mod tests {
                  --target-dir target/portable"
             ]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn test_package_names_the_file_like_the_app() -> Result<()> {
+        let mut host = MockHost::default();
+        run(&mut host, "cargo")?;
+        let folder = Path::new("target/portable/x86_64-pc-windows-msvc/release");
+        let copy = (folder.join("soda.exe"), folder.join("Baking SODA.exe"));
+        assert_eq!(host.copies, [copy]);
         Ok(())
     }
 
@@ -93,5 +113,6 @@ mod tests {
         };
         let result = run(&mut host, "cargo");
         assert!(result.is_err_and(|error| error.to_string().contains("soda-app")));
+        assert_eq!(host.copies.len(), 0);
     }
 }

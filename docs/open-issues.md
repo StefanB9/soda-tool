@@ -14,6 +14,8 @@ Found while using the app. The first four are planned in
 | 7 | Tickets | Tickets can belong to last year's workbook, but the page only knows one workbook | Open |
 | 8 | Contracts, new rows | A contract with a new supplier cannot be entered from the contracts page | Built |
 | 9 | Contracts | Files with several pages: a second table with conditions is not read, and nobody is told | Built |
+| 10 | New rows | The suggested number is the next one, not the first free block | Built |
+| 11 | App | The program has no icon and no name of its own | Built |
 
 ## 1. 0 is not the same as empty in `Manual Entries`
 
@@ -279,3 +281,34 @@ contract are then listed as new and can be entered, prefilled from the contract.
   still has to be entered by hand.
 - The supplier's name comes from the page with the conditions, and only without one there from an
   earlier page.
+
+## 10. The suggested number is not from the first free block
+
+**Found:** 2026-12-29, while entering the conditions of a new supplier.
+
+**What happens** (`soda-core/src/entry/numbers.rs`, `suggest`)
+
+- A supplier without rows gets the number after the highest one that is used, although there are free
+  blocks further down.
+- A supplier with rows gets the free numbers closest to its own.
+
+**Expected:** the first free block that is large enough for all conditions entered together.
+
+**Decided (2026-12-29):** only for suppliers without rows. Suppliers with rows keep getting the free
+numbers closest to their own.
+
+**Known:** low numbers can be free only because last year's workbook used them; the app does not know
+that workbook.
+
+**Built (2026-12-29),** as planned in [stage 11](plan/11-name-icon-numbers.md). A new supplier's
+later conditions stay close to those already listed for it.
+
+## 11. An icon and a name
+
+**Found:** 2026-12-29.
+
+**What happens:** the program has the standard icon in the taskbar and is only called "soda".
+
+**Expected:** an icon of its own and a good name.
+
+**Built (2026-12-29):** the app is called "Baking SODA" and has an orange icon with a box and an "S".

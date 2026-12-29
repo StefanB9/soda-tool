@@ -7,7 +7,7 @@ Cargo workspace: all dependency versions and lints live in the root `Cargo.toml`
 
 ```
 crates/
-├── soda-app/       (binary `soda` — the desktop window)
+├── soda-app/       (binary `soda` — the desktop window, shown as "Baking SODA")
 ├── soda-core/      (library — the rules for filling figures; no I/O)
 ├── soda-excel/     (library — reads a workbook, changes cells in a copy, writes new
 │                    workbooks, compares files by part)
@@ -47,7 +47,7 @@ Do not silently make architectural decisions. If the implementation plan documen
 ```bash
 cargo xtask check                             # Pre-merge checks: fmt, clippy, check, nextest
 cargo xtask clean                             # Deletes the app's soda.db on this computer, no copy
-cargo xtask package                           # soda.exe as one file for other Windows computers
+cargo xtask package                           # "Baking SODA.exe" as one file for other computers
 cargo nextest run --workspace                 # All workspace tests (use nextest, not cargo test)
 cargo clippy --workspace --all-targets        # Zero warnings required (includes tests)
 cargo check --workspace --all-targets         # Type-check everything including tests

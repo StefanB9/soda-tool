@@ -19,6 +19,10 @@ soda-store = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
+[build-dependencies]
+anyhow = { workspace = true }
+embed-resource = { workspace = true }
+
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
 rust_xlsxwriter = { workspace = true }

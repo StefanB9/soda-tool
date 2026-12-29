@@ -30,6 +30,7 @@ recalculates the conditions and builds the SAP output. It does not replace the w
 | 8. Drafts | Unsigned contracts entered as drafts, which take the place of the signed rows later ([plan](08-drafts.md)) | Every draft of the real workbook gives the right row, number and cells |
 | 9. Open issues | Zero figures, reasons per condition, ticket tracker, report tracking ([plan](09-open-issues.md)) | A quarter's tickets and reports are followed in the app |
 | 10. New suppliers | Contracts of suppliers without any row ([plan](10-new-suppliers.md)) | A new supplier's conditions are entered from the contract |
+| 11. Name, icon and numbers | "Baking SODA" with an icon; the first free numbers for new suppliers ([plan](11-name-icon-numbers.md)) | A new supplier gets the first free block that is large enough |
 
 If stage 1 fails, work stops until the approach is agreed again: every other stage depends on it.
 Each stage gets its own approved plan before it is built, and ends with exact manual test steps.

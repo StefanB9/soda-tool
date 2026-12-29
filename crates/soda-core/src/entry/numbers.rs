@@ -60,24 +60,24 @@ impl Numbers {
     }
 
     /// The first of `count` free numbers in a row, as close as possible to
-    /// `own` ones, or else after the last one.
+    /// `own` ones. Without any with the same letters, the lowest ones.
     pub fn suggest(&self, prefix: &str, own: &[&str], count: u32) -> Option<String> {
         let none = BTreeSet::new();
         let used = self.0.get(prefix).unwrap_or(&none);
-        let mut own: Vec<u32> = own
+        let own: Vec<u32> = own
             .iter()
             .filter_map(|id| split(id))
             .filter(|(own, _)| *own == prefix)
             .map(|(_, number)| number)
             .collect();
-        if own.is_empty() {
-            own.push(used.last().copied().unwrap_or_default());
-        }
         let room = count.checked_sub(1)?;
         let mut best: Option<(u32, u32)> = None;
         let mut try_gap = |first: u32, last: u32| {
             if last < first || last - first < room {
                 return;
+            }
+            if own.is_empty() {
+                best = best.or(Some((0, first)));
             }
             for near in &own {
                 // The gap has no used number, so all are on one side of it.

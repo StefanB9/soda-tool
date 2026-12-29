@@ -283,7 +283,10 @@ impl EntryList {
     /// Gives drafts a free number, if the app can know which ones are free.
     pub(crate) fn fill_numbers(&self, drafts: &mut [EntryDraft], without: Option<i64>) {
         if let (Ok(book), None) = (&self.book, self.no_numbers()) {
-            book.fill_numbers(drafts, &self.numbers(without));
+            let others = self.saved.entries.iter();
+            let others = others.filter(|entry| Some(entry.id) != without);
+            let others: Vec<_> = others.map(|entry| &entry.draft).collect();
+            book.fill_numbers(drafts, &self.numbers(without), &others);
         }
     }
 
