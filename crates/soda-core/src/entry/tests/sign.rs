@@ -214,6 +214,7 @@ fn test_sign_gives_the_draft_a_number() -> Result<()> {
 #[test]
 fn test_sign_prefers_the_signed_contract() -> Result<()> {
     let own = Contract {
+        part: 1,
         terms: vec![
             term("Marketing Rabatt", None, share(4)),
             term("Shelf", None, share(7)),
@@ -236,6 +237,7 @@ fn test_sign_prefers_the_signed_contract() -> Result<()> {
     ];
     assert_eq!(shown(&since), expected);
     let twice = Contract {
+        part: 1,
         terms: vec![own.terms[0].clone(), own.terms[0].clone()],
         ..contract()
     };

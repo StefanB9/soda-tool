@@ -13,6 +13,7 @@ Found while using the app. The first four are planned in
 | 6 | Tickets, contracts, new rows, written files | A ticket's key cannot be clicked to open the ticket | Built |
 | 7 | Tickets | Tickets can belong to last year's workbook, but the page only knows one workbook | Open |
 | 8 | Contracts, new rows | A contract with a new supplier cannot be entered from the contracts page | Built |
+| 9 | Contracts | Files with several pages: a second table with conditions is not read, and nobody is told | Built |
 
 ## 1. 0 is not the same as empty in `Manual Entries`
 
@@ -259,3 +260,22 @@ contract are then listed as new and can be entered, prefilled from the contract.
 - "New supplier…" takes any other name. A name the workbook has in another spelling is not used
   twice, and similar names are shown.
 - If several names fit the contract, none is suggested and the user chooses.
+
+## 9. Contracts with several pages
+
+**Found:** 2026-12-29, after a question about contracts where only one page has the conditions.
+
+**What happened**
+
+- Only the first table with conditions was read. A second one was left out without a word.
+- A file whose first page is a picture was refused, even if the conditions could be read.
+- An agreement named on an earlier page could be taken for the supplier's contract.
+
+**Built (2026-12-29)**
+
+- Every table with conditions is listed on its own, such as "file.pdf (1 of 2)". One that does not
+  use the template is listed as one that cannot be read.
+- Pages that are empty or only pictures are named under "To read". A scanned page with conditions
+  still has to be entered by hand.
+- The supplier's name comes from the page with the conditions, and only without one there from an
+  earlier page.

@@ -1,10 +1,10 @@
 use anyhow::{Context, Result};
 use proptest::prelude::*;
 
-use super::{ENGLISH, GERMAN, pages, percent};
+use super::{ENGLISH, GERMAN, pages, percent, read_contract};
 use crate::{
     Invoicing, Level, OutputKind, Unit,
-    contract::{Contract, ContractError, ContractTerm, Offer, read_contract, values},
+    contract::{Contract, ContractError, ContractTerm, Offer, values},
     date,
 };
 
@@ -129,7 +129,7 @@ fn test_contract_says_why_it_cannot_be_read() -> Result<()> {
     };
     // The electronic signature stamps scanned pages too.
     let scan = "0 | 17 Docusign Envelope ID: 1\n\n0 | 17 Certificate Of Completion";
-    assert_eq!(error(scan)?, ContractError::NoText);
+    assert_eq!(error(scan)?, ContractError::Pictures);
     assert_eq!(error("")?, ContractError::NoText);
     let other = "0 | 32 Our own contract\n9 | 32 You get 5% of everything we sell";
     assert!(matches!(error(other)?, ContractError::OtherLayout(_)));
@@ -168,6 +168,10 @@ fn test_contract_error_display() {
     assert_eq!(
         ContractError::NoText.to_string(),
         "the pages are only pictures, such as a scan, so the text cannot be read"
+    );
+    assert_eq!(
+        ContractError::Pictures.to_string(),
+        "no conditions were found, and some pages are only pictures, such as a scan"
     );
     assert_eq!(
         ContractError::OtherLayout("Currency").to_string(),

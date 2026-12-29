@@ -8,8 +8,8 @@ use std::{
 
 use anyhow::{Context, Result, anyhow};
 use soda_core::{
-    CONDITIONS, Contract, ContractBook, ContractPage, EntryBook, read_contract, read_contract_book,
-    read_entry_book,
+    CONDITIONS, Contract, ContractBook, ContractPage, EntryBook, read_contract_book,
+    read_contracts, read_entry_book,
 };
 use soda_excel::Workbook;
 
@@ -23,10 +23,10 @@ const FIGURES: &str = "Manual Entries";
 /// How many PDFs are read at the same time.
 const AT_ONCE: usize = 4;
 
-/// A contract's file.
+/// A contract's file, or one of the tables with conditions in it.
 #[derive(Debug, Clone)]
 pub(crate) struct ContractFile {
-    /// Its name.
+    /// Its name, with the number of the table if there are several.
     pub(crate) name: String,
     /// The contract, or why it cannot be read.
     pub(crate) contract: Result<Contract, String>,
@@ -51,12 +51,27 @@ pub(crate) fn open_contracts(
 ) -> Result<OpenedContracts> {
     let (book, entries) =
         read_book(workbook).with_context(|| format!("cannot use {}", workbook.display()))?;
-    let read = |path: &PathBuf| {
-        let contract = pages(path).and_then(|pages| Ok(read_contract(&pages)?));
-        ContractFile {
-            name: file_name(path),
-            contract: contract.map_err(|error| format!("{error:#}")),
-        }
+    let read = |path: &PathBuf| -> Vec<ContractFile> {
+        let name = file_name(path);
+        let contracts = match pages(path) {
+            Ok(pages) => read_contracts(&pages)
+                .into_iter()
+                .map(|contract| contract.map_err(|error| error.to_string()))
+                .collect(),
+            Err(error) => vec![Err(format!("{error:#}"))],
+        };
+        let count = contracts.len();
+        let contracts = (1..).zip(contracts);
+        contracts
+            .map(|(number, contract)| ContractFile {
+                name: if count > 1 {
+                    format!("{name} ({number} of {count})")
+                } else {
+                    name.clone()
+                },
+                contract,
+            })
+            .collect()
     };
     let mut files = Vec::with_capacity(contracts.len());
     for some in contracts.chunks(AT_ONCE) {
@@ -68,7 +83,7 @@ pub(crate) fn open_contracts(
                 .map(|thread| thread.join().map_err(failed))
                 .collect()
         })?;
-        files.extend(read);
+        files.extend(read.into_iter().flatten());
     }
     Ok(OpenedContracts {
         book,
@@ -229,6 +244,22 @@ mod tests {
             })
             .collect();
         assert_eq!(terms, [Some(3), None, None]);
+        Ok(())
+    }
+
+    #[test]
+    fn test_open_contracts_shows_every_table_of_a_file() -> Result<()> {
+        let dir = TempDir::new("two-tables")?;
+        let book = dir.file("book.xlsx", &contract_book(&[["W-1", "Data", "0.01"]])?)?;
+        let one = dir.file("one.pdf", &pdf(CONTRACT)?)?;
+        let read = |path: &Path| {
+            let own = pages(path)?;
+            Ok([own.clone(), own].concat())
+        };
+        let opened = open_contracts(&book, &[one], read)?;
+        let names: Vec<_> = opened.files.iter().map(|file| file.name.as_str()).collect();
+        assert_eq!(names, ["one.pdf (1 of 2)", "one.pdf (2 of 2)"]);
+        assert!(opened.files.iter().all(|file| file.contract.is_ok()));
         Ok(())
     }
 
