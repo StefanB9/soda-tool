@@ -17,7 +17,7 @@ Found while using the app. The first four are planned in
 | 10 | New rows | The suggested number is the next one, not the first free block | Built |
 | 11 | App | The program has no icon and no name of its own | Built |
 | 12 | Contracts, new rows | An existing number is not suggested although it can stay | Built |
-| 13 | Contracts | New: read supplementary agreements | Open |
+| 13 | Contracts | New: read supplementary agreements | Built |
 
 ## 1. 0 is not the same as empty in `Manual Entries`
 
@@ -360,3 +360,7 @@ contract. The supplier's other rows are not reported as missing in the contract.
 
 - With the same title, the rule for exactly the same name (issue 12) would overwrite the row of the
   agreement before. The name needs something that tells them apart.
+
+**Decided:** the quarter is added to the name only if the invoice date clearly shows it and the title
+is used more than once. The same description in several rows is fine. Built as described in
+[plan 13](plan/13-supplementary-agreements.md).

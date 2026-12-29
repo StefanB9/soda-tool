@@ -2,7 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use super::{ContractRow, ContractTerm, Offer};
+use super::{Contract, ContractRow, ContractTerm, Offer};
+use crate::calculate::Invoicing;
 
 /// Words that many names have; they don't tell conditions apart.
 const COMMON: [&str; 17] = [
@@ -121,6 +122,22 @@ enum Fit {
     Likely(u8),
 }
 
+/// How well a row fits to a supplementary agreement. The name alone says
+/// little, as another agreement can have the same with another date.
+fn fit_agreement(term: &ContractTerm, due: Option<u32>, row: &ContractRow) -> Option<Fit> {
+    if !matches!(row.invoicing, Some(Invoicing::OneOff(_))) {
+        return None;
+    }
+    let is_named = compare(&term.name, &row.description) >= Name::Within;
+    let value = same_value(&term.offer, row.offer.as_ref());
+    match (due, row.due) {
+        (Some(due), Some(own)) if due != own => None,
+        (Some(_), Some(_)) if is_named && value => Some(Fit::Likely(u8::from(row.counts))),
+        (Some(_), Some(_)) => (is_named || value).then_some(Fit::Possible),
+        _ => is_named.then_some(Fit::Possible),
+    }
+}
+
 fn fit(term: &ContractTerm, row: &ContractRow) -> Option<Fit> {
     let name = compare(&term.name, &row.description);
     let value = same_value(&term.offer, row.offer.as_ref());
@@ -159,10 +176,15 @@ pub(super) struct Found {
 /// Finds the rows of each condition. `chosen` has the rows the user chose,
 /// `rows` the supplier's.
 pub(super) fn find(
-    terms: &[ContractTerm],
+    contract: &Contract,
     rows: &[(usize, &ContractRow)],
     chosen: &[Vec<usize>],
 ) -> Vec<Found> {
+    let terms = &contract.terms;
+    let fit = |term: &ContractTerm, row: &ContractRow| match &contract.supplement {
+        Some(supplement) => fit_agreement(term, supplement.due, row),
+        None => fit(term, row),
+    };
     let mut found: Vec<Found> = chosen
         .iter()
         .map(|rows| Found {

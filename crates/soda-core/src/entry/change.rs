@@ -126,6 +126,7 @@ impl EntryBook {
                 Aspect::Interpolation => EntryField::Interpolated,
                 Aspect::Currency => EntryField::Currency,
                 Aspect::Invoicing => EntryField::Invoicing,
+                Aspect::Due => EntryField::Due,
                 Aspect::Kind => EntryField::Kind,
                 Aspect::Extension => EntryField::Validity,
                 Aspect::Counts => EntryField::Signed,

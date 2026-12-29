@@ -13,7 +13,7 @@ use gpui_kit::{
     },
     div,
 };
-use soda_core::Contract;
+use soda_core::{Contract, Supplement};
 
 use super::{Choice, ChoiceState, ContractsPage};
 use crate::{
@@ -223,7 +223,9 @@ impl ContractsPage {
             Supplier::Unknown | Supplier::Chosen(_) => None,
         };
         let term = term(contract);
-        let color = if contract.until.is_some() {
+        let is_corrected = contract.supplement.as_ref();
+        let is_corrected = is_corrected.is_some_and(Supplement::is_corrected);
+        let color = if contract.until.is_some() && !is_corrected {
             muted
         } else {
             warning
@@ -253,8 +255,28 @@ impl ContractsPage {
     }
 }
 
+/// What a supplementary agreement is and when it is invoiced.
+fn agreement(own: &Supplement) -> String {
+    let name = match &own.number {
+        Some(number) => format!("Supplementary agreement No. {number}"),
+        None => "Supplementary agreement".to_owned(),
+    };
+    match own.due {
+        Some(due) if own.is_corrected() => format!(
+            "{name}: {} does not exist, so {} is suggested",
+            own.date,
+            text::day(due)
+        ),
+        Some(due) => format!("{name}, invoiced on {}", text::day(due)),
+        None => format!("{name}: its invoice date cannot be read. Check it yourself."),
+    }
+}
+
 /// How long a contract is valid.
 fn term(contract: &Contract) -> String {
+    if let Some(own) = &contract.supplement {
+        return agreement(own);
+    }
     let (Some(from), Some(until)) = (contract.from, contract.until) else {
         return "Its term cannot be read. Check it yourself.".to_owned();
     };

@@ -132,6 +132,7 @@ pub(super) fn aspect_name(aspect: Aspect) -> &'static str {
         Aspect::Interpolation => "Interpolation",
         Aspect::Currency => "Currency",
         Aspect::Invoicing => "Invoicing",
+        Aspect::Due => "Date",
         Aspect::Kind => "Kind",
         Aspect::Extension => "Validity",
         Aspect::Counts => "Agreement",

@@ -1,10 +1,11 @@
 //! Reads the figures of a contract, in English and in German.
 
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, prelude::ToPrimitive};
 
 use crate::{
     calculate::{Invoicing, Unit},
     calendar,
+    check::EXCEL_TO_1970,
 };
 
 /// Reads a share, such as "2.15%" or "2,15 %".
@@ -116,6 +117,15 @@ pub(crate) fn dates(text: &str) -> Vec<u32> {
             calendar::day(year, month, day).filter(|_| parts.next().is_none())
         })
         .collect()
+}
+
+/// A single day, as a date or as Excel's number.
+pub(crate) fn day_of(text: &str) -> Option<u32> {
+    if let [day] = dates(text).as_slice() {
+        return Some(*day);
+    }
+    let serial: Decimal = text.trim().parse().ok()?;
+    serial.trunc().to_u32()?.checked_sub(EXCEL_TO_1970)
 }
 
 /// True if a text has a percentage or an amount.

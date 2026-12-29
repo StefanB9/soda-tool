@@ -2,6 +2,7 @@ mod draft;
 mod reuse;
 mod sheets;
 mod sign;
+mod supplement;
 
 use anyhow::{Context, Result};
 use rust_decimal::Decimal;
@@ -265,6 +266,7 @@ pub(super) fn contract() -> Contract {
         from: Some(20_454),
         until: Some(20_818),
         extended: true,
+        supplement: None,
         terms: Vec::new(),
         to_read: Vec::new(),
     }

@@ -4,11 +4,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{CellChange, EntryBook, EntryCell, EntryDraft, EntryField, EntryRow, change::old_cell};
-use crate::contract::plain;
+use crate::contract::{day_of, plain};
+
+/// True if a one-off is for another day than a row. Such a row is another
+/// agreement, whatever its name.
+pub(super) fn have_other_days(due: &str, row: &EntryRow) -> bool {
+    let both = (day_of(due), day_of(row.get(EntryField::Due)));
+    matches!(both, (Some(due), Some(own)) if due != own)
+}
 
 fn has_name(draft: &EntryDraft, row: &EntryRow) -> bool {
     let name = draft.get(EntryField::Description).map(plain);
     name.is_some_and(|name| !name.is_empty() && name == plain(row.get(EntryField::Description)))
+        && !have_other_days(draft.get(EntryField::Due).unwrap_or_default(), row)
 }
 
 impl EntryBook {
@@ -46,13 +54,15 @@ impl EntryBook {
 
     /// Gives signed drafts without a number that of the row with exactly their
     /// name, unless the row `is_taken` or there are several. Drafts that
-    /// replace a row are left out: they get a new number.
+    /// replace a row are left out: they get a new number. So are one-offs with
+    /// a day, because each agreement has its own number.
     pub fn reuse_numbers(&self, drafts: &mut [EntryDraft], is_taken: impl Fn(&str) -> bool) {
         let mut given = BTreeSet::new();
         for draft in drafts {
             let is_open = |field| draft.get(field).is_none_or(str::is_empty);
             if !is_open(EntryField::Number)
                 || !is_open(EntryField::Replaces)
+                || !is_open(EntryField::Due)
                 || !draft.is(EntryField::Signed, "yes")
             {
                 continue;

@@ -22,10 +22,11 @@ pub use self::{
 };
 pub(crate) use self::{
     matching::{mentions, plain},
-    values::{amount, dates, share},
+    values::{amount, dates, day_of, share},
 };
 use crate::{
     calculate::{Invoicing, Level, Unit},
+    calendar::{date, last_day},
     output::OutputKind,
 };
 
@@ -118,6 +119,33 @@ pub struct ContractTerm {
     pub words: Vec<String>,
 }
 
+/// What a supplementary agreement says about itself. It adds one condition to
+/// a contract that stays valid.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Supplement {
+    /// Its number.
+    pub number: Option<String>,
+    /// The invoice date as it is written.
+    pub date: String,
+    /// The invoice date, counted from 1970-01-01. One that its month does not
+    /// have is the month's last day.
+    pub due: Option<u32>,
+}
+
+impl Supplement {
+    /// True if the date does not exist as it is written.
+    pub fn is_corrected(&self) -> bool {
+        self.due.is_some() && dates(&self.date).is_empty()
+    }
+
+    /// The quarter it is for, if the invoice date is the quarter's last day.
+    pub fn quarter(&self) -> Option<u8> {
+        let (year, month, _) = self.due.and_then(date)?;
+        let is_last = month % 3 == 0 && last_day(year, month) == self.due;
+        is_last.then_some(month / 3)
+    }
+}
+
 /// What a contract says about conditions that are invoiced separately.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Contract {
@@ -131,6 +159,8 @@ pub struct Contract {
     pub until: Option<u32>,
     /// It goes on for another year unless someone ends it.
     pub extended: bool,
+    /// If it is a supplementary agreement: what that says about itself.
+    pub supplement: Option<Supplement>,
     /// The conditions, from top to bottom.
     pub terms: Vec<ContractTerm>,
     /// Text with figures that the user has to read.

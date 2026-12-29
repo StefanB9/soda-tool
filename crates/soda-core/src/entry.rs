@@ -30,7 +30,7 @@ pub use self::{
     sheets::{EntryFile, entry_file},
     sign::{SignedDraft, Signing},
 };
-use crate::{calendar, contract::Offer, ticket::TicketLinks};
+use crate::{calendar::day_text, contract::Offer, ticket::TicketLinks};
 
 /// What the user fills in for a new condition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -251,11 +251,4 @@ impl Display for EntryCell {
             Self::Day(day) => f.write_str(&day_text(*day)),
         }
     }
-}
-
-/// A day such as "31.12.2026".
-fn day_text(day: u32) -> String {
-    calendar::date(day).map_or_else(String::new, |(year, month, day)| {
-        format!("{day:02}.{month:02}.{year}")
-    })
 }

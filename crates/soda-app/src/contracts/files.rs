@@ -141,6 +141,26 @@ pub(crate) mod test_support {
 170 | 32 III. Term of the Agreement
 180 | 32 Valid from 01.01.2026 until 31.12.2026. It shall automatically be extended.";
 
+    /// A supplementary agreement with Acme.
+    pub(crate) fn supplement(number: u8, title: &str, date: &str) -> String {
+        format!(
+            "\
+50 | 42 Supplementary Agreement No. {number}
+60 | 42 I. Parties to the Agreement
+70 | 49 Acme Ltd. | 313 Shop AG
+80 | 49 - in the following \"Supplier\" | 313 VAT 123
+90 | 42 II. Terms and conditions
+100 | 48 Title | 222 {title}
+110 | 48 Description | 222 The parties agree on 12.500 EUR.
+120 | 48 Invoicing (please mark with \"x\") | 222 [ x ] Service (via invoice)
+130 | 222 [ ] Purchase Price Reduction | 379 (via credit note)
+140 | 48 Invoice Date | 222 {date}
+150 | 48 Net Invoice Amount | 222 12.500,00 EUR
+160 | 48 Additional comments | 222 none
+170 | 42 III. Signatures"
+        )
+    }
+
     /// The text of a PDF, read without another process.
     pub(crate) fn pages(path: &std::path::Path) -> Result<Vec<ContractPage>> {
         let pages = soda_pdf::read(&std::fs::read(path).context("cannot read the file")?)?;
