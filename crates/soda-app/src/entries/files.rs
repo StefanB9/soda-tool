@@ -196,6 +196,25 @@ pub(crate) mod test_support {
         workbook_of(&rows)
     }
 
+    /// A workbook with rows of Bolt and suppliers without rows: name, SAP
+    /// number, contractor and organisation.
+    pub(crate) fn supplier_workbook(suppliers: &[[&str; 4]]) -> Result<Vec<u8>> {
+        let mut rows = lines(&[["WKZ-9001", "Marketing", "0.09"]]);
+        for supplier in rows.iter_mut().filter_map(|row| row.get_mut(2)) {
+            *supplier = "Bolt";
+        }
+        let mut writer = writer_of(&rows)?;
+        let head: [&str; 4] = ["Supplier (manual)", "SAP No.", "Contractor", "Pur. Org."];
+        let mut lines: Vec<&[&str]> = vec![&head];
+        lines.extend(suppliers.iter().map(<[_; 4]>::as_slice));
+        fill(
+            writer.add_worksheet().set_name("Quarter Estimation")?,
+            3,
+            &lines,
+        )?;
+        Ok(writer.save_to_buffer()?)
+    }
+
     /// A workbook with rows of tickets: ticket, number, description and
     /// whether it is signed.
     pub(crate) fn ticket_workbook(rows: &[[&str; 4]]) -> Result<Vec<u8>> {
@@ -262,6 +281,10 @@ pub(crate) mod test_support {
     }
 
     fn workbook_of(rows: &[Vec<&str>]) -> Result<Vec<u8>> {
+        Ok(writer_of(rows)?.save_to_buffer()?)
+    }
+
+    fn writer_of(rows: &[Vec<&str>]) -> Result<Writer> {
         let mut lines: Vec<&[&str]> = vec![&[], &[], &HEAD];
         lines.extend(rows.iter().map(Vec::as_slice));
         lines.push(&["", "_TEMP", "XXXX"]);
@@ -313,6 +336,6 @@ pub(crate) mod test_support {
             0,
             &figures,
         )?;
-        Ok(writer.save_to_buffer()?)
+        Ok(writer)
     }
 }

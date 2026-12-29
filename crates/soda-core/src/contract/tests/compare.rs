@@ -7,9 +7,10 @@ use rust_decimal::Decimal;
 use super::{ENGLISH, GERMAN, pages};
 use crate::{
     contract::{
-        Aspect, Contract, ContractBook, ContractCheck, ContractChoices, Matching, compare_contract,
-        read_contract, read_contract_book, suggest_contract_supplier,
+        Aspect, Contract, ContractBook, ContractCheck, ContractChoices, ContractCondition,
+        Matching, compare_contract, read_contract, read_contract_book, suggest_contract_supplier,
     },
+    known::KnownSuppliers,
     layout::test_support::Cells,
 };
 
@@ -592,4 +593,75 @@ proptest! {
         prop_assert!(check.unmentioned.iter().all(|row| !used.contains(row)));
         prop_assert_eq!(check.conditions.len(), contract.terms.len());
     }
+}
+
+/// Suppliers without conditions.
+fn others(names: &[&str]) -> Result<KnownSuppliers> {
+    let mut lines: Vec<Vec<&str>> = vec![vec!["Supplier (manual)", "Contractor", "Pur. Org."]];
+    lines.extend(names.iter().map(|name| vec![*name, "Shop AG", "shop"]));
+    let lines: Vec<&[&str]> = lines.iter().map(Vec::as_slice).collect();
+    let mut known = KnownSuppliers::default();
+    known.add(&Cells::new(1, &lines))?;
+    Ok(known)
+}
+
+#[test]
+fn test_contract_book_has_suppliers_without_conditions() -> Result<()> {
+    let book = book(&AGREED)?.with_suppliers(&others(&["Bolt", "ACME", "Cork & Nut"])?);
+    assert_eq!(book.suppliers(), ["Acme"], "with conditions");
+    assert_eq!(book.others(), ["Bolt", "Cork & Nut"], "not Acme again");
+    assert_eq!(book.supplier_spelled("cork&nut"), Some("Cork & Nut"));
+    assert_eq!(book.supplier_spelled("acme"), Some("Acme"));
+    assert_eq!(book.supplier_spelled("Acme Ltd."), None);
+    assert_eq!(book.supplier_spelled(""), None);
+    assert_eq!(book.suppliers_like("Acme Ltd."), ["Acme"]);
+    assert_eq!(book.suppliers_like("Cork & Nut East"), ["Cork & Nut"]);
+    assert_eq!(book.suppliers_like("Dune"), [""; 0]);
+    Ok(())
+}
+
+#[test]
+fn test_suggest_contract_supplier_without_conditions() -> Result<()> {
+    let named = |name: &str| -> Result<Contract> {
+        let mut contract = english()?;
+        contract.supplier = Some(name.to_owned());
+        Ok(contract)
+    };
+    let known = others(&[
+        "Bolt", "Boltons", "Acmesia", "Acme E", "Elm East", "Elm West",
+    ])?;
+    let book = book(&AGREED)?.with_suppliers(&known);
+    for (name, supplier) in [
+        ("Acme Ltd.", Some("Acme")),
+        ("Bolt", Some("Bolt")),
+        ("Bolt Ltd.", Some("Bolt")),
+        ("Elm West", Some("Elm West")),
+        ("Acme East Ltd.", None),
+        ("Elm", None),
+        ("Dune", None),
+    ] {
+        let contract = named(name)?;
+        assert_eq!(
+            suggest_contract_supplier(&contract, &book),
+            supplier,
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn test_compare_contract_finds_nothing_for_a_new_supplier() -> Result<()> {
+    let contract = english()?;
+    let check = compare_contract(
+        &contract,
+        "Dune",
+        &book(&AGREED)?,
+        &ContractChoices::default(),
+    );
+    assert_eq!(check.conditions.len(), contract.terms.len());
+    let is_new = |condition: &ContractCondition| matches!(condition.matching, Matching::None);
+    assert!(check.conditions.iter().all(is_new));
+    assert_eq!(check.unmentioned, [0; 0]);
+    Ok(())
 }

@@ -10,9 +10,10 @@ use crate::{
     check::{head_row, is_active, is_condition, number},
     error::CoreError,
     headers::Headers,
+    known::KnownSuppliers,
     layout::{Grid, Value, text},
     output::OutputKind,
-    suggest::{NameMatch, compare_names},
+    suggest::{NameMatch, compare_names, letters},
 };
 
 /// Excel's fractions are not exact; no contract has more digits.
@@ -63,6 +64,8 @@ impl ContractRow {
 pub struct ContractBook {
     /// The conditions, from top to bottom.
     pub rows: Vec<ContractRow>,
+    /// The suppliers without conditions in order.
+    others: Vec<String>,
 }
 
 impl ContractBook {
@@ -70,6 +73,40 @@ impl ContractBook {
     pub fn suppliers(&self) -> Vec<&str> {
         let names: BTreeSet<&str> = self.rows.iter().map(|row| row.supplier.as_str()).collect();
         names.into_iter().collect()
+    }
+
+    /// Adds the suppliers that have no conditions.
+    #[must_use]
+    pub fn with_suppliers(mut self, known: &KnownSuppliers) -> Self {
+        let own: BTreeSet<String> = self.suppliers().into_iter().map(letters).collect();
+        let others = known.names().filter(|name| !own.contains(&letters(name)));
+        self.others = others.map(str::to_owned).collect();
+        self.others.sort_unstable();
+        self
+    }
+
+    /// The names of the suppliers without conditions in order.
+    pub fn others(&self) -> &[String] {
+        &self.others
+    }
+
+    /// Every supplier's name.
+    fn names(&self) -> impl Iterator<Item = &str> {
+        let others = self.others.iter().map(String::as_str);
+        self.suppliers().into_iter().chain(others)
+    }
+
+    /// How the workbook writes a name, if it has it.
+    pub fn supplier_spelled(&self, name: &str) -> Option<&str> {
+        self.names()
+            .find(|own| compare_names(own, name) == NameMatch::Equal)
+    }
+
+    /// The suppliers with similar names.
+    pub fn suppliers_like(&self, name: &str) -> Vec<&str> {
+        self.names()
+            .filter(|own| compare_names(own, name) == NameMatch::Similar)
+            .collect()
     }
 }
 
@@ -134,6 +171,7 @@ pub fn read_contract_book(grid: &impl Grid) -> Result<ContractBook, CoreError> {
     });
     Ok(ContractBook {
         rows: rows.collect(),
+        others: Vec::new(),
     })
 }
 
@@ -198,21 +236,21 @@ pub fn suggest_contract_supplier<'a>(
     book: &'a ContractBook,
 ) -> Option<&'a str> {
     let named = contract.supplier.as_deref()?;
-    let suppliers = book.suppliers();
-    let like = |wanted: NameMatch| -> Vec<&'a str> {
-        let found = suppliers.iter().copied();
-        found
-            .filter(|name| compare_names(name, named) == wanted)
-            .collect()
-    };
-    let equal = like(NameMatch::Equal);
-    let found = if equal.is_empty() {
-        like(NameMatch::Similar)
-    } else {
-        equal
-    };
-    match found.as_slice() {
-        [only] => Some(only),
-        _ => None,
+    if let Some(same) = book.supplier_spelled(named) {
+        return Some(same);
     }
+    let only = |names: &[&'a str]| match names {
+        [only] => Some(*only),
+        _ => None,
+    };
+    // A contract often has the name and more, such as the legal form.
+    let whole = letters(named);
+    let similar = book.suppliers_like(named);
+    let starts = similar.iter().copied().filter(|name| {
+        let own = letters(name);
+        own.starts_with(&whole) || whole.starts_with(&own)
+    });
+    let starts: Vec<&str> = starts.collect();
+    // Of several the user chooses: a wrong one is easily overlooked.
+    only(if starts.is_empty() { &similar } else { &starts })
 }

@@ -15,7 +15,11 @@ use soda_core::{
 };
 use soda_excel::{NewCell, NewSheet, Workbook, new_workbook, save_new};
 
-use crate::{entries::files::new_cell, outputs::files::free_name, sheet::sheet};
+use crate::{
+    entries::files::new_cell,
+    outputs::files::free_name,
+    sheet::{known_suppliers, sheet},
+};
 
 /// The sheet with the manual figures.
 const FIGURES: &str = "Manual Entries";
@@ -59,7 +63,9 @@ pub(crate) fn open_tickets(path: &Path) -> Result<OpenedTickets> {
         Ok(OpenedTickets {
             rows: read_ticket_rows(&conditions)?,
             links: read_ticket_links(&conditions),
-            entries: entries.map_err(|error: anyhow::Error| format!("{error:#}")),
+            entries: entries
+                .map(|entries| entries.with_suppliers(known_suppliers(&workbook)))
+                .map_err(|error: anyhow::Error| format!("{error:#}")),
         })
     };
     read().with_context(|| format!("cannot use {}", path.display()))

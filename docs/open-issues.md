@@ -12,7 +12,7 @@ Found while using the app. The first four are planned in
 | 5 | Tickets | No option for a contract that is not a condition agreement or has nothing to enter | Built |
 | 6 | Tickets, contracts, new rows, written files | A ticket's key cannot be clicked to open the ticket | Built |
 | 7 | Tickets | Tickets can belong to last year's workbook, but the page only knows one workbook | Open |
-| 8 | Contracts, new rows | A contract with a new supplier cannot be entered from the contracts page | Open |
+| 8 | Contracts, new rows | A contract with a new supplier cannot be entered from the contracts page | Built |
 
 ## 1. 0 is not the same as empty in `Manual Entries`
 
@@ -251,3 +251,11 @@ contract are then listed as new and can be entered, prefilled from the contract.
   the contract.
 - A new supplier has no rows to copy from: organisation, contractor, SAP number, currency and the
   row for its figures have to come from the contract or the user.
+
+**Built (2026-12-29),** as planned in [stage 10](plan/10-new-suppliers.md):
+
+- The list also has the suppliers that the workbook knows without conditions. Organisation,
+  contractor and SAP number are filled in if there is only one value.
+- "New supplier…" takes any other name. A name the workbook has in another spelling is not used
+  twice, and similar names are shown.
+- If several names fit the contract, none is suggested and the user chooses.

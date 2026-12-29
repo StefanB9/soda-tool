@@ -1,8 +1,9 @@
 //! A sheet's cells, as the rules see them.
 
 use anyhow::{Context, Result};
-use soda_core::{Content, Formula, Grid, Value};
+use soda_core::{Content, Formula, Grid, KnownSuppliers, SUPPLIER_SHEETS, Value};
 use soda_excel::{CellRef, Cells, StoredFormula, StoredValue, Workbook};
+use tracing::warn;
 
 /// A sheet's cells, as the rules see them.
 pub(crate) struct Sheet {
@@ -54,4 +55,17 @@ pub(crate) fn sheet(workbook: &Workbook, name: &str) -> Result<Sheet> {
         .cells(name)
         .map(Sheet::new)
         .with_context(|| format!("cannot use the sheet \"{name}\""))
+}
+
+/// The suppliers of the sheets that list them. They only help to fill
+/// something in, so a workbook without these sheets can be used as well.
+pub(crate) fn known_suppliers(workbook: &Workbook) -> KnownSuppliers {
+    let mut known = KnownSuppliers::default();
+    for name in SUPPLIER_SHEETS {
+        let added = sheet(workbook, name).and_then(|sheet| Ok(known.add(&sheet)?));
+        if let Err(error) = added {
+            warn!(sheet = name, error = format!("{error:#}"), "no suppliers");
+        }
+    }
+    known
 }

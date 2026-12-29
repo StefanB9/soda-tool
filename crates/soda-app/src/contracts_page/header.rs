@@ -1,25 +1,18 @@
 //! The lists, the files and what the contract says about itself.
 
 use gpui_kit::{
-    Context, Div, InteractiveElement, ParentElement, Styled,
-    base::TestSupportExt,
+    Context, Div, ParentElement, Styled,
     component::{
         ActiveTheme, Selectable, Sizable,
         button::{Button, ButtonVariants},
         h_flex,
-        select::Select,
     },
     div,
     prelude::FluentBuilder,
 };
-use soda_core::Contract;
 
 use super::ContractsPage;
-use crate::{
-    contracts::{ContractTab, Supplier},
-    review::Closed,
-    text,
-};
+use crate::{contracts::ContractTab, review::Closed, text};
 
 impl ContractsPage {
     pub(super) fn header(&self, cx: &mut Context<Self>) -> Div {
@@ -136,63 +129,4 @@ impl ContractsPage {
             "New rows become drafts, and the signed rows stay as they are until it is signed.",
         ))
     }
-
-    /// Who the contract is with and how long it is valid.
-    pub(super) fn contract_line(&self, contract: &Contract, cx: &mut Context<Self>) -> Div {
-        let theme = cx.theme();
-        let (muted, warning) = (theme.muted_foreground, theme.warning);
-        let supplier = self.list(cx).supplier().clone();
-        let named = contract.supplier.as_deref().unwrap_or("no known name");
-        let choice = Select::new(&self.supplier)
-            .id("contracts-supplier-choice")
-            .placeholder("Choose the supplier")
-            .search_placeholder("Search")
-            .accessibility_label("Supplier in the workbook");
-        let confirm = match supplier {
-            Supplier::Suggested(name) => Some(
-                Button::new("contracts-confirm")
-                    .primary()
-                    .label("Yes, this supplier")
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.set_supplier(&name, window, cx);
-                    })),
-            ),
-            Supplier::Unknown | Supplier::Chosen(_) => None,
-        };
-        let term = term(contract);
-        let color = if contract.until.is_some() {
-            muted
-        } else {
-            warning
-        };
-        h_flex()
-            .gap_3()
-            .child(
-                div()
-                    .text_color(muted)
-                    .child(format!("Contract with {named}")),
-            )
-            .child(
-                div()
-                    .id("contracts-supplier")
-                    .test_support()
-                    .w_64()
-                    .child(choice),
-            )
-            .children(confirm)
-            .child(div().flex_1().truncate().text_color(color).child(term))
-    }
-}
-
-/// How long a contract is valid.
-fn term(contract: &Contract) -> String {
-    let (Some(from), Some(until)) = (contract.from, contract.until) else {
-        return "Its term cannot be read. Check it yourself.".to_owned();
-    };
-    let extended = if contract.extended {
-        "extended every year"
-    } else {
-        "not extended"
-    };
-    format!("{} to {}, {extended}", text::day(from), text::day(until))
 }

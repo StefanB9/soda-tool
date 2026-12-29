@@ -12,6 +12,7 @@ use crate::{
         EntryDraft, EntryField, EntryHint, EntryProblem, Numbers, check::parse_offer,
         read_entry_book,
     },
+    known::KnownSuppliers,
     layout::test_support::Cells,
 };
 
@@ -410,4 +411,69 @@ proptest! {
             prop_assert!(!numbers.has(&name(&number)), "{number}");
         }
     }
+}
+
+/// Elm has one number, Cork has two.
+fn known() -> Result<KnownSuppliers> {
+    let mut known = KnownSuppliers::default();
+    known.add(&Cells::new(
+        1,
+        &[
+            &["Supplier (manual)", "SAP No.", "Contractor", "Pur. Org."],
+            &["Acme", "88", "Other AG", "other"],
+            &["Elm", "9100", "Shop AG", "shop"],
+            &["Cork", "9200", "Shop AG", "shop"],
+            &["Cork", "9201", "Shop AG", "shop"],
+        ],
+    ))?;
+    Ok(known)
+}
+
+#[test]
+fn test_empty_draft_knows_suppliers_without_rows() -> Result<()> {
+    let book = book()?.with_suppliers(known()?);
+    let own = |supplier: &str| {
+        let draft = book.empty_draft(supplier);
+        [
+            EntryField::Organisation,
+            EntryField::Contractor,
+            EntryField::SapNumber,
+        ]
+        .map(|field| draft.get(field).unwrap_or_default().to_owned())
+    };
+    assert_eq!(own("Acme"), ["shop", "Shop AG", "77"], "its rows count");
+    assert_eq!(own("Elm"), ["shop", "Shop AG", "9100"]);
+    assert_eq!(own("Cork"), ["shop", "Shop AG", ""], "two numbers");
+    assert_eq!(own("Dune"), ["", "", ""]);
+    Ok(())
+}
+
+#[test]
+fn test_supplier_values_offer_no_number_of_others() -> Result<()> {
+    let book = book()?.with_suppliers(known()?);
+    let sap = EntryField::SapNumber;
+    assert_eq!(book.supplier_values("Acme", sap), ["77"]);
+    assert_eq!(book.supplier_values("Cork", sap), ["9200", "9201"]);
+    assert_eq!(book.supplier_values("Dune", sap), [""; 0]);
+    assert_eq!(
+        book.supplier_values("Dune", EntryField::Contractor),
+        ["Shop AG"],
+        "one of those in use"
+    );
+    assert_eq!(book.all_suppliers(), ["Acme", "Bolt", "Cork", "Elm"]);
+    Ok(())
+}
+
+#[test]
+fn test_supplier_named_finds_suppliers_without_rows() -> Result<()> {
+    let book = book()?.with_suppliers(known()?);
+    for (name, supplier) in [
+        ("Acme Ltd.", Some("Acme")),
+        ("elm", Some("Elm")),
+        ("Cork Ltd.", Some("Cork")),
+        ("Dune", None),
+    ] {
+        assert_eq!(book.supplier_named(name), supplier, "{name}");
+    }
+    Ok(())
 }
