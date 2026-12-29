@@ -4,6 +4,7 @@
 //! All tooling is Rust: no shell, Python or other scripts in the project.
 
 mod check;
+mod clean;
 mod cli;
 mod host;
 mod package;
@@ -28,6 +29,7 @@ fn main() -> Result<()> {
             enter_root()?;
             check::run(&mut SystemHost, &cargo())
         }
+        Command::Clean => clean::run(&mut SystemHost, env::var("LOCALAPPDATA").ok().as_deref()),
         Command::Package => {
             enter_root()?;
             package::run(&mut SystemHost, &cargo())

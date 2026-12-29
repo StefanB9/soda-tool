@@ -53,6 +53,7 @@ toolchain is installed from `rust-toolchain.toml`. Tests run with
 cargo run --release -p soda-app    # Start the app
 cargo xtask package                # Build soda.exe for other Windows computers
 cargo xtask check                  # Format, lints, type check and all tests
+cargo xtask clean                  # Delete the app's database on this computer, without a copy
 ```
 
 `cargo xtask package` writes `target/portable/x86_64-pc-windows-msvc/release/soda.exe`. A normal
