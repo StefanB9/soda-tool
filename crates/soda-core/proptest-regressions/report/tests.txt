@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 13c10a381babf8d1e8ff2b3f1a4dc7d4db58d093e697e36dde187bf119c7bfb0 # shrinks to invoices = [(0, 1, 0)]
