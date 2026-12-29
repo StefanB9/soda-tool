@@ -222,6 +222,9 @@ workbook a ticket belongs to and must not mix the two in the written files.
 workbooks decide first, then the start date of the contract once it was opened. If neither is known,
 the app asks.
 
-**To decide:** whether one ticket can need rows in both workbooks.
+**Decided (2026-12-29):** one ticket can need rows in both workbooks, for example when a contract starts
+last year and extends automatically. The app tracks both years separately, and the ticket is only
+done once both are. So the suggestion must look at the contract's extension too, not only at its
+start date.
 
 **Needed for the plan:** a copy of last year's workbook, to compare its columns with this year's.
