@@ -27,6 +27,7 @@ impl ContractsPage {
         let contract = contract.map(|(contract, supplier)| SignedContract {
             contract: contract.clone(),
             supplier: supplier.to_owned(),
+            mentioned: list.mentioned(),
         });
         self.entries
             .update(cx, |entries, cx| entries.set_contract(contract, cx));

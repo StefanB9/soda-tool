@@ -22,14 +22,14 @@ const DRAFTS: [[&str; 3]; 2] = [
 ];
 
 impl Harness<'_> {
-    fn signed(&mut self) -> Result<Vec<SignedDraft>> {
+    pub(super) fn signed(&mut self) -> Result<Vec<SignedDraft>> {
         let view = self.new_rows()?;
         Ok(self
             .cx
             .update(|cx| view.read(cx).list(cx).signed().to_vec()))
     }
 
-    fn changes(&mut self) -> Result<Vec<String>> {
+    pub(super) fn changes(&mut self) -> Result<Vec<String>> {
         let view = self.new_rows()?;
         Ok(self.cx.update(|cx| {
             let changes = view.read(cx).list(cx).changes().into_iter();
@@ -49,7 +49,7 @@ impl Harness<'_> {
         Ok(())
     }
 
-    fn select_draft(&mut self, index: usize) -> Result<()> {
+    pub(super) fn select_draft(&mut self, index: usize) -> Result<()> {
         let view = self.new_rows()?;
         self.cx.update_window(self.window, |_, window, cx| {
             view.update(cx, |view, cx| {
@@ -118,17 +118,19 @@ fn signed_drafts_take_the_place_of_signed_rows(cx: &mut TestAppContext) -> Resul
     assert!(app.shows(("sign-keep", 0_usize))?);
     assert!(!app.shows("sign-number")?, "the number stays");
     assert!(app.shows("sign-deletes")?);
-    assert!(
-        app.shows(("sign-cancel", 0_usize))?,
-        "Marketing has no draft"
-    );
     app.click("sign-confirm")?;
     let kept = SignedDraft {
         draft: "Temp-0001".to_owned(),
         signing: Signing::Keeps("WKZ-9002".to_owned()),
     };
     assert_eq!(app.signed()?, std::slice::from_ref(&kept));
-    assert_eq!(app.changes()?, ["WKZ-9002 Discount level 1: 1%"]);
+    let changes = app.changes()?;
+    for change in [
+        "Temp-0001 Condition ID: WKZ-9002",
+        "Temp-0001 Discount level 1: 1%",
+    ] {
+        assert!(changes.contains(&change.to_owned()), "{changes:?}");
+    }
     // The supplier's next draft follows; no row has its name.
     assert!(app.shows("sign-number")?);
     assert!(!app.shows(("sign-keep", 0_usize))?);
@@ -162,12 +164,7 @@ fn signed_drafts_take_the_place_of_signed_rows(cx: &mut TestAppContext) -> Resul
     app.click("sign-take-back")?;
     assert_eq!(app.signed()?.len(), 1);
     assert!(app.shows(("sign-keep", 0_usize))?, "it is asked again");
-    app.click(("sign-cancel", 0_usize))?;
-    assert!(!app.shows(("sign-cancel", 0_usize))?);
-    assert_eq!(
-        app.changes()?.last().map(String::as_str),
-        Some("WKZ-9001 Comment consideration: Cancel, Old")
-    );
+    app.click("sign-confirm")?;
 
     // The user has done it.
     app.click("contracts-back")?;
@@ -205,7 +202,7 @@ fn a_draft_keeps_the_number_of_a_row_without_invoices(cx: &mut TestAppContext) -
     assert_eq!(app.signed()?, [kept]);
     let changes = app.changes()?;
     assert!(
-        changes.contains(&"WKZ-9002 Description (on JV): Promotion".to_owned()),
+        changes.contains(&"Temp-0002 Condition ID: WKZ-9002".to_owned()),
         "{changes:?}"
     );
     Ok(())

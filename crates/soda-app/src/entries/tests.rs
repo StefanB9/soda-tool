@@ -1,8 +1,14 @@
+mod replaced;
+
 use anyhow::{Context, Result};
 use soda_core::{EntryCell, EntryField, Postings, Quarter, SapInvoiced};
 
 use super::{
-    files::{EntryOrder, entry_bytes, test_support::draft_workbook, write_entries},
+    files::{
+        EntryOrder, entry_bytes,
+        test_support::{draft_workbook, status_workbook},
+        write_entries,
+    },
     *,
 };
 use crate::{
@@ -26,6 +32,17 @@ fn drafts_book(
 ) -> Result<Result<EntryBook, String>> {
     let dir = TempDir::new(name)?;
     let path = dir.file("book.xlsx", &draft_workbook(rows, drafts)?)?;
+    Ok(open_contracts(&path, &[], pages)?.entries)
+}
+
+/// The same with the status of each row.
+fn status_book(
+    name: &str,
+    rows: &[[&str; 4]],
+    drafts: &[[&str; 3]],
+) -> Result<Result<EntryBook, String>> {
+    let dir = TempDir::new(name)?;
+    let path = dir.file("book.xlsx", &status_workbook(rows, drafts)?)?;
     Ok(open_contracts(&path, &[], pages)?.entries)
 }
 
@@ -306,15 +323,19 @@ fn test_entry_list_follows_signed_drafts_into_the_workbook() -> Result<()> {
     let list = EntryList::open(drafts_book("signed-same", &ROWS, &drafts)?, &mut store)?;
     assert_eq!(list.items().len(), before);
     // The user has only done the numbers, and the deletion.
-    let after = [ROWS[0], ROWS[1]];
-    let drafts = [["WKZ-9004", "Shelf", "0.02"]];
+    let drafts = [["WKZ-9002", "Data", "0.04"], ["WKZ-9004", "Shelf", "0.02"]];
+    let twice = drafts_book("signed-twice", &ROWS, &drafts)?;
+    let list = EntryList::open(twice, &mut store)?;
+    let waiting: Vec<&str> = list.signed().iter().map(|one| one.draft.as_str()).collect();
+    assert_eq!(waiting, ["Temp-0001"], "its old row is still there");
+    let after = [ROWS[0]];
     let list = EntryList::open(drafts_book("signed-after", &after, &drafts)?, &mut store)?;
     assert_eq!(list.signed(), []);
     let changes = list.changes();
     let open = |id: &str| changes.iter().filter(|change| change.id == id).count();
-    assert_eq!(open("WKZ-9002"), 1, "the share");
+    assert_eq!(open("WKZ-9002"), 5, "what makes it count");
     assert_eq!(open("WKZ-9004"), 5, "what makes it count");
-    assert_eq!(open("Temp-0002"), 0);
+    assert_eq!(open("Temp-0001") + open("Temp-0002"), 0);
     Ok(())
 }
 
@@ -347,6 +368,7 @@ fn test_write_entries_keeps_earlier_files() -> Result<()> {
         entries: vec![(1, draft)],
         changes: Vec::new(),
         signed: Vec::new(),
+        dropped: std::collections::BTreeSet::new(),
         day: 20_700,
     };
     let bytes = entry_bytes(&order)?;

@@ -3,6 +3,9 @@
 Approved 2026-12-28. Conditions of a contract that is not signed yet are entered as drafts. When it
 is signed, the drafts take the place of the supplier's signed rows.
 
+Since [stage 14](14-replaced-rows.md) the draft's row gets the old number and the old row is deleted,
+not the other way round.
+
 ## Entering a draft
 
 - The contract page has a choice **Signed / Not signed yet**. New rows from the contract take it

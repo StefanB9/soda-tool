@@ -6,6 +6,7 @@ mod change;
 mod check;
 mod numbers;
 mod prefill;
+mod replace;
 mod reuse;
 mod sheets;
 mod sign;

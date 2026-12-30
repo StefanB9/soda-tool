@@ -161,7 +161,7 @@ pub struct EntryBook {
     pub(super) template: u32,
     pub(super) rows: Vec<EntryRow>,
     pub(super) figures: Figures,
-    /// The cells whose formulas use a draft's row, by that row.
+    /// The cells whose formulas use another row, by that row.
     pub(super) uses: BTreeMap<u32, Vec<String>>,
     /// Where the tickets are.
     pub(super) links: TicketLinks,
@@ -256,8 +256,9 @@ pub fn read_entry_book(
         links: read_ticket_links(conditions),
         known: KnownSuppliers::default(),
     };
-    let drafts = book.drafts().map(|row| row.row).collect();
-    book.uses = uses(conditions, head + 1, &drafts);
+    // Drafts, and rows that a new contract replaces, can be deleted.
+    let rows = book.rows.iter().map(|row| row.row).collect();
+    book.uses = uses(conditions, head + 1, &rows);
     Ok(book)
 }
 

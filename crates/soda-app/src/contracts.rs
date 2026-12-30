@@ -297,6 +297,19 @@ impl ContractList {
         }
     }
 
+    /// The numbers of the rows that conditions of the contract have or may
+    /// have.
+    pub(crate) fn mentioned(&self) -> BTreeSet<String> {
+        let conditions = self.check.conditions.iter();
+        conditions
+            .flat_map(|condition| match &condition.matching {
+                Matching::Choose(rows) => rows.clone(),
+                _ => Self::rows_of(condition),
+            })
+            .filter_map(|row| Some(self.row(row)?.id.clone()))
+            .collect()
+    }
+
     fn compare(&mut self) {
         let remembered = self
             .contract_name()

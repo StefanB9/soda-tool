@@ -163,7 +163,7 @@ fn test_file_overwrites_the_row_and_cancels_nothing() -> Result<()> {
     own.set(EntryField::Replaces, "WKZ-9050");
     let mut new = draft()?;
     new.set(EntryField::Description, "Shelf");
-    let file = entry_file(&book, &[new, own], &[], &[], DAY);
+    let file = entry_file(&book, &[new, own], &[], &[], &BTreeSet::new(), DAY);
     let file = file.map_err(|(index, problems)| anyhow::anyhow!("{index}: {problems:?}"))?;
     let steps: Vec<String> = file
         .changes
@@ -256,9 +256,10 @@ fn test_sign_gives_a_row_with_another_name_the_new_one() -> Result<()> {
         shown(&book.sign(&signed, None, DAY))
     };
     let changes = sign("WKZ-9051");
-    assert!(
-        changes.contains(&"6 Description (on JV): Data > Shelf".to_owned()),
-        "{changes:?}"
+    // The draft's row has the new name already.
+    assert_eq!(
+        changes.first().map(String::as_str),
+        Some("8 Condition ID: Temp-0003 > WKZ-9051")
     );
     Ok(())
 }
@@ -279,7 +280,14 @@ fn test_overwriting_keeps_how_a_row_finds_its_figures() -> Result<()> {
     // The number stays one, and the mark belongs to the same figures.
     assert_eq!(shown(&book.take_over_changes(&own)), [""; 0]);
     let written = |own: &EntryDraft| -> Result<Vec<String>> {
-        let file = entry_file(&book, std::slice::from_ref(own), &[], &[], DAY);
+        let file = entry_file(
+            &book,
+            std::slice::from_ref(own),
+            &[],
+            &[],
+            &BTreeSet::new(),
+            DAY,
+        );
         let file = file.map_err(|(index, problems)| anyhow::anyhow!("{index}: {problems:?}"))?;
         let row = file.rows.get(1).context("no row")?;
         let cells = HEAD.iter().zip(row);

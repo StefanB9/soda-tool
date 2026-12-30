@@ -143,6 +143,12 @@ impl Lines {
                 ];
                 (texts, false)
             }
+            EntryItem::Dropped(index) => {
+                let id = self.list.dropped_ids().nth(index)?.to_owned();
+                let what = "Not in the new contract".to_owned();
+                let delete = "Delete the row".to_owned();
+                ([id, String::new(), what, delete, String::new()], false)
+            }
             EntryItem::Signed(index) => (self.signed_texts(index)?, false),
             EntryItem::Draft(index) => self.draft_texts(index)?,
         };
@@ -157,8 +163,8 @@ impl Lines {
         let signed = self.list.signed().get(index)?;
         let (what, value) = match &signed.signing {
             Signing::Keeps(id) => (
-                format!("Signed, {id} takes over its terms"),
-                "Delete the draft's row".to_owned(),
+                format!("Signed, its row becomes {id}"),
+                format!("Delete the old row of {id}"),
             ),
             Signing::Becomes { number, .. } => (
                 "Signed, its row counts from now on".to_owned(),

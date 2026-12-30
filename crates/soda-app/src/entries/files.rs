@@ -1,6 +1,9 @@
 //! Writes the file with the new conditions.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, anyhow, ensure};
 use soda_core::{CellChange, EntryBook, EntryCell, EntryDraft, SignedDraft, date, entry_file};
@@ -19,6 +22,8 @@ pub(crate) struct EntryOrder {
     pub(crate) entries: Vec<(i64, EntryDraft)>,
     pub(crate) changes: Vec<CellChange>,
     pub(crate) signed: Vec<SignedDraft>,
+    /// The rows to delete, because a new contract does not have them.
+    pub(crate) dropped: BTreeSet<String>,
     /// Today, counted from 1970-01-01.
     pub(crate) day: u32,
 }
@@ -67,6 +72,7 @@ pub(crate) fn entry_bytes(order: &EntryOrder) -> Result<Vec<u8>> {
         &drafts,
         &order.changes,
         &order.signed,
+        &order.dropped,
         order.day,
     );
     let file = file.map_err(|(index, problems)| {
@@ -178,6 +184,12 @@ pub(crate) mod test_support {
 
     /// The same with drafts below them.
     pub(crate) fn draft_workbook(rows: &[[&str; 3]], drafts: &[[&str; 3]]) -> Result<Vec<u8>> {
+        let mut rows = lines(rows);
+        rows.append(&mut draft_lines(drafts));
+        workbook_of(&rows)
+    }
+
+    fn draft_lines<'a>(drafts: &[[&'a str; 3]]) -> Vec<Vec<&'a str>> {
         let mut drafts = lines(drafts);
         for draft in &mut drafts {
             for (cell, text) in draft.iter_mut().skip(13).zip([
@@ -191,9 +203,20 @@ pub(crate) mod test_support {
                 *cell = text;
             }
         }
-        let mut rows = lines(rows);
-        rows.append(&mut drafts);
-        workbook_of(&rows)
+        drafts
+    }
+
+    /// The same with the status of each signed row.
+    pub(crate) fn status_workbook(rows: &[[&str; 4]], drafts: &[[&str; 3]]) -> Result<Vec<u8>> {
+        let own: Vec<[&str; 3]> = rows.iter().map(|[a, b, c, _]| [*a, *b, *c]).collect();
+        let mut own = lines(&own);
+        for (line, [.., status]) in own.iter_mut().zip(rows) {
+            if let Some(cell) = line.get_mut(16) {
+                *cell = status;
+            }
+        }
+        own.append(&mut draft_lines(drafts));
+        workbook_of(&own)
     }
 
     /// A workbook with rows of Bolt and suppliers without rows: name, SAP

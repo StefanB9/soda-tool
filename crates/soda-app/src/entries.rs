@@ -1,6 +1,7 @@
 //! The new conditions that still have to get into the workbook.
 
 pub(crate) mod files;
+mod replaced;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -14,6 +15,8 @@ use soda_core::{
 };
 use soda_store::{SapFile, SavedEntries, SavedEntry, Store};
 
+pub(crate) use self::replaced::RowEnd;
+
 /// A line of the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EntryItem {
@@ -23,6 +26,8 @@ pub(crate) enum EntryItem {
     Change(usize),
     /// A draft that was signed, by its position in the list.
     Signed(usize),
+    /// A row to delete, by its position in the list.
+    Dropped(usize),
     /// A draft of the workbook, by its position there.
     Draft(usize),
 }
@@ -83,6 +88,7 @@ impl EntryList {
             store.remove_entry_changes(&done)?;
             list.saved = store.entries()?;
         }
+        list.finish_replaced(store)?;
         Ok(list)
     }
 
@@ -93,7 +99,8 @@ impl EntryList {
         };
         let has = |id: &str| book.numbers().any(|own| own == id);
         let is_done = |one: &&SignedDraft| match &one.signing {
-            Signing::Keeps(id) => !has(&one.draft) && has(id),
+            // Until the old row is deleted its number is there twice.
+            Signing::Keeps(id) => !has(&one.draft) && book.rows_with(id) == 1,
             Signing::Becomes { number, .. } if *number == one.draft => {
                 has(number) && !book.drafts().any(|row| row.id() == number)
             }
@@ -145,6 +152,7 @@ impl EntryList {
             .map(|entry| EntryItem::Entry(entry.id))
             .chain(signed.map(EntryItem::Signed))
             .chain(changes.map(EntryItem::Change))
+            .chain((0..self.saved.dropped.len()).map(EntryItem::Dropped))
             .collect()
     }
 
@@ -168,7 +176,7 @@ impl EntryList {
         self.saved.signed.iter().find(|one| one.draft == draft)
     }
 
-    /// True if a row is about to get other terms or to be cancelled.
+    /// True if a row is about to be deleted, overwritten or cancelled.
     pub(crate) fn is_taken(&self, id: &str) -> bool {
         let is_own = |one: &SignedDraft| match &one.signing {
             Signing::Keeps(own) => own == id,
@@ -183,6 +191,7 @@ impl EntryList {
             .map(|book| book.cancel(id, 0))
             .filter(|cancel| !cancel.is_empty());
         is_overwritten
+            || self.saved.dropped.contains(id)
             || self.saved.signed.iter().any(is_own)
             || self.replacing(id).is_some()
             || cancelled.any(|cancel| {
@@ -203,7 +212,8 @@ impl EntryList {
             fields
                 .iter()
                 .any(|field| entry.draft.get(*field) == Some(id))
-        }) || self.saved.changes.iter().any(|change| change.id == id)
+        }) || self.saved.dropped.contains(id)
+            || self.saved.changes.iter().any(|change| change.id == id)
             || self.saved.signed.iter().any(|one| match &one.signing {
                 Signing::Keeps(own) => own == id || one.draft == id,
                 Signing::Becomes { replaces, .. } => {

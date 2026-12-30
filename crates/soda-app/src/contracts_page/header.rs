@@ -126,7 +126,8 @@ impl ContractsPage {
                 .on_click(cx.listener(|this, _, window, cx| this.enter_drafts(window, cx)))
         });
         line.children(enter).child(div().text_color(muted).child(
-            "New rows become drafts, and the signed rows stay as they are until it is signed.",
+            "New rows become drafts. With each of them you choose which signed rows do not count \
+             until it is signed.",
         ))
     }
 }

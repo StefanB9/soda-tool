@@ -24,6 +24,7 @@ use super::{
 };
 use crate::{
     contracts::{ContractItem, ContractTab},
+    entries_page::EntriesView,
     text,
 };
 
@@ -45,6 +46,7 @@ impl ContractsPage {
                         "This contract does not mention it. It may come from another contract, or \
                          it is no longer agreed.",
                     )
+                    .children(self.settle_button(cx))
             }),
             Some(ContractItem::Text(index)) => {
                 let text = list
@@ -67,6 +69,24 @@ impl ContractsPage {
                 .p_4()
                 .text_color(muted)
                 .child("Select a line to see the contract's words next to the workbook.")
+        })
+    }
+
+    /// Leads to what becomes of the rows that a signed contract does not
+    /// have.
+    fn settle_button(&self, cx: &Context<Self>) -> Option<Div> {
+        let list = self.list(cx);
+        let contract = list.contract().filter(|own| own.supplement.is_none())?;
+        let is_signed = !list.is_unsigned() && !contract.terms.is_empty();
+        is_signed.then(|| {
+            h_flex().child(
+                Button::new("contracts-settle")
+                    .label("Cancel or delete such rows…")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.entries.update(cx, EntriesView::unselect);
+                        this.show_entries(cx);
+                    })),
+            )
         })
     }
 
