@@ -30,6 +30,7 @@ impl EntriesView {
             signed: list.signed().to_vec(),
             dropped: list.dropped_ids().map(str::to_owned).collect(),
             day: self.today.day,
+            invoiced: list.invoiced().cloned(),
         };
         // The file is remembered even if the page is closed meanwhile.
         let store = self.store.clone();

@@ -4,6 +4,7 @@
 mod book;
 mod change;
 mod check;
+mod kind;
 mod numbers;
 mod prefill;
 mod replace;

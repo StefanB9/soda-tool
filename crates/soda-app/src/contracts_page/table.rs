@@ -141,6 +141,17 @@ pub(super) fn aspect_name(aspect: Aspect) -> &'static str {
 
 /// What is to do about a condition, in a few words.
 fn state(condition: &ContractCondition) -> String {
+    let mut state = row_state(condition);
+    if condition.term.columns.unsure {
+        if !state.is_empty() {
+            state.push_str(", ");
+        }
+        state.push_str("check columns");
+    }
+    state
+}
+
+fn row_state(condition: &ContractCondition) -> String {
     let rows = match &condition.matching {
         Matching::Choose(rows) => return format!("{} possible", text::count(rows.len(), "row")),
         Matching::None => return "No row".to_owned(),

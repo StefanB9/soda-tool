@@ -34,7 +34,7 @@ fn percent(value: i64, scale: u32) -> EntryCell {
 }
 
 fn file(drafts: &[EntryDraft]) -> Result<EntryFile> {
-    let file = entry_file(&book()?, drafts, &[], &[], &BTreeSet::new(), DAY);
+    let file = entry_file(&book()?, drafts, &[], &[], &BTreeSet::new(), DAY, None);
     file.map_err(|(index, problems)| anyhow::anyhow!("{index}: {problems:?}"))
 }
 
@@ -112,7 +112,7 @@ fn test_file_links_the_ticket_where_the_workbook_does() -> Result<()> {
         new: text("ABC-3"),
     };
     let change = book.resolve(&planned).context("no such cell")?;
-    let file = entry_file(&book, &[draft], &[change], &[], &BTreeSet::new(), DAY);
+    let file = entry_file(&book, &[draft], &[change], &[], &BTreeSet::new(), DAY, None);
     let file = file.map_err(|(index, problems)| anyhow::anyhow!("{index}: {problems:?}"))?;
     let link = |key: &str| EntryCell::Link {
         text: key.to_owned(),
@@ -226,7 +226,7 @@ fn test_changes_name_only_cells_that_differ() -> Result<()> {
     let mut own = term("Marketing Rabatt", None, levels);
     own.interpolated = true;
     let aspects = [Aspect::Levels, Aspect::Interpolation, Aspect::Kind];
-    let changes = book.changes(5, &contract(), &own, &aspects);
+    let changes = book.changes(5, &contract(), &own, &aspects, None);
     let changes: Vec<_> = changes
         .iter()
         .map(|change| {
@@ -259,7 +259,7 @@ fn test_changes_clear_levels_that_are_gone() -> Result<()> {
     }
     let book = read_entry_book(&cells, &figures())?;
     let own = term("Marketing Rabatt", None, share(2));
-    let changes = book.changes(5, &contract(), &own, &[Aspect::Levels]);
+    let changes = book.changes(5, &contract(), &own, &[Aspect::Levels], None);
     let changes: Vec<_> = changes
         .iter()
         .map(|change| (change.header.as_str(), change.new.clone()))
@@ -271,8 +271,14 @@ fn test_changes_clear_levels_that_are_gone() -> Result<()> {
     assert_eq!(changes, expected);
     // Without a difference and without the row there is nothing to change.
     let same = super::book()?;
-    assert_eq!(same.changes(5, &contract(), &own, &[Aspect::Discount]), []);
-    assert_eq!(same.changes(99, &contract(), &own, &[Aspect::Discount]), []);
+    assert_eq!(
+        same.changes(5, &contract(), &own, &[Aspect::Discount], None),
+        []
+    );
+    assert_eq!(
+        same.changes(99, &contract(), &own, &[Aspect::Discount], None),
+        []
+    );
     Ok(())
 }
 
@@ -280,7 +286,15 @@ fn test_changes_clear_levels_that_are_gone() -> Result<()> {
 fn test_file_refuses_a_draft_with_problems() -> Result<()> {
     let mut bad = draft()?;
     bad.clear(EntryField::Kind);
-    let refused = entry_file(&book()?, &[draft()?, bad], &[], &[], &BTreeSet::new(), DAY);
+    let refused = entry_file(
+        &book()?,
+        &[draft()?, bad],
+        &[],
+        &[],
+        &BTreeSet::new(),
+        DAY,
+        None,
+    );
     assert_eq!(refused.err().map(|(index, _)| index), Some(1));
     Ok(())
 }

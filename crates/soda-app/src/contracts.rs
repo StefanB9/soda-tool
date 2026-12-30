@@ -80,6 +80,8 @@ pub(crate) struct ContractList {
     files: Vec<ContractFile>,
     decisions: ContractDecisions,
     current: usize,
+    /// The contract with the columns that the user chose.
+    shown: Option<Contract>,
     supplier: Supplier,
     check: ContractCheck,
 }
@@ -92,6 +94,7 @@ impl ContractList {
             files: opened.files,
             decisions,
             current: 0,
+            shown: None,
             supplier: Supplier::Unknown,
             check: ContractCheck::default(),
         };
@@ -137,7 +140,7 @@ impl ContractList {
 
     /// The contract shown, if it can be read.
     pub(crate) fn contract(&self) -> Option<&Contract> {
-        self.files.get(self.current)?.contract.as_ref().ok()
+        self.shown.as_ref()
     }
 
     /// Why the contract shown cannot be read.
@@ -310,7 +313,29 @@ impl ContractList {
             .collect()
     }
 
+    /// True if the user chose the columns of a condition's value.
+    pub(crate) fn has_own_columns(&self, condition: &ContractCondition) -> bool {
+        let own = self.file_name();
+        let own = own.and_then(|name| self.decisions.columns.get(name));
+        own.is_some_and(|own| own.contains_key(&condition.term.columns.key))
+    }
+
+    /// The conditions that come from the same value of the contract.
+    pub(crate) fn of_value(
+        &self,
+        value: &str,
+    ) -> impl Iterator<Item = (usize, &ContractCondition)> {
+        let conditions = self.check.conditions.iter().enumerate();
+        conditions.filter(move |(_, condition)| condition.term.columns.key == value)
+    }
+
     fn compare(&mut self) {
+        let file = self.files.get(self.current);
+        self.shown = file.and_then(|file| {
+            let contract = file.contract.as_ref().ok()?;
+            let chosen = self.decisions.columns.get(&file.name);
+            Some(chosen.map_or_else(|| contract.clone(), |chosen| contract.with_columns(chosen)))
+        });
         let remembered = self
             .contract_name()
             .and_then(|name| self.decisions.suppliers.get(name));

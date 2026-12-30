@@ -1,3 +1,4 @@
+mod columns;
 mod compare;
 mod pages;
 mod parse;

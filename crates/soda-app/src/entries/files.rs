@@ -26,6 +26,8 @@ pub(crate) struct EntryOrder {
     pub(crate) dropped: BTreeSet<String>,
     /// Today, counted from 1970-01-01.
     pub(crate) day: u32,
+    /// The conditions with postings of the workbook's year, if that is known.
+    pub(crate) invoiced: Option<BTreeSet<String>>,
 }
 
 pub(crate) fn new_cell(cell: &EntryCell) -> NewCell {
@@ -74,6 +76,7 @@ pub(crate) fn entry_bytes(order: &EntryOrder) -> Result<Vec<u8>> {
         &order.signed,
         &order.dropped,
         order.day,
+        order.invoiced.as_ref(),
     );
     let file = file.map_err(|(index, problems)| {
         let problem = problems.first().map(ToString::to_string);
@@ -132,7 +135,7 @@ pub(crate) mod test_support {
 
     use crate::book::test_support::fill;
 
-    const HEAD: [&str; 40] = [
+    const HEAD: [&str; 41] = [
         "Link to CCH",
         "Condition ID",
         "Supplier (manual)",
@@ -169,6 +172,7 @@ pub(crate) mod test_support {
         "To be invoiced Q3 (curr.)",
         "To be invoiced Q4 (curr.)",
         "Base 2026",
+        "Comment",
         // Some columns have no header.
         "",
         "value",

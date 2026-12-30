@@ -235,6 +235,21 @@ fn offer(
     Some(Offer::Levels { levels_in, levels })
 }
 
+/// Shorter names are too often similar by chance.
+const TELLING: usize = 7;
+
+/// True if a contract's name starts with a supplier's, apart from one letter
+/// that is missing, added or different.
+fn is_almost(own: &str, named: &str) -> bool {
+    let (own, named): (Vec<char>, Vec<char>) = (own.chars().collect(), named.chars().collect());
+    let same = own.iter().zip(&named).take_while(|(a, b)| a == b).count();
+    let starts = |named: Option<&[char]>, own: Option<&[char]>| matches!((named, own), (Some(named), Some(own)) if named.starts_with(own));
+    own.len() >= TELLING
+        && (starts(named.get(same + 1..), own.get(same + 1..))
+            || starts(named.get(same + 1..), own.get(same..))
+            || starts(named.get(same..), own.get(same + 1..)))
+}
+
 /// The supplier with the contract's name, if only one fits.
 pub fn suggest_contract_supplier<'a>(
     contract: &Contract,
@@ -256,6 +271,10 @@ pub fn suggest_contract_supplier<'a>(
         own.starts_with(&whole) || whole.starts_with(&own)
     });
     let starts: Vec<&str> = starts.collect();
+    if similar.is_empty() {
+        let almost = book.names().filter(|own| is_almost(&letters(own), &whole));
+        return only(&almost.collect::<Vec<_>>());
+    }
     // Of several the user chooses: a wrong one is easily overlooked.
     only(if starts.is_empty() { &similar } else { &starts })
 }

@@ -1,9 +1,10 @@
 //! What has to be done in the workbook about a contract's condition.
 
 use gpui_kit::{
-    Context, Div, ParentElement, Styled, Window,
+    Context, Div, InteractiveElement, ParentElement, Styled, Window,
+    base::TestSupportExt,
     component::{
-        ActiveTheme, Sizable,
+        ActiveTheme, Disableable, Sizable,
         button::{Button, ButtonVariants},
         h_flex, v_flex,
     },
@@ -11,8 +12,8 @@ use gpui_kit::{
     prelude::FluentBuilder,
 };
 use soda_core::{
-    Aspect, CellChange, ContractCondition, ContractRow, EntryDraft, EntryField, MatchedRow,
-    Matching, same_name,
+    Aspect, CellChange, ContractCondition, ContractDifference, ContractRow, EntryDraft, EntryField,
+    MatchedRow, Matching, same_name,
 };
 
 use super::ContractsPage;
@@ -201,7 +202,13 @@ impl ContractsPage {
         // A draft stays one.
         let aspects = aspects.filter(|own| !list.is_unsigned() || *own != Aspect::Counts);
         let aspects: Vec<_> = aspects.collect();
-        book.changes(row.row, contract, &condition.term, &aspects)
+        book.changes(
+            row.row,
+            contract,
+            &condition.term,
+            &aspects,
+            entries.invoiced(),
+        )
     }
 
     /// The button for a draft whose contract is signed now.
@@ -288,12 +295,17 @@ impl ContractsPage {
         }
         // A draft of a contract that is not signed only gets other cells.
         let is_same = draft.is_some() || same_name(&condition.term.name, &row.description);
+        let has_kind = |one: &ContractDifference| one.aspect == Aspect::Kind;
+        let changes_kind = draft.is_none() && matched.differences.iter().any(has_kind);
+        let problem = entries.kind_problem(&row.id, changes_kind);
+        let is_blocked = problem.is_some();
         let replaced = row.id.clone();
         let own = condition.clone();
         let change = (!changes.is_empty()).then(|| {
             let button = Button::new(("contracts-change", matched.row))
                 .small()
                 .label("List the cells to change")
+                .disabled(is_blocked)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.entries
                         .update(cx, |entries, cx| entries.add_changes(&changes, cx));
@@ -341,14 +353,23 @@ impl ContractsPage {
         };
         let muted = cx.theme().muted_foreground;
         Some(
-            steps.child(div().text_color(muted).child(why)).child(
-                h_flex()
-                    .gap_2()
-                    .flex_wrap()
-                    .children(keep)
-                    .children(change)
-                    .children(draft.is_none().then_some(replace)),
-            ),
+            steps
+                .child(div().text_color(muted).child(why))
+                .children(problem.map(|problem| {
+                    div()
+                        .id("contracts-kind-problem")
+                        .test_support()
+                        .text_color(cx.theme().warning)
+                        .child(problem.to_string())
+                }))
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .flex_wrap()
+                        .children(keep)
+                        .children(change)
+                        .children(draft.is_none().then_some(replace)),
+                ),
         )
     }
 }

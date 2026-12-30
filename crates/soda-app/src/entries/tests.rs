@@ -278,7 +278,7 @@ fn sign(list: &mut EntryList, store: &mut Store, draft: &str, signing: Signing) 
         signing,
     };
     let book = list.book().map_err(|error| anyhow::anyhow!("{error}"))?;
-    let changes = book.sign(&signed, None, 20_700);
+    let changes = book.sign(&signed, None, 20_700, list.invoiced());
     let changes: Vec<PlannedChange> = changes.iter().map(PlannedChange::from).collect();
     store.save_signed_draft(&signed, &changes)?;
     list.set_saved(store.entries()?);
@@ -370,6 +370,7 @@ fn test_write_entries_keeps_earlier_files() -> Result<()> {
         signed: Vec::new(),
         dropped: std::collections::BTreeSet::new(),
         day: 20_700,
+        invoiced: None,
     };
     let bytes = entry_bytes(&order)?;
     let dir = TempDir::new("write-entries")?;

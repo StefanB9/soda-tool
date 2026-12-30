@@ -185,12 +185,14 @@ impl EntryBook {
 
     /// The cells that change because a draft was signed. What the signed
     /// contract says counts more than the draft; `day` is when a row is
-    /// cancelled.
+    /// cancelled. `invoiced` are the conditions with postings of the
+    /// workbook's year, if that is known.
     pub fn sign(
         &self,
         signed: &SignedDraft,
         contract: Option<(&Contract, &ContractTerm)>,
         day: u32,
+        invoiced: Option<&BTreeSet<String>>,
     ) -> Vec<CellChange> {
         let Some(draft) = self.row_with(&signed.draft) else {
             return Vec::new();
@@ -212,6 +214,9 @@ impl EntryBook {
             self.cells_of(EntryField::Signed, "yes", 0)
                 .unwrap_or_default(),
         );
+        if let Some((old, kind)) = self.signed_kind(signed, contract) {
+            cells.extend(self.kind_note(old, draft, &kind, invoiced));
+        }
         let mut changes = self.changed(draft, cells.into_iter().collect());
         changes.append(&mut cancelled);
         changes

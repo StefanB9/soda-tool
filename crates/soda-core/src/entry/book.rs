@@ -24,6 +24,8 @@ pub(super) struct Columns {
     pub(super) excluded: u32,
     pub(super) comment: u32,
     pub(super) marker: u32,
+    /// Free texts; not every workbook has them.
+    pub(super) remark: Option<u32>,
     pub(super) levels_in: u32,
     pub(super) discount_in: u32,
     /// Where the levels start, with their discounts.
@@ -75,6 +77,7 @@ impl Columns {
             agreement: headers.named("status of agreement (categorisation)")?,
             excluded: headers.named("Condition to be not considered")?,
             comment: headers.named("Comment consideration")?,
+            remark: headers.find("Comment"),
             marker: headers.named("Marker PV Share from Manual Entries")?,
             levels_in: headers.named("Levels in € / %")?,
             discount_in: headers.named("Discount in € / %")?,

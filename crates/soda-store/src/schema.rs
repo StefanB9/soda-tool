@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 20] = [
+pub(crate) const STEPS: [&str; 21] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -508,6 +508,15 @@ pub(crate) const STEPS: [&str; 20] = [
     -- Rows that a new contract does not have and that have to be deleted.
     CREATE TABLE dropped_row (
         condition TEXT PRIMARY KEY
+    ) STRICT;
+",
+    "
+    -- The columns that the user chose for a value of a contract.
+    CREATE TABLE contract_column (
+        file TEXT NOT NULL,
+        value TEXT NOT NULL,
+        label TEXT NOT NULL,
+        PRIMARY KEY (file, value, label)
     ) STRICT;
 ",
 ];

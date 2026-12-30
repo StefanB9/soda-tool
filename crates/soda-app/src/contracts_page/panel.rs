@@ -109,6 +109,7 @@ impl ContractsPage {
         let panel = panel
             .child(div().text_base().child(name(condition)))
             .child(words)
+            .children(self.columns_part(condition, cx))
             .when(condition.term.own_period, |panel| {
                 panel.child(div().text_color(warning).child(
                     "A footnote gives it a period of its own. Read there how long it is valid.",

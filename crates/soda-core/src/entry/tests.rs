@@ -1,4 +1,5 @@
 mod draft;
+mod kind;
 mod replace;
 mod reuse;
 mod sheets;
@@ -11,7 +12,7 @@ use rust_decimal::Decimal;
 use super::{EntryBook, EntryDraft, EntryField, read_entry_book};
 use crate::{
     calculate::Invoicing,
-    contract::{Contract, ContractTerm, Offer},
+    contract::{Contract, ContractTerm, Offer, TermColumns},
     layout::test_support::Cells,
     output::OutputKind,
 };
@@ -256,6 +257,7 @@ pub(super) fn term(name: &str, range: Option<&str>, offer: Offer) -> ContractTer
         interpolated: false,
         own_period: false,
         words: Vec::new(),
+        columns: TermColumns::default(),
     }
 }
 
@@ -270,6 +272,7 @@ pub(super) fn contract() -> Contract {
         supplement: None,
         terms: Vec::new(),
         to_read: Vec::new(),
+        columns: Vec::new(),
     }
 }
 

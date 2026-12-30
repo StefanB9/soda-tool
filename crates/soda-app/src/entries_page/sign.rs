@@ -212,7 +212,12 @@ impl EntriesView {
         let Some(row) = drafts.iter().find(|row| row.id() == signed.draft) else {
             return;
         };
-        let changes = book.sign(&signed, self.term(book, row), self.today.day);
+        let changes = book.sign(
+            &signed,
+            self.term(book, row),
+            self.today.day,
+            list.invoiced(),
+        );
         let changes: Vec<PlannedChange> = changes.iter().map(PlannedChange::from).collect();
         let supplier = row.get(EntryField::Supplier);
         let next = drafts.iter().position(|own| {

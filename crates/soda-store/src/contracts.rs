@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
-use soda_core::ContractChoices;
+use soda_core::{ColumnChoices, ContractChoices};
 
 use crate::Store;
 
@@ -30,6 +30,8 @@ pub struct ContractDecisions {
     pub notes: BTreeMap<String, ContractNote>,
     /// The files of contracts that are not signed yet.
     pub unsigned: BTreeSet<String>,
+    /// The columns of values, by the file of the contract.
+    pub columns: BTreeMap<String, ColumnChoices>,
 }
 
 impl Store {
@@ -69,6 +71,18 @@ impl Store {
             };
             decisions.notes.insert(finding, note);
         }
+        let mut statement = self
+            .connection
+            .prepare("SELECT file, value, label FROM contract_column")
+            .context(READ)?;
+        let mut rows = statement.query([]).context(READ)?;
+        while let Some(row) = rows.next().context(READ)? {
+            let file = row.get(0).context(READ)?;
+            let value = row.get(1).context(READ)?;
+            let values = decisions.columns.entry(file).or_default();
+            let labels = values.entry(value).or_default();
+            labels.insert(row.get(2).context(READ)?);
+        }
         decisions.unsigned = self
             .connection
             .prepare("SELECT file FROM unsigned_contract")
@@ -89,6 +103,31 @@ impl Store {
         };
         self.connection.execute(change, [file]).context(SAVE)?;
         Ok(())
+    }
+
+    /// Remembers the columns of a value in a file; none lets the app decide.
+    pub fn save_contract_columns(
+        &mut self,
+        file: &str,
+        value: &str,
+        labels: &BTreeSet<String>,
+    ) -> Result<()> {
+        let transaction = self.connection.transaction().context(SAVE)?;
+        transaction
+            .execute(
+                "DELETE FROM contract_column WHERE file = ?1 AND value = ?2",
+                [file, value],
+            )
+            .context(SAVE)?;
+        for label in labels {
+            transaction
+                .execute(
+                    "INSERT INTO contract_column (file, value, label) VALUES (?1, ?2, ?3)",
+                    [file, value, label],
+                )
+                .context(SAVE)?;
+        }
+        transaction.commit().context(SAVE)
     }
 
     /// Remembers the supplier of the contracts with a name.
@@ -156,6 +195,31 @@ mod tests {
         store.save_contract_signed("a.pdf", true)?;
         let unsigned = store.contract_decisions()?.unsigned;
         assert_eq!(unsigned, BTreeSet::from(["b.pdf".to_owned()]));
+        Ok(())
+    }
+
+    #[test]
+    fn test_columns_are_kept_for_each_file() -> Result<()> {
+        let mut store = Store::in_memory()?;
+        let labels = |labels: &[&str]| -> BTreeSet<String> {
+            labels.iter().map(ToString::to_string).collect()
+        };
+        store.save_contract_columns("a.pdf", "promo", &labels(&["UK"]))?;
+        store.save_contract_columns("a.pdf", "promo", &labels(&["EU", "CH"]))?;
+        store.save_contract_columns("a.pdf", "fair", &labels(&["UK"]))?;
+        store.save_contract_columns("a.pdf", "fair", &BTreeSet::new())?;
+        store.save_contract_columns("b.pdf", "promo", &labels(&["UK"]))?;
+        let expected = BTreeMap::from([
+            (
+                "a.pdf".to_owned(),
+                ColumnChoices::from([("promo".to_owned(), labels(&["CH", "EU"]))]),
+            ),
+            (
+                "b.pdf".to_owned(),
+                ColumnChoices::from([("promo".to_owned(), labels(&["UK"]))]),
+            ),
+        ]);
+        assert_eq!(store.contract_decisions()?.columns, expected);
         Ok(())
     }
 

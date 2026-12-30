@@ -181,11 +181,12 @@ impl EntriesView {
         let signed = form.signed(cx);
         let problem = signed.as_ref().and_then(|signed| match &signed.signing {
             Signing::Becomes { number, .. } => list.number_problem(row.id(), number),
-            Signing::Keeps(_) | Signing::Cancelled => None,
+            Signing::Keeps(id) => list.kind_problem(id, book.signs_other_kind(signed, term)),
+            Signing::Cancelled => None,
         });
         let changes = signed
             .as_ref()
-            .map(|signed| book.sign(signed, term, self.today.day));
+            .map(|signed| book.sign(signed, term, self.today.day, list.invoiced()));
         let hints = signed.as_ref().map(|signed| list.signing_hints(signed));
         // Otherwise only its number was forgotten.
         let is_draft = row.get(EntryField::Signed) == "no";

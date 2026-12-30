@@ -61,7 +61,9 @@ pub(super) enum Bound {
 pub(super) fn bound(text: &str) -> Option<Bound> {
     let value = |rest: &str| {
         let share = share(rest).map(|share| (share, Unit::Percent));
-        share.or_else(|| Some((amount(rest)?, Unit::Amount)))
+        // A dot can stand behind the number, such as "1,000,000. EUR".
+        let number = |c: char| c == '.' || c == '€' || c == ' ' || c.is_ascii_uppercase();
+        share.or_else(|| Some((amount(rest.trim_end_matches(number))?, Unit::Amount)))
     };
     let text = text.trim();
     if let Some(rest) = text.strip_prefix('<') {

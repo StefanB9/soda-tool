@@ -1,6 +1,7 @@
 //! Compares signed contracts with the workbook's conditions.
 
 mod book;
+mod columns;
 mod compare;
 mod matching;
 mod parse;
@@ -13,6 +14,7 @@ use thiserror::Error;
 
 pub use self::{
     book::{ContractBook, ContractRow, read_contract_book, suggest_contract_supplier},
+    columns::{ColumnChoices, ContractColumn, TermColumns},
     compare::{
         Aspect, ContractCheck, ContractChoices, ContractCondition, ContractDifference, MatchedRow,
         Matching, compare_contract,
@@ -117,6 +119,8 @@ pub struct ContractTerm {
     pub own_period: bool,
     /// The contract's lines about it.
     pub words: Vec<String>,
+    /// The columns of the table that it was printed for.
+    pub columns: TermColumns,
 }
 
 /// What a supplementary agreement says about itself. It adds one condition to
@@ -165,4 +169,6 @@ pub struct Contract {
     pub terms: Vec<ContractTerm>,
     /// Text with figures that the user has to read.
     pub to_read: Vec<String>,
+    /// The columns with values, from left to right.
+    pub columns: Vec<ContractColumn>,
 }

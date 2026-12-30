@@ -34,6 +34,7 @@ recalculates the conditions and builds the SAP output. It does not replace the w
 | 12. Keep numbers | Conditions overwrite the row whose number they can keep ([plan](12-reuse-numbers.md)) | The same name keeps its number, also after its terms changed |
 | 13. Supplementary agreements | Agreements about one amount are read, compared and entered as one-offs ([plan](13-supplementary-agreements.md)) | Agreements with the same title each get their own row |
 | 14. Replaced rows | Old rows do not count next to a draft; signed drafts take their numbers, dropped rows are cancelled or deleted ([plan](14-replaced-rows.md)) | The same rows are chosen as by hand |
+| 15. Contract reading | Values count for the right columns, which can be chosen by hand; forecasts are skipped ([plan](15-contract-reading.md)) | Real contracts give the rows entered by hand |
 
 If stage 1 fails, work stops until the approach is agreed again: every other stage depends on it.
 Each stage gets its own approved plan before it is built, and ends with exact manual test steps.
