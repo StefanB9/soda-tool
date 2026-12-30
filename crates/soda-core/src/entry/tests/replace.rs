@@ -28,7 +28,7 @@ fn steps(
     deleted: &[&str],
 ) -> Result<Vec<String>> {
     let deleted = deleted.iter().map(|id| (*id).to_owned()).collect();
-    let file = entry_file(book, &[], changes, signed, &deleted, DAY);
+    let file = entry_file(book, &[], changes, signed, &deleted, DAY, None);
     let file = file.map_err(|(index, problems)| anyhow::anyhow!("{index}: {problems:?}"))?;
     let lines = file.changes.iter().skip(1).map(|row| {
         let cells: Vec<String> = row.iter().map(ToString::to_string).collect();
@@ -96,7 +96,7 @@ fn test_dropped_rows_have_no_draft_and_can_be_improbable() -> Result<()> {
 #[test]
 fn test_sign_gives_the_draft_the_number_of_the_same_name() -> Result<()> {
     let book = renewed()?;
-    let changes = book.sign(&keeps("WKZ-9050"), None, DAY);
+    let changes = book.sign(&keeps("WKZ-9050"), None, DAY, None);
     let mut expected = vec!["8 Condition ID: Temp-0003 > WKZ-9050"];
     expected.extend(COUNTS);
     assert_eq!(shown(&changes), expected);
@@ -117,7 +117,7 @@ fn test_sign_prefers_the_signed_contract() -> Result<()> {
     let book = renewed()?;
     let found = book.term_of("Temp-0003", &own).context("no term")?;
     assert_eq!(found.offer, share(4));
-    let changes = shown(&book.sign(&keeps("WKZ-9050"), Some((&own, found)), DAY));
+    let changes = shown(&book.sign(&keeps("WKZ-9050"), Some((&own, found)), DAY, None));
     for line in [
         "8 (valid) contract year in SODA: 2025 > 2026",
         "8 Discount level 1: 1% > 4%",
@@ -198,7 +198,7 @@ fn test_signing_hints_name_postings_formulas_and_what_is_lost() -> Result<()> {
 fn test_file_deletes_the_old_row_after_the_changes() -> Result<()> {
     let book = renewed()?;
     let signed = [keeps("WKZ-9050")];
-    let changes = book.sign(&signed[0], None, DAY);
+    let changes = book.sign(&signed[0], None, DAY, None);
     let lines = steps(&book, &changes, &signed, &[])?;
     assert_eq!(lines.len(), 7);
     assert!(lines[0].ends_with("Temp-0003|WKZ-9050|The draft is signed as WKZ-9050"));
@@ -207,7 +207,15 @@ fn test_file_deletes_the_old_row_after_the_changes() -> Result<()> {
         "Delete the row|Combined - Details|5|||WKZ-9050|||The row of Temp-0003 has its number \
          now. If #REF! appears anywhere, undo it"
     );
-    let file = entry_file(&book, &[draft()?], &changes, &signed, &BTreeSet::new(), DAY);
+    let file = entry_file(
+        &book,
+        &[draft()?],
+        &changes,
+        &signed,
+        &BTreeSet::new(),
+        DAY,
+        None,
+    );
     let file = file.map_err(|(index, problems)| anyhow::anyhow!("{index}: {problems:?}"))?;
     let insert = file.changes.last().and_then(|row| row.first());
     let insert = insert.map_or_else(String::new, ToString::to_string);

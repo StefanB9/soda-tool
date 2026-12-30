@@ -163,7 +163,7 @@ fn test_file_overwrites_the_row_and_cancels_nothing() -> Result<()> {
     own.set(EntryField::Replaces, "WKZ-9050");
     let mut new = draft()?;
     new.set(EntryField::Description, "Shelf");
-    let file = entry_file(&book, &[new, own], &[], &[], &BTreeSet::new(), DAY);
+    let file = entry_file(&book, &[new, own], &[], &[], &BTreeSet::new(), DAY, None);
     let file = file.map_err(|(index, problems)| anyhow::anyhow!("{index}: {problems:?}"))?;
     let steps: Vec<String> = file
         .changes
@@ -253,7 +253,7 @@ fn test_sign_gives_a_row_with_another_name_the_new_one() -> Result<()> {
             draft: "Temp-0003".to_owned(),
             signing: Signing::Keeps(id.to_owned()),
         };
-        shown(&book.sign(&signed, None, DAY))
+        shown(&book.sign(&signed, None, DAY, None))
     };
     let changes = sign("WKZ-9051");
     // The draft's row has the new name already.
@@ -287,6 +287,7 @@ fn test_overwriting_keeps_how_a_row_finds_its_figures() -> Result<()> {
             &[],
             &BTreeSet::new(),
             DAY,
+            None,
         );
         let file = file.map_err(|(index, problems)| anyhow::anyhow!("{index}: {problems:?}"))?;
         let row = file.rows.get(1).context("no row")?;

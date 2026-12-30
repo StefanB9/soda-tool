@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
     CellChange, EntryBook, EntryCell, EntryDraft, EntryField, EntryProblem, EntryRow, SignedDraft,
-    Signing, check::column_name, replace::why_status,
+    Signing, check::column_name, kind::why_noted, replace::why_status,
 };
 use crate::{check::CONDITIONS, layout::Value};
 
@@ -125,7 +125,8 @@ fn why(change: &CellChange, changes: &[CellChange], signed: &[SignedDraft]) -> S
         let why = if is_cancelled() {
             "It is cancelled"
         } else {
-            why_status(&change.new).unwrap_or("The contract says so")
+            let known = why_status(&change.new).or_else(|| why_noted(&change.new));
+            known.unwrap_or("The contract says so")
         };
         why.to_owned()
     })
@@ -228,6 +229,8 @@ fn figure_steps(book: &EntryBook, count: usize) -> Vec<Vec<EntryCell>> {
 
 /// Builds the file for some drafts, changes, signed drafts and rows to delete
 /// on a day. A draft that cannot be written is named by its position.
+/// `invoiced` are the conditions with postings of the workbook's year, if that
+/// is known.
 pub fn entry_file(
     book: &EntryBook,
     drafts: &[EntryDraft],
@@ -235,6 +238,7 @@ pub fn entry_file(
     signed: &[SignedDraft],
     dropped: &BTreeSet<String>,
     day: u32,
+    invoiced: Option<&BTreeSet<String>>,
 ) -> Result<EntryFile, (usize, Vec<EntryProblem>)> {
     let mut steps: Vec<Vec<EntryCell>> = Vec::new();
     steps.extend(
@@ -262,7 +266,8 @@ pub fn entry_file(
             steps.extend(own.iter().map(|change| change_line(book, change, &why)));
         }
         if let Some(row) = book.taken_over(draft) {
-            let (cells, emptied) = book.overwrite(draft, row, cells);
+            let (mut cells, emptied) = book.overwrite(draft, row, cells);
+            cells.extend(book.kind_note(row, row, get(EntryField::Kind), invoiced));
             overwritten.push((row, cells, emptied));
         } else {
             let place = (book.place(supplier), supplier);

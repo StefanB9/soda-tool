@@ -1,5 +1,6 @@
 //! The contracts page: each condition of a contract next to the workbook.
 
+mod columns;
 mod enter;
 mod header;
 mod panel;
@@ -164,6 +165,18 @@ impl ContractsPage {
     #[cfg(test)]
     pub(crate) fn entries(&self) -> &Entity<EntriesView> {
         &self.entries
+    }
+
+    /// The range and currency of each condition.
+    #[cfg(test)]
+    pub(crate) fn ranges(&self, cx: &App) -> Vec<String> {
+        let conditions = self.list(cx).conditions().iter();
+        conditions
+            .map(|condition| {
+                let range = condition.term.range.as_deref().unwrap_or("-");
+                format!("{range} {}", condition.term.currency)
+            })
+            .collect()
     }
 
     /// What stands at `place` of the list shown.

@@ -145,18 +145,18 @@ fn test_same_named_ignores_only_capitals_and_spaces() -> Result<()> {
 #[test]
 fn test_sign_gives_the_draft_a_number() -> Result<()> {
     let book = read(&cells()?)?;
-    let changes = book.sign(&becomes("WKZ-9054", None), None, DAY);
+    let changes = book.sign(&becomes("WKZ-9054", None), None, DAY, None);
     let mut expected = vec!["8 Condition ID: Temp-0003 > WKZ-9054"];
     expected.extend(COUNTS);
     assert_eq!(shown(&changes), expected);
-    let changes = book.sign(&becomes("WKZ-9054", Some("WKZ-9051")), None, DAY);
+    let changes = book.sign(&becomes("WKZ-9054", Some("WKZ-9051")), None, DAY, None);
     let cancelled = [
         "6 status of agreement (categorisation): certain > old",
         "6 Condition to be not considered:  > 13.12.2026",
         "6 Comment consideration:  > Cancel, Old",
     ];
     assert_eq!(shown(&changes)[6..], cancelled);
-    assert_eq!(book.sign(&keeps("other"), None, DAY), []);
+    assert_eq!(book.sign(&keeps("other"), None, DAY, None), []);
     Ok(())
 }
 
@@ -204,7 +204,7 @@ fn test_cancelled_draft_only_loses_its_row() -> Result<()> {
         signing: Signing::Cancelled,
     };
     let book = read(&cells)?;
-    assert_eq!(book.sign(&cancelled, None, DAY), []);
+    assert_eq!(book.sign(&cancelled, None, DAY, None), []);
     let hints = book.signing_hints(&cancelled, &BTreeSet::new());
     assert!(
         matches!(hints.as_slice(), [EntryHint::RowInUse(8, _)]),
@@ -218,6 +218,7 @@ fn test_cancelled_draft_only_loses_its_row() -> Result<()> {
             std::slice::from_ref(&cancelled),
             &BTreeSet::new(),
             DAY,
+            None,
         );
         let file = file.map_err(|(_, problems)| anyhow::anyhow!("{problems:?}"))?;
         Ok(file.changes)

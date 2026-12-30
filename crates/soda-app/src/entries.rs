@@ -229,6 +229,18 @@ impl EntryList {
         self.sap.as_ref().map(|_| self.invoiced.contains(id))
     }
 
+    /// The conditions with postings of the workbook's year; `None` without a
+    /// file of them.
+    pub(crate) fn invoiced(&self) -> Option<&BTreeSet<String>> {
+        self.sap.as_ref().map(|_| &self.invoiced)
+    }
+
+    /// Why a condition cannot get another kind yet, if it `changes`.
+    pub(crate) fn kind_problem(&self, id: &str, changes: bool) -> Option<EntryProblem> {
+        let is_open = changes && self.sap.is_none();
+        is_open.then(|| EntryProblem::UnknownInvoices(id.to_owned()))
+    }
+
     /// The rows whose number a new condition can keep.
     pub(crate) fn reusable(&self, entry: &SavedEntry) -> Vec<&EntryRow> {
         let Ok(book) = &self.book else {
@@ -382,6 +394,9 @@ impl EntryList {
             let listed = EntryProblem::Listed(row.id().to_owned());
             check.problems.insert(0, listed);
         }
+        let kind = entry.draft.get(EntryField::Kind).unwrap_or_default();
+        let changes = book.changes_kind(row.id(), kind);
+        check.problems.extend(self.kind_problem(row.id(), changes));
         check
     }
 

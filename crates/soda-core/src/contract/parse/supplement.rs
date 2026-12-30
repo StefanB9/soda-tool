@@ -2,7 +2,7 @@
 
 use super::{
     super::{
-        Contract, ContractError, ContractLine, ContractTerm, Offer, Supplement,
+        Contract, ContractError, ContractLine, ContractTerm, Offer, Supplement, TermColumns,
         values::{self, amount, dates, has_figures, share},
     },
     starts, text,
@@ -250,7 +250,9 @@ pub(super) fn read(lines: &[&ContractLine]) -> Result<Contract, ContractError> {
             interpolated: false,
             own_period: false,
             words: words.into_iter().map(|(_, line)| line).collect(),
+            columns: TermColumns::default(),
         }],
         to_read,
+        columns: Vec::new(),
     })
 }

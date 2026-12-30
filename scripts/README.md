@@ -5,6 +5,7 @@ belongs in `target/`: `cargo clean` empties it.
 
 - `window/helpers.ps1`: finds buttons, rows and file windows of the app and takes screenshots. It
   uses messages, not the mouse, and a database of its own.
+- `window/columns.ps1`: chooses columns of a contract and lists a changed kind.
 - `window/drafts.ps1`: enters a draft contract and signs drafts.
 - `window/keep-number.ps1`: enters a condition that keeps the number of a row with another name.
 - `window/replaced.ps1`: makes signed rows improbable, signs drafts and lists dropped rows.

@@ -1,5 +1,7 @@
 //! The cells of existing rows that change.
 
+use std::collections::BTreeSet;
+
 use rust_decimal::Decimal;
 
 use super::{EntryBook, EntryCell, EntryField, EntryRow, prefill::term_values, sheets::CANCELLED};
@@ -105,13 +107,15 @@ impl EntryBook {
     }
 
     /// The cells of a row that a contract changes, for some of the aspects
-    /// that differ.
+    /// that differ. `invoiced` are the conditions with postings of the
+    /// workbook's year, if that is known.
     pub fn changes(
         &self,
         row: u32,
         contract: &Contract,
         term: &ContractTerm,
         aspects: &[Aspect],
+        invoiced: Option<&BTreeSet<String>>,
     ) -> Vec<CellChange> {
         let Some(row) = self.rows.iter().find(|own| own.row == row) else {
             return Vec::new();
@@ -134,6 +138,10 @@ impl EntryBook {
             let value = values.iter().find(|(own, _)| *own == field);
             let cells = value.and_then(|(_, text)| self.cells_of(field, text, 0).ok());
             changes.extend(self.changed(row, cells.unwrap_or_default()));
+            if let (Aspect::Kind, Some((_, kind))) = (aspect, value) {
+                let note = self.kind_note(row, row, kind, invoiced);
+                changes.extend(self.changed(row, note.into_iter().collect()));
+            }
         }
         changes
     }

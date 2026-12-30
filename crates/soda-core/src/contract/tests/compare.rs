@@ -562,6 +562,30 @@ fn test_suggest_contract_supplier_by_name() -> Result<()> {
 }
 
 #[test]
+fn test_suggest_contract_supplier_with_one_letter_apart() -> Result<()> {
+    let mut rows = AGREED.to_vec();
+    let [first, second, third, ..] = rows.as_mut_slice() else {
+        anyhow::bail!("too few rows");
+    };
+    first[1] = "DUNEFODDER";
+    second[1] = "Echo";
+    third[1] = "Elm Garden";
+    let book = book(&rows)?;
+    let suggested = |name: &str| -> Result<Option<&str>> {
+        let mut contract = english()?;
+        contract.supplier = Some(name.to_owned());
+        Ok(suggest_contract_supplier(&contract, &book))
+    };
+    for name in ["Dunnefodder GMBH", "Dnefodder", "Dumefodder Ltd."] {
+        assert_eq!(suggested(name)?, Some("DUNEFODDER"), "{name}");
+    }
+    assert_eq!(suggested("Dummefodder")?, None, "two letters");
+    assert_eq!(suggested("Ecko")?, None, "too short");
+    assert_eq!(suggested("Dune")?, Some("DUNEFODDER"), "as before");
+    Ok(())
+}
+
+#[test]
 fn test_difference_keys_change_with_the_values() -> Result<()> {
     let key = |text: &'static str| -> Result<String> {
         let check = compare(&changed(2, "Discount level 1", text)?)?;

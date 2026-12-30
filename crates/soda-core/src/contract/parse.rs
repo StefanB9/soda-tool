@@ -10,7 +10,9 @@ use self::{
     prose::{paragraphs, period},
     rows::Rows,
 };
-use super::{Contract, ContractCell, ContractError, ContractLine, values};
+use super::{
+    Contract, ContractCell, ContractColumn, ContractError, ContractLine, columns::named, values,
+};
 use crate::output::OutputKind;
 
 /// A part of the template starts with one of these words.
@@ -28,21 +30,25 @@ const EXAMPLE: [&str; 2] = [
     "interpolated bonus example",
     "beispiel interpolierter bonus",
 ];
-const EXPECTED: [&str; 2] = ["expected bonus", "erwartete bonus"];
-
-/// A column of values.
-struct Column {
-    center: f64,
-    currency: String,
-    /// The products it is for; `None` for all.
-    range: Option<String>,
-}
+/// Forecasts, such as the bonus level that will probably be reached.
+const EXPECTED: [&str; 2] = ["expected ", "erwartet"];
 
 /// The value columns, from left to right.
 struct Columns {
-    all: Vec<Column>,
+    all: Vec<ContractColumn>,
+    /// Their middles.
+    centers: Vec<f64>,
     /// Values start behind this place.
     start: f64,
+}
+
+/// The columns that a value printed only once is for.
+enum Place {
+    One(usize),
+    /// `unsure` if it stands exactly at the middle column.
+    All {
+        unsure: bool,
+    },
 }
 
 impl Columns {
@@ -52,13 +58,35 @@ impl Columns {
         if center < self.start {
             return None;
         }
-        let distance = |column: &Column| (column.center - center).abs();
+        let distance = |column: &f64| (column - center).abs();
         let nearest = self
-            .all
+            .centers
             .iter()
             .enumerate()
             .min_by(|a, b| distance(a.1).total_cmp(&distance(b.1)));
         nearest.map(|(index, _)| index)
+    }
+
+    /// The columns of a value that is printed only once: `nearest` is the
+    /// column it stands in.
+    fn place(&self, cell: &ContractCell, nearest: usize) -> Place {
+        let count = self.centers.len();
+        let own = self.centers.get(nearest).copied().unwrap_or_default();
+        let offset = cell.center() - own;
+        let next = if offset < 0. {
+            nearest.checked_sub(1)
+        } else {
+            Some(nearest + 1)
+        };
+        // Outside of the table there is no other column.
+        let next = next.and_then(|next| self.centers.get(next));
+        if next.is_some_and(|next| offset.abs() > (next - own).abs() / 4.) {
+            Place::All { unsure: false }
+        } else if count >= 3 && count % 2 == 1 && nearest == count / 2 {
+            Place::All { unsure: true }
+        } else {
+            Place::One(nearest)
+        }
     }
 }
 
@@ -124,6 +152,7 @@ fn read_table(
         supplement: None,
         terms,
         to_read,
+        columns: columns.all,
     })
 }
 
@@ -158,35 +187,29 @@ fn columns(lines: &[&ContractLine]) -> Result<Columns, ContractError> {
         _ => 100.,
     };
     let mut columns = Columns {
-        all: currencies
-            .iter()
-            .map(|cell| Column {
-                center: cell.center(),
-                currency: cell.text.trim().to_owned(),
-                range: None,
-            })
-            .collect(),
+        all: Vec::new(),
+        centers: currencies.iter().map(ContractCell::center).collect(),
         start: first.center() - gap / 2.,
     };
+    let mut ranges: Vec<Option<String>> = vec![None; currencies.len()];
     let (names, _) = split(lines, BASE)?;
     for cell in names.iter().skip(1).flat_map(|line| &line.cells) {
         let column = columns.of(cell);
-        let Some(column) = column.and_then(|column| columns.all.get_mut(column)) else {
+        let Some(range) = column.and_then(|column| ranges.get_mut(column)) else {
             continue;
         };
         // A long name goes on in the next line.
-        let name = column.range.get_or_insert_default();
+        let name = range.get_or_insert_default();
         if !name.is_empty() {
             name.push(' ');
         }
         name.push_str(cell.text.trim());
     }
-    for column in &mut columns.all {
-        let all = |name: &String| ["all", "alle"].contains(&name.to_lowercase().as_str());
-        if column.range.as_ref().is_some_and(all) {
-            column.range = None;
-        }
-    }
+    let is_all = |name: &String| ["all", "alle"].contains(&name.to_lowercase().as_str());
+    let ranges = ranges.into_iter();
+    let ranges = ranges.map(|range| range.filter(|name| !is_all(name)));
+    let currencies = currencies.iter().map(|cell| cell.text.trim().to_owned());
+    columns.all = named(ranges.zip(currencies).collect());
     Ok(columns)
 }
 

@@ -75,12 +75,10 @@ function Click($pattern, $nth = 0) {
     throw "no button: $pattern"
 }
 
-# Clicks a table row.
-function Row($pattern) {
-    $r = @((Parts $C::DataItem) | Where-Object { $_.Current.Name -match $pattern })[0]
-    if (-not $r) { throw "no row: $pattern" }
+# Clicks at the left of a part of the window.
+function Click-At($part) {
     $h = $script:soda.MainWindowHandle
-    $b = $r.Current.BoundingRectangle
+    $b = $part.Current.BoundingRectangle
     $p = New-Object W+P; $p.X = [int]($b.X + 60); $p.Y = [int]($b.Y + $b.Height / 2)
     [void][W]::ScreenToClient($h, [ref]$p)
     $at = [IntPtr](($p.Y -shl 16) -bor $p.X)
@@ -88,7 +86,31 @@ function Row($pattern) {
         [void][W]::PostMessage($h, $m[0], [IntPtr]$m[1], $at); Start-Sleep -Milliseconds 60
     }
     Start-Sleep -Milliseconds 700
+}
+
+# Clicks a table row.
+function Row($pattern) {
+    $r = @((Parts $C::DataItem) | Where-Object { $_.Current.Name -match $pattern })[0]
+    if (-not $r) { throw "no row: $pattern" }
+    Click-At $r
     "row $($r.Current.Name)"
+}
+
+# Opens the first list to choose from, types into its search and takes the
+# first item that fits.
+function Choose($text) {
+    $list = @(Parts $C::ComboBox)[0]
+    if (-not $list) { throw "no list" }
+    Click-At $list
+    foreach ($letter in $text.ToCharArray()) {
+        [void][W]::PostMessage($script:soda.MainWindowHandle, 0x102, [IntPtr][int]$letter, [IntPtr]::Zero)
+    }
+    Start-Sleep 1
+    $fits = [regex]::Escape($text)
+    $item = @((Parts $C::ListItem) | Where-Object { $_.Current.Name -match $fits })[0]
+    if (-not $item) { throw "no item: $text" }
+    Click-At $item
+    "chose $text"
 }
 
 # Answers a file window (box 1148) or a folder window (box 1152).

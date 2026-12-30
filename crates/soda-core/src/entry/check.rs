@@ -39,6 +39,12 @@ pub enum EntryProblem {
     /// A row of the workbook gets other changes too.
     #[error("{0} already gets other changes on this list. Remove those first.")]
     Listed(String),
+    /// The kind changes, and nobody knows whether something was invoiced.
+    #[error(
+        "It changes between price reduction and service. Load the SAP postings first: if {0} was \
+         invoiced this year, its comment has to say so."
+    )]
+    UnknownInvoices(String),
     /// The number does not fit to whether it is signed.
     #[error("Drafts have a Temp number, signed conditions have none.")]
     DraftNumber,
