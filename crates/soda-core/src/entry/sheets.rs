@@ -267,7 +267,18 @@ pub fn entry_file(
         }
         if let Some(row) = book.taken_over(draft) {
             let (mut cells, emptied) = book.overwrite(draft, row, cells);
-            cells.extend(book.kind_note(row, row, get(EntryField::Kind), invoiced));
+            let note = book.kind_note(row, row, get(EntryField::Kind), invoiced);
+            if let Some((column, note)) = note {
+                // Both are comments.
+                let (own, note) = (get(EntryField::Comment), note.to_string());
+                let is_there = own.is_empty() || note.contains(own);
+                let text = if is_there {
+                    note
+                } else {
+                    format!("{own}, {note}")
+                };
+                cells.insert(column, EntryCell::Text(text));
+            }
             overwritten.push((row, cells, emptied));
         } else {
             let place = (book.place(supplier), supplier);

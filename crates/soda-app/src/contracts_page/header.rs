@@ -51,6 +51,11 @@ impl ContractsPage {
                 .label("Contracts")
                 .on_click(cx.listener(|this, _, _, cx| this.show_tab(ContractTab::Open, cx)))
         });
+        let again = (self.shows_entries && items.list.contract().is_some()).then(|| {
+            Button::new("contracts-return")
+                .label("← Back to the contract")
+                .on_click(cx.listener(|this, _, window, cx| this.show_contract(window, cx)))
+        });
         h_flex()
             .gap_4()
             .child(
@@ -68,6 +73,7 @@ impl ContractsPage {
                     .children(back)
                     .child(entries),
             )
+            .children(again)
     }
 
     /// The contracts to choose from.

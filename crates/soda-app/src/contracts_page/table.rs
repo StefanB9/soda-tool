@@ -58,6 +58,11 @@ impl Items {
         self.lines.get(place).map(|(item, _)| *item)
     }
 
+    /// Where something stands in the list shown.
+    pub(super) fn place(&self, item: ContractItem) -> Option<usize> {
+        self.lines.iter().position(|(own, _)| *own == item)
+    }
+
     /// Looks again what belongs in the list.
     pub(super) fn refresh(&mut self) {
         let items = self.list.items(self.tab).into_iter();
@@ -107,11 +112,13 @@ impl Items {
     }
 }
 
-/// A condition's name with its products.
+/// A condition's name with its products or its invoice date.
 pub(super) fn name(condition: &ContractCondition) -> String {
-    match &condition.term.range {
-        Some(range) => format!("{} · {range}", condition.term.name),
-        None => condition.term.name.clone(),
+    let term = &condition.term;
+    let due = term.once.as_ref().and_then(|own| own.due).map(text::day);
+    match term.range.as_ref().or(due.as_ref()) {
+        Some(more) => format!("{} · {more}", term.name),
+        None => term.name.clone(),
     }
 }
 
@@ -141,14 +148,17 @@ pub(super) fn aspect_name(aspect: Aspect) -> &'static str {
 
 /// What is to do about a condition, in a few words.
 fn state(condition: &ContractCondition) -> String {
-    let mut state = row_state(condition);
-    if condition.term.columns.unsure {
-        if !state.is_empty() {
-            state.push_str(", ");
-        }
-        state.push_str("check columns");
-    }
-    state
+    let notes = [
+        (condition.term.columns.unsure, "check columns"),
+        (condition.term.limit.is_some(), "has a condition"),
+    ];
+    let notes = notes.into_iter().filter(|(is_shown, _)| *is_shown);
+    let state = Some(row_state(condition)).filter(|state| !state.is_empty());
+    let all: Vec<String> = state
+        .into_iter()
+        .chain(notes.map(|(_, note)| note.to_owned()))
+        .collect();
+    all.join(", ")
 }
 
 fn row_state(condition: &ContractCondition) -> String {

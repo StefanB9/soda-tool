@@ -59,7 +59,7 @@ pub use crate::{
     contract::{
         Aspect, ColumnChoices, Contract, ContractBook, ContractCell, ContractCheck,
         ContractChoices, ContractColumn, ContractCondition, ContractDifference, ContractError,
-        ContractLine, ContractPage, ContractRow, ContractTerm, MatchedRow, Matching, Offer,
+        ContractLine, ContractPage, ContractRow, ContractTerm, MatchedRow, Matching, Offer, Once,
         Supplement, TermColumns, compare_contract, read_contract_book, read_contracts, same_name,
         suggest_contract_supplier,
     },
@@ -67,7 +67,7 @@ pub use crate::{
     detail::{DetailColumn, DetailColumns},
     entry::{
         CellChange, EntryBook, EntryCell, EntryCheck, EntryDraft, EntryField, EntryFile, EntryHint,
-        EntryProblem, EntryRow, Numbers, PlannedChange, SignedDraft, Signing, entry_file,
+        EntryProblem, EntryRow, Numbers, PlannedChange, SignedDraft, Signing, Span, entry_file,
         read_entry_book,
     },
     error::CoreError,

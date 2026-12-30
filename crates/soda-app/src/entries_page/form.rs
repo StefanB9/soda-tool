@@ -5,7 +5,7 @@ use gpui_kit::{
     Subscription, Window,
     base::TestSupportExt,
     component::{
-        ActiveTheme, Sizable,
+        ActiveTheme, Selectable, Sizable,
         button::Button,
         h_flex,
         input::{Input, InputEvent, InputState},
@@ -15,7 +15,7 @@ use gpui_kit::{
     },
     div,
 };
-use soda_core::{EntryBook, EntryDraft, EntryField, EntryProblem};
+use soda_core::{EntryBook, EntryDraft, EntryField, EntryProblem, Span};
 use soda_store::SavedEntry;
 
 use super::EntriesView;
@@ -78,11 +78,11 @@ fn is_fixed(field: EntryField) -> bool {
 
 fn hint(field: EntryField) -> &'static str {
     match field {
-        EntryField::Grants => "3%, 80,000 or from 10%: 3%, from 20%: 4%",
+        EntryField::Grants => "3%, 80,000, from 10%: 3%, from 20%: 4% or from 1,000,000: 5,000",
         EntryField::Due | EntryField::From | EntryField::Until => "Day.month.year",
         EntryField::ContractYear => "Four digits",
         EntryField::Validity => "permanent or only 2026",
-        EntryField::Ticket | EntryField::Replaces => "If there is one",
+        EntryField::Ticket | EntryField::Comment | EntryField::Replaces => "If there is one",
         _ => "",
     }
 }
@@ -169,7 +169,8 @@ fn choices(
         | EntryField::ContractYear
         | EntryField::From
         | EntryField::Until
-        | EntryField::Ticket => Vec::new(),
+        | EntryField::Ticket
+        | EntryField::Comment => Vec::new(),
     }
 }
 
@@ -321,7 +322,39 @@ impl Form {
                 .children(suggest)
                 .children(open)
         });
-        v_flex().gap_1().children(lines)
+        v_flex()
+            .gap_1()
+            .children(Self::spans(entry, cx))
+            .children(lines)
+    }
+
+    /// Buttons for the time that a condition with an invoice date is for.
+    fn spans(entry: &SavedEntry, cx: &Context<EntriesView>) -> Option<Div> {
+        let draft = &entry.draft;
+        let spans = Span::ALL.into_iter().enumerate();
+        let buttons: Vec<Button> = spans
+            .filter_map(|(index, span)| {
+                let days = draft.days_of(span)?;
+                let is_own = days
+                    .iter()
+                    .all(|(field, day)| draft.get(*field) == Some(day));
+                Some(
+                    Button::new(("entries-span", index))
+                        .small()
+                        .label(span.name())
+                        .selected(is_own)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.choose(&days, window, cx);
+                        })),
+                )
+            })
+            .collect();
+        let label = div()
+            .w_32()
+            .flex_none()
+            .text_color(cx.theme().muted_foreground)
+            .child("It is for");
+        (!buttons.is_empty()).then(|| h_flex().gap_2().child(label).children(buttons))
     }
 }
 

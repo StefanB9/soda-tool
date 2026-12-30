@@ -179,6 +179,18 @@ impl ContractsPage {
             .collect()
     }
 
+    /// The conditions' names as the list shows them.
+    #[cfg(test)]
+    pub(crate) fn names(&self, cx: &App) -> Vec<String> {
+        self.list(cx).conditions().iter().map(table::name).collect()
+    }
+
+    /// What is selected.
+    #[cfg(test)]
+    pub(crate) fn selected(&self) -> Option<ContractItem> {
+        self.selected
+    }
+
     /// What stands at `place` of the list shown.
     #[cfg(test)]
     pub(crate) fn at(&self, place: usize, cx: &App) -> Option<ContractItem> {
@@ -232,6 +244,24 @@ impl ContractsPage {
     fn show_tab(&mut self, tab: ContractTab, cx: &mut Context<Self>) {
         self.shows_entries = false;
         self.change_table(cx, |items| items.set_tab(tab));
+    }
+
+    /// Shows the contract again, at the next condition without a row.
+    fn show_contract(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let last = match self.selected {
+            Some(ContractItem::Condition(index)) => Some(index),
+            _ => None,
+        };
+        let next = self.next_to_enter(last, cx);
+        self.show_tab(ContractTab::Open, cx);
+        let Some(item) = next.map(ContractItem::Condition) else {
+            return;
+        };
+        if let Some(place) = self.table.read(cx).delegate().place(item) {
+            self.table
+                .update(cx, |table, cx| table.set_selected_row(place, cx));
+        }
+        self.select(item, window, cx);
     }
 
     fn show_file(&mut self, file: usize, window: &mut Window, cx: &mut Context<Self>) {

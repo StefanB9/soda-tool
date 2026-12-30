@@ -1,5 +1,6 @@
 //! Recognises the parts of the template.
 
+mod annex;
 mod pages;
 mod prose;
 mod rows;
@@ -195,7 +196,12 @@ fn columns(lines: &[&ContractLine]) -> Result<Columns, ContractError> {
     let (names, _) = split(lines, BASE)?;
     for cell in names.iter().skip(1).flat_map(|line| &line.cells) {
         let column = columns.of(cell);
-        let Some(range) = column.and_then(|column| ranges.get_mut(column)) else {
+        // Such as "(price list", which goes on in the next line.
+        let is_list = cell.text.starts_with('(');
+        let Some(range) = column
+            .filter(|_| !is_list)
+            .and_then(|column| ranges.get_mut(column))
+        else {
             continue;
         };
         // A long name goes on in the next line.

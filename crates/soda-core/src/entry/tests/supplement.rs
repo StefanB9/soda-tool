@@ -9,7 +9,7 @@ use super::{HEAD, ROWS, book, conditions, contract, draft, figures, term};
 use crate::{
     calculate::Invoicing,
     calendar::day,
-    contract::{Contract, ContractTerm, Offer, Supplement},
+    contract::{Contract, ContractTerm, Offer, Once, Supplement},
     entry::{EntryBook, EntryDraft, EntryField, EntryProblem, Numbers, read_entry_book},
     layout::{Value, test_support::Cells},
 };
@@ -20,14 +20,18 @@ fn agreement(name: &str, quarter: u8) -> (Contract, ContractTerm) {
     let due = day(2026, month, if quarter == 1 { 31 } else { 30 });
     let mut own = term(name, None, Offer::Amount(Decimal::from(500)));
     own.invoicing = Some(Invoicing::OneOff(Some(quarter)));
+    own.once = Some(Once {
+        date: String::new(),
+        due,
+        from: day(2026, month - 2, 1),
+        until: due,
+    });
     let contract = Contract {
         from: day(2026, month - 2, 1),
         until: due,
         extended: false,
         supplement: Some(Supplement {
             number: Some("2".to_owned()),
-            date: String::new(),
-            due,
         }),
         ..contract()
     };
@@ -103,7 +107,7 @@ fn test_name_apart_adds_the_quarter_only_if_needed() -> Result<()> {
     let named = |name: &str, contract: &Contract, term: &ContractTerm, others: &[&str]| {
         let mut own = book.prefill(contract, term, "Acme");
         own.set(EntryField::Description, name);
-        book.name_apart(&mut own, contract, others.iter().copied());
+        book.name_apart(&mut own, contract, term, others.iter().copied());
         own.get(EntryField::Description)
             .unwrap_or_default()
             .to_owned()
@@ -127,13 +131,18 @@ fn test_name_apart_adds_the_quarter_only_if_needed() -> Result<()> {
     let own = "Shelf budget Q2";
     assert_eq!(named(own, &second, &term, &[own]), own);
     // The date does not show a quarter.
-    let mut within = second;
-    if let Some(supplement) = &mut within.supplement {
-        supplement.due = day(2026, 5, 31);
+    let mut within = term.clone();
+    if let Some(once) = &mut within.once {
+        once.due = day(2026, 5, 31);
     }
     let own = "Shelf budget";
-    assert_eq!(named(own, &within, &term, &[own]), own);
-    assert_eq!(named(own, &contract(), &term, &[own]), own);
+    assert_eq!(named(own, &second, &within, &[own]), own);
+    // Two dates of the same agreement.
+    let twice = Contract {
+        terms: vec![term.clone(), term.clone()],
+        ..second
+    };
+    assert_eq!(named("Fair budget", &twice, &term, &[]), "Fair budget - Q2");
     Ok(())
 }
 
@@ -170,5 +179,33 @@ fn test_a_complete_agreement_has_no_problems() -> Result<()> {
     }
     let check = book.check(&own, &Numbers::new(std::iter::empty()), &BTreeSet::new());
     assert_eq!(check.problems, []);
+    Ok(())
+}
+
+#[test]
+fn test_conditions_of_an_annex_have_the_agreements_number() -> Result<()> {
+    let (contract, mut term) = agreement("Shelf fee", 2);
+    let without = filled(&book()?, "Shelf fee", 2);
+    assert_eq!(without.get(EntryField::Comment), None);
+    let contract = Contract {
+        from: day(2026, 1, 1),
+        until: day(2026, 12, 31),
+        ..contract
+    };
+    term.once = None;
+    term.invoicing = Some(Invoicing::Quarterly);
+    term.currency = String::new();
+    let own = book()?.prefill(&contract, &term, "Acme");
+    for (field, text) in [
+        (EntryField::Comment, "2"),
+        (EntryField::From, "01.01.2026"),
+        (EntryField::Until, "31.12.2026"),
+        (EntryField::Validity, "only 2026"),
+        (EntryField::Invoicing, "quarterly"),
+        (EntryField::Currency, "EUR"),
+    ] {
+        assert_eq!(own.get(field), Some(text), "{field:?}");
+    }
+    assert_eq!(own.get(EntryField::Due), None);
     Ok(())
 }

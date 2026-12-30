@@ -52,8 +52,8 @@ pub(super) fn named(columns: Vec<(Option<String>, String)>) -> Vec<ContractColum
 }
 
 /// The conditions for a value, like `term`: one if it is for the whole table,
-/// else one for each of its columns. A row of the workbook has one currency,
-/// so each currency has a condition of its own.
+/// else one that names its columns. A row of the workbook has one currency, so
+/// each currency has a condition of its own.
 pub(super) fn split(term: &ContractTerm, columns: &[ContractColumn]) -> Vec<ContractTerm> {
     let own = columns.iter();
     let own: Vec<_> = own
@@ -63,22 +63,14 @@ pub(super) fn split(term: &ContractTerm, columns: &[ContractColumn]) -> Vec<Cont
     let mut parts: Vec<(&str, Option<String>)> = Vec::new();
     for column in &own {
         let currency = column.currency.as_str();
-        let mut same = own.iter().filter(|other| other.currency == currency);
-        if same.clone().any(|other| other.range.is_none()) {
-            // The others are part of it.
-            if !parts.contains(&(currency, None)) {
-                parts.push((currency, None));
-            }
-        } else if !is_whole {
-            parts.push((currency, column.range.clone()));
-        } else if !parts.iter().any(|(own, _)| *own == currency) {
-            let is_only = same.clone().count() == columns.len();
-            let ranges: Vec<&str> = same
-                .by_ref()
-                .filter_map(|one| one.range.as_deref())
-                .collect();
-            parts.push((currency, (!is_only).then(|| ranges.join(", "))));
+        if parts.iter().any(|(own, _)| *own == currency) {
+            continue;
         }
+        let same: Vec<_> = own.iter().filter(|own| own.currency == currency).collect();
+        // Without a range, the others are part of it.
+        let ranges: Option<Vec<&str>> = same.iter().map(|own| own.range.as_deref()).collect();
+        let ranges = ranges.filter(|_| !is_whole || same.len() < columns.len());
+        parts.push((currency, ranges.map(|ranges| ranges.join(", "))));
     }
     // The same amount in two currencies is unlikely.
     let mut currencies = parts.iter().map(|(currency, _)| *currency);

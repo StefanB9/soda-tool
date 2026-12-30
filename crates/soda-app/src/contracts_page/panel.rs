@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use gpui_kit::{
-    Context, Div, InteractiveElement, ParentElement, Styled,
+    Context, Div, InteractiveElement, IntoElement, ParentElement, Styled,
     base::TestSupportExt,
     component::{
         ActiveTheme, Disableable, Sizable,
@@ -90,6 +90,20 @@ impl ContractsPage {
         })
     }
 
+    /// What has to be reached first.
+    fn limit_line(condition: &ContractCondition, cx: &Context<Self>) -> Option<impl IntoElement> {
+        let limit = condition.term.limit.as_ref()?;
+        let line = div()
+            .id("contracts-limit")
+            .test_support()
+            .text_color(cx.theme().warning)
+            .child(format!(
+                "It is only granted under a condition. If that is a volume, type for example \
+                 \"from 1,000,000: 5,000\" in \"Grants\". The contract says: {limit}"
+            ));
+        Some(line)
+    }
+
     fn condition_panel(
         &self,
         panel: Div,
@@ -110,6 +124,7 @@ impl ContractsPage {
             .child(div().text_base().child(name(condition)))
             .child(words)
             .children(self.columns_part(condition, cx))
+            .children(Self::limit_line(condition, cx))
             .when(condition.term.own_period, |panel| {
                 panel.child(div().text_color(warning).child(
                     "A footnote gives it a period of its own. Read there how long it is valid.",

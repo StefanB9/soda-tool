@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::{Contract, ContractRow, ContractTerm, Offer};
-use crate::calculate::Invoicing;
+use crate::calculate::{Invoicing, Unit};
 
 /// Words that many names have; they don't tell conditions apart.
 const COMMON: [&str; 17] = [
@@ -107,6 +107,19 @@ fn same_value(term: &Offer, row: Option<&Offer>) -> bool {
         }
         _ => None,
     };
+    // The contract's text says from when on the amount is granted.
+    if let (
+        Offer::Amount(amount),
+        Some(Offer::Levels {
+            discount_in,
+            levels,
+            ..
+        }),
+    ) = (term, row)
+    {
+        let only = matches!(levels.as_slice(), [level] if level.discount == *amount);
+        return *discount_in == Unit::Amount && only;
+    }
     row.is_some_and(|row| match (positive(term), positive(row)) {
         (Some(term), Some(row)) => term == row,
         _ => term == row,
@@ -161,6 +174,11 @@ fn fit(term: &ContractTerm, row: &ContractRow) -> Option<Fit> {
         Name::Other | Name::Partly => 0,
     };
     let score = 8 * u8::from(value) + 4 * u8::from(range_named) + name;
+    // Only tells rows apart that fit equally well.
+    let own = telling(&row.identifier);
+    let mut labels = term.columns.labels.iter();
+    let shares_word = labels.any(|label| !telling(label).is_disjoint(&own));
+    let score = 2 * score + u8::from(shares_word);
     Some(Fit::Likely(2 * score + u8::from(row.counts)))
 }
 
@@ -181,8 +199,8 @@ pub(super) fn find(
     chosen: &[Vec<usize>],
 ) -> Vec<Found> {
     let terms = &contract.terms;
-    let fit = |term: &ContractTerm, row: &ContractRow| match &contract.supplement {
-        Some(supplement) => fit_agreement(term, supplement.due, row),
+    let fit = |term: &ContractTerm, row: &ContractRow| match &term.once {
+        Some(once) => fit_agreement(term, once.due, row),
         None => fit(term, row),
     };
     let mut found: Vec<Found> = chosen

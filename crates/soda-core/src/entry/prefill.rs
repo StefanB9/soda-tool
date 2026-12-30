@@ -6,7 +6,7 @@ use super::{EntryBook, EntryDraft, EntryField, EntryRow, day_text};
 use crate::{
     calculate::Invoicing,
     calendar::{date, day},
-    contract::{Contract, ContractTerm, Supplement, mentions, plain, same_name},
+    contract::{Contract, ContractTerm, Once, mentions, plain, same_name},
     output::OutputKind,
 };
 
@@ -28,8 +28,11 @@ pub(super) fn term_values(contract: &Contract, term: &ContractTerm) -> Vec<(Entr
     let mut values = vec![
         (EntryField::Grants, term.offer.to_string()),
         (EntryField::Interpolated, yes_or_no(term.interpolated)),
-        (EntryField::Currency, term.currency.clone()),
     ];
+    // A share alone says nothing about it.
+    if !term.currency.is_empty() {
+        values.push((EntryField::Currency, term.currency.clone()));
+    }
     if let Some(invoicing) = term.invoicing {
         let word = match invoicing {
             Invoicing::Quarterly => "quarterly",
@@ -39,8 +42,7 @@ pub(super) fn term_values(contract: &Contract, term: &ContractTerm) -> Vec<(Entr
         };
         values.push((EntryField::Invoicing, word.to_owned()));
     }
-    let supplement = contract.supplement.as_ref();
-    if let Some(due) = supplement.and_then(|own| own.due) {
+    if let Some(due) = term.once.as_ref().and_then(|own| own.due) {
         values.push((EntryField::Due, day_text(due)));
     }
     if let Some(kind) = term.kind {
@@ -112,10 +114,15 @@ impl EntryBook {
             None => term.name.clone(),
         };
         draft.set(EntryField::Description, &name);
-        if contract.supplement.is_some() {
+        // Only the conditions of an annex have none.
+        let annex = contract.supplement.as_ref().filter(|_| term.once.is_none());
+        if let Some(number) = annex.and_then(|own| own.number.as_deref()) {
+            draft.set(EntryField::Comment, number);
+        }
+        if let Some(once) = &term.once {
             for (field, day) in [
-                (EntryField::From, contract.from),
-                (EntryField::Until, contract.until),
+                (EntryField::From, once.from),
+                (EntryField::Until, once.until),
             ] {
                 if let Some(day) = day {
                     draft.set(field, &day_text(day));
@@ -133,38 +140,41 @@ impl EntryBook {
         draft
     }
 
-    /// Adds the quarter to the name of a supplementary agreement if a row of
-    /// its supplier or one of the `others` has the same name.
+    /// Adds the quarter or half-year to the name of a condition of a
+    /// supplementary agreement if another one of the contract, a row of its
+    /// supplier or one of the `others` has the same name.
     pub fn name_apart<'a>(
         &self,
         draft: &mut EntryDraft,
         contract: &Contract,
+        term: &ContractTerm,
         others: impl IntoIterator<Item = &'a str>,
     ) {
-        let supplement = contract.supplement.as_ref();
-        let (Some(quarter), Some(name)) = (
-            supplement.and_then(Supplement::quarter),
+        let (Some(label), Some(name)) = (
+            term.once.as_ref().and_then(Once::label),
             draft.get(EntryField::Description),
         ) else {
             return;
         };
         let own = plain(name);
         let mut words = own.split(|c: char| !c.is_alphanumeric());
-        if words.any(|word| ["q1", "q2", "q3", "q4"].contains(&word)) {
+        if words.any(|word| ["q1", "q2", "q3", "q4", "h1", "h2"].contains(&word)) {
             return;
         }
         let is_same = |other: &str| {
             let other = plain(other);
             let rest = other.strip_prefix(&own);
-            rest.is_some_and(|rest| ["", " - q1", " - q2", " - q3", " - q4"].contains(&rest))
+            let ends = ["", " - q1", " - q2", " - q3", " - q4", " - h1", " - h2"];
+            rest.is_some_and(|rest| ends.contains(&rest))
         };
         let supplier = draft.get(EntryField::Supplier).unwrap_or_default();
         let rows = self.rows_of(supplier);
         let mut names = rows.map(|row| row.get(EntryField::Description));
-        let is_used = names.any(is_same) || others.into_iter().any(is_same);
+        let titles = contract.terms.iter().filter(|own| own.name == term.name);
+        let is_used = titles.count() > 1 || names.any(is_same) || others.into_iter().any(is_same);
         drop(names);
         if is_used {
-            let name = format!("{name} - Q{quarter}");
+            let name = format!("{name} - {label}");
             draft.set(EntryField::Description, &name);
         }
     }

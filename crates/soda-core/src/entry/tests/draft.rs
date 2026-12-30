@@ -9,7 +9,7 @@ use crate::{
     calculate::{Invoicing, Level, Unit},
     contract::Offer,
     entry::{
-        EntryDraft, EntryField, EntryHint, EntryProblem, Numbers, check::parse_offer,
+        EntryDraft, EntryField, EntryHint, EntryProblem, Numbers, read::parse_offer,
         read_entry_book,
     },
     known::KnownSuppliers,
@@ -399,19 +399,22 @@ proptest! {
     fn test_parse_offer_reads_what_is_shown(
         steps in prop::collection::vec((1_i64..5_000, 1_i64..10_000), 1..8),
         in_amounts: bool,
+        grants_amounts: bool,
         kind in 0_u8..3,
     ) {
         let mut from = Decimal::ZERO;
         let levels: Vec<Level> = steps.iter().map(|(step, discount)| {
             from += Decimal::new(*step, if in_amounts { 0 } else { 4 });
-            Level { from: from.normalize(), discount: Decimal::new(*discount, 4).normalize() }
+            let digits = if grants_amounts { 0 } else { 4 };
+            Level { from: from.normalize(), discount: Decimal::new(*discount, digits).normalize() }
         }).collect();
-        let first = levels.first().map_or(Decimal::ONE, |level| level.discount);
+        let first = Decimal::new(steps.first().map_or(1, |(_, discount)| *discount), 4);
         let offer = match kind {
             0 => Offer::Share(first),
             1 => Offer::Amount((first * Decimal::from(10_000)).normalize()),
             _ => Offer::Levels {
                 levels_in: if in_amounts { Unit::Amount } else { Unit::Percent },
+                discount_in: if grants_amounts { Unit::Amount } else { Unit::Percent },
                 levels,
             },
         };

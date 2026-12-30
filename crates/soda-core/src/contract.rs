@@ -4,6 +4,7 @@ mod book;
 mod columns;
 mod compare;
 mod matching;
+mod once;
 mod parse;
 #[cfg(test)]
 mod tests;
@@ -20,6 +21,7 @@ pub use self::{
         Matching, compare_contract,
     },
     matching::same_name,
+    once::Once,
     parse::read_contracts,
 };
 pub(crate) use self::{
@@ -28,7 +30,6 @@ pub(crate) use self::{
 };
 use crate::{
     calculate::{Invoicing, Level, Unit},
-    calendar::{date, last_day},
     output::OutputKind,
 };
 
@@ -89,10 +90,12 @@ pub enum Offer {
     Share(Decimal),
     /// An amount.
     Amount(Decimal),
-    /// A share that depends on the level reached.
+    /// A share or an amount that depends on the level reached.
     Levels {
         /// What the levels are measured in: volume or growth.
         levels_in: Unit,
+        /// What is granted: shares or amounts.
+        discount_in: Unit,
         /// The levels, the lowest first.
         levels: Vec<Level>,
     },
@@ -121,33 +124,19 @@ pub struct ContractTerm {
     pub words: Vec<String>,
     /// The columns of the table that it was printed for.
     pub columns: TermColumns,
+    /// The invoice date, if it is a part of a supplementary agreement that is
+    /// invoiced once.
+    pub once: Option<Once>,
+    /// The contract's words about something that has to be reached first.
+    pub limit: Option<String>,
 }
 
-/// What a supplementary agreement says about itself. It adds one condition to
-/// a contract that stays valid.
+/// What a supplementary agreement says about itself. It adds conditions to a
+/// contract that stays valid.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Supplement {
     /// Its number.
     pub number: Option<String>,
-    /// The invoice date as it is written.
-    pub date: String,
-    /// The invoice date, counted from 1970-01-01. One that its month does not
-    /// have is the month's last day.
-    pub due: Option<u32>,
-}
-
-impl Supplement {
-    /// True if the date does not exist as it is written.
-    pub fn is_corrected(&self) -> bool {
-        self.due.is_some() && dates(&self.date).is_empty()
-    }
-
-    /// The quarter it is for, if the invoice date is the quarter's last day.
-    pub fn quarter(&self) -> Option<u8> {
-        let (year, month, _) = self.due.and_then(date)?;
-        let is_last = month % 3 == 0 && last_day(year, month) == self.due;
-        is_last.then_some(month / 3)
-    }
 }
 
 /// What a contract says about conditions that are invoiced separately.
