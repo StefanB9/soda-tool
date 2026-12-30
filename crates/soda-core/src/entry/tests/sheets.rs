@@ -217,6 +217,7 @@ fn test_file_cancels_the_replaced_row() -> Result<()> {
 fn test_changes_name_only_cells_that_differ() -> Result<()> {
     let book = book()?;
     let levels = Offer::Levels {
+        discount_in: Unit::Percent,
         levels_in: Unit::Percent,
         levels: vec![Level {
             from: Decimal::new(1, 1),

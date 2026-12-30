@@ -1,5 +1,7 @@
+mod annex;
 mod columns;
 mod compare;
+mod german;
 mod pages;
 mod parse;
 mod supplement;

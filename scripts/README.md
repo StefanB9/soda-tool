@@ -10,6 +10,8 @@ belongs in `target/`: `cargo clean` empties it.
 - `window/keep-number.ps1`: enters a condition that keeps the number of a row with another name.
 - `window/replaced.ps1`: makes signed rows improbable, signs drafts and lists dropped rows.
 - `window/supplement.ps1`: enters two supplementary agreements with the same title.
+- `window/annex.ps1`: enters conditions of an agreement with an annex and of several in
+  one file, and goes back to the contract.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\window\drafts.ps1 -Exe <soda.exe> -Out <folder> `

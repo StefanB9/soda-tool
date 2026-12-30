@@ -134,27 +134,29 @@ impl EntryBook {
                 })
             })
             .collect();
-        match (unit(self.columns.discount_in), levels.as_slice()) {
+        let discount_in = unit(self.columns.discount_in);
+        match (discount_in, levels.as_slice()) {
             (_, []) => None,
             (Unit::Percent, [level]) if level.from.is_zero() => Some(Offer::Share(level.discount)),
             (Unit::Amount, [level]) if level.from.is_zero() => Some(Offer::Amount(level.discount)),
-            (Unit::Percent, _) => Some(Offer::Levels {
+            _ => Some(Offer::Levels {
                 levels_in: unit(self.columns.levels_in),
+                discount_in,
                 levels,
             }),
-            (Unit::Amount, _) => None,
         }
     }
 
     /// The only condition of a contract that a draft can be.
     pub fn term_of<'a>(&self, draft: &str, contract: &'a Contract) -> Option<&'a ContractTerm> {
         let row = self.row_with(draft)?;
-        let due = contract.supplement.as_ref().and_then(|own| own.due);
-        if due.is_some_and(|due| have_other_days(&day_text(due), row)) {
-            return None;
-        }
         let name = row.get(EntryField::Description);
+        let is_other_day = |term: &ContractTerm| {
+            let due = term.once.as_ref().and_then(|own| own.due);
+            due.is_some_and(|due| have_other_days(&day_text(due), row))
+        };
         let is_same = |term: &&ContractTerm| match &term.range {
+            _ if is_other_day(term) => false,
             Some(range) => {
                 same_name(name, &format!("{} - {range}", term.name))
                     || (same_name(name, &term.name) && mentions(name, range))

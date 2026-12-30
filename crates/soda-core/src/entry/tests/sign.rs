@@ -191,7 +191,12 @@ fn test_grants_of_a_row_in_words() -> Result<()> {
         Some("from 0.00: 2%, from 500.00: 5%")
     );
     set(&mut cells, 5, "Discount in € / %", "in €")?;
-    assert_eq!(of(&cells)?, None);
+    set(&mut cells, 5, "Discount level 1", "0")?;
+    set(&mut cells, 5, "Discount level 2", "75")?;
+    assert_eq!(
+        of(&cells)?.as_deref(),
+        Some("from 0.00: 0.00, from 500.00: 75.00")
+    );
     Ok(())
 }
 

@@ -7,10 +7,12 @@ mod check;
 mod kind;
 mod numbers;
 mod prefill;
+mod read;
 mod replace;
 mod reuse;
 mod sheets;
 mod sign;
+mod span;
 mod suppliers;
 #[cfg(test)]
 mod tests;
@@ -31,6 +33,7 @@ pub use self::{
     numbers::Numbers,
     sheets::{EntryFile, entry_file},
     sign::{SignedDraft, Signing},
+    span::Span,
 };
 use crate::{calendar::day_text, contract::Offer, ticket::TicketLinks};
 
@@ -43,7 +46,8 @@ pub enum EntryField {
     Supplier,
     /// Its name.
     Description,
-    /// The discount, amount or levels, such as "3%" or "from 10%: 3%".
+    /// The discount, amount or levels, such as "3%", "from 10%: 3%" or
+    /// "from 1,000,000: 5,000".
     Grants,
     /// Whether the share rises evenly between two levels: "yes" or "no".
     Interpolated,
@@ -79,13 +83,15 @@ pub enum EntryField {
     Identifier,
     /// The ticket.
     Ticket,
+    /// A remark, such as the number of the agreement.
+    Comment,
     /// The condition it replaces, if any.
     Replaces,
 }
 
 impl EntryField {
     /// All of them, as a form shows them.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Number,
         Self::Supplier,
         Self::Description,
@@ -107,6 +113,7 @@ impl EntryField {
         Self::Source,
         Self::Identifier,
         Self::Ticket,
+        Self::Comment,
         Self::Replaces,
     ];
 
@@ -134,6 +141,7 @@ impl EntryField {
             Self::Source => "source",
             Self::Identifier => "identifier",
             Self::Ticket => "ticket",
+            Self::Comment => "comment",
             Self::Replaces => "replaces",
         }
     }
@@ -167,6 +175,7 @@ impl EntryField {
             Self::Source => "Figures from",
             Self::Identifier => "Line of figures",
             Self::Ticket => "Ticket",
+            Self::Comment => "Comment",
             Self::Replaces => "Replaces",
         }
     }

@@ -161,6 +161,25 @@ pub(crate) mod test_support {
         )
     }
 
+    /// An agreement with Acme whose annex has two conditions.
+    pub(crate) const ANNEX: &str = "\
+50 | 42 Supplementary Agreement No. 3B
+60 | 42 I. Parties to the Agreement
+70 | 49 Acme Ltd. | 313 Shop AG
+80 | 49 - in the following \"Supplier\" | 313 VAT 123
+90 | 42 II. Terms and conditions
+100 | 48 Title | 222 Additional support
+110 | 48 Description | 222 For the period 01.01.2026 - 31.12.2026
+120 | 48 Invoice Date | 222 See Annex 1
+130 | 48 Net Invoice Amount | 222 See Annex 1
+140 | 42 III. Signatures
+
+50 | 42 Annex 1 - Additional terms
+70 | 84 Condition | 177 Net Invoice | 407 Payment Details | 507 Invoicing
+85 | 184 Amount
+110 | 48 Shelf fee | 177 65.000 EUR | 407 Quarterly Invoicing | 507 Service
+150 | 48 Fair fee | 177 5.000 EUR | 407 Quarterly Invoicing | 507 Service";
+
     /// The text of a PDF, read without another process.
     pub(crate) fn pages(path: &std::path::Path) -> Result<Vec<ContractPage>> {
         let pages = soda_pdf::read(&std::fs::read(path).context("cannot read the file")?)?;

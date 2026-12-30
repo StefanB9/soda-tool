@@ -110,6 +110,7 @@ fn test_levels_that_start_again_in_a_column_are_another_bonus() -> Result<()> {
     let last = first.last().map(|term| &term.offer);
     let expected = Offer::Levels {
         levels_in: Unit::Amount,
+        discount_in: Unit::Percent,
         levels: vec![Level {
             from: 500.into(),
             discount: percent("0.1")?,
@@ -169,13 +170,7 @@ fn test_chosen_columns_replace_those_of_the_app() -> Result<()> {
     // The user has decided.
     let unsure = table(&["Dry", "Wet", "Snacks"], &["EUR"; 3], (396, "4.00%"))?;
     let changed = chosen(&unsure, 0, &["Dry", "Snacks"])?;
-    assert_eq!(
-        short(&changed),
-        [
-            "Promotion | Dry | EUR | 4%",
-            "Promotion | Snacks | EUR | 4%"
-        ]
-    );
+    assert_eq!(short(&changed), ["Promotion | Dry, Snacks | EUR | 4%"]);
     assert!(changed.terms.iter().all(|term| !term.columns.unsure));
     // Neither nothing nor a column of another contract is an answer.
     for columns in [&[][..], &["Garden"]] {

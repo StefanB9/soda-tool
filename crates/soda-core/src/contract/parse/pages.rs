@@ -2,7 +2,8 @@
 
 use super::{
     super::{Contract, ContractError, ContractLine, ContractPage},
-    BASE, CURRENCY, FOOTNOTES, OFF_INVOICE, ON_INVOICE, TOTAL, read_table, starts, supplement,
+    BASE, CURRENCY, FOOTNOTES, OFF_INVOICE, ON_INVOICE, TOTAL, annex, read_table, starts,
+    supplement,
 };
 
 /// The electronic signature prints this on every page.
@@ -10,6 +11,57 @@ const STAMP: &str = "docusign envelope";
 
 /// A page with its number.
 type Page<'a> = (usize, &'a ContractPage);
+
+/// A supplementary agreement.
+#[derive(Default)]
+struct Agreement<'a> {
+    lines: Vec<&'a ContractLine>,
+    /// The pages behind it, if they have its conditions.
+    annex: Vec<Page<'a>>,
+}
+
+impl Agreement<'_> {
+    fn read(&self) -> Vec<Result<Contract, ContractError>> {
+        match supplement::read(&self.lines) {
+            Ok(None) => {}
+            Ok(Some(contract)) => return vec![Ok(contract)],
+            Err(error) => return vec![Err(error)],
+        }
+        let mut cover = match supplement::read_cover(&self.lines) {
+            Ok(cover) => cover,
+            Err(error) => return vec![Err(error)],
+        };
+        let lines = self.annex.iter().flat_map(|(_, page)| own_lines(page));
+        if lines.into_iter().any(|line| starts(line, &ON_INVOICE.1)) {
+            let mut notes = std::mem::take(&mut cover.to_read);
+            let tables = read_tables(&self.annex).into_iter();
+            return tables
+                .map(|table| {
+                    let table = table?;
+                    let mut to_read = std::mem::take(&mut notes);
+                    to_read.extend(table.to_read);
+                    Ok(Contract {
+                        supplier: cover.supplier.clone(),
+                        from: table.from.or(cover.from),
+                        until: table.until.or(cover.until),
+                        supplement: cover.supplement.clone(),
+                        to_read,
+                        ..table
+                    })
+                })
+                .collect();
+        }
+        let pages = self.annex.iter();
+        let pages: Vec<(usize, Vec<&ContractLine>)> = pages
+            .map(|(number, page)| (*number, own_lines(page).collect()))
+            .collect();
+        let empty = pages.iter().filter(|(_, lines)| lines.is_empty());
+        cover
+            .to_read
+            .extend(empty.map(|(number, _)| picture(*number)));
+        vec![annex::read_list(cover, &pages)]
+    }
+}
 
 /// Reads every table with conditions that uses the template, from top to
 /// bottom, and then the supplementary agreements, or says why one cannot be
@@ -19,10 +71,7 @@ pub fn read_contracts(pages: &[ContractPage]) -> Vec<Result<Contract, ContractEr
     if agreements.is_empty() {
         return read_tables(&others);
     }
-    let mut agreements: Vec<_> = agreements
-        .iter()
-        .map(|lines| supplement::read(lines))
-        .collect();
+    let mut agreements: Vec<_> = agreements.iter().flat_map(Agreement::read).collect();
     let mut found = read_tables(&others);
     // Other pages, such as an attachment, need no conditions.
     if let [Err(error)] = found.as_slice() {
@@ -52,27 +101,35 @@ fn picture(number: usize) -> String {
     format!("Page {number} is empty or only a picture. Check it yourself.")
 }
 
-/// Takes the lines of each supplementary agreement out of the pages.
-fn split_agreements(pages: &[ContractPage]) -> (Vec<Page<'_>>, Vec<Vec<&ContractLine>>) {
+/// Takes the supplementary agreements out of the pages.
+fn split_agreements(pages: &[ContractPage]) -> (Vec<Page<'_>>, Vec<Agreement<'_>>) {
     let mut others = Vec::new();
-    let mut agreements: Vec<Vec<&ContractLine>> = Vec::new();
+    let mut agreements: Vec<Agreement<'_>> = Vec::new();
     for (number, page) in (1..).zip(pages) {
-        let goes_on = agreements
-            .last()
-            .is_some_and(|own| !supplement::is_complete(own));
         let has_text = own_lines(page).next().is_some();
         let is_agreement = page.lines.iter().any(supplement::is_heading);
-        if !is_agreement && (!goes_on || !has_text) {
-            others.push((number, page));
-            continue;
+        if !is_agreement {
+            let last = agreements.last_mut();
+            let is_complete = |own: &Agreement<'_>| supplement::is_complete(&own.lines);
+            match last {
+                Some(own) if has_text && !is_complete(own) => {}
+                Some(own) if supplement::has_annex(&own.lines) => {
+                    own.annex.push((number, page));
+                    continue;
+                }
+                _ => {
+                    others.push((number, page));
+                    continue;
+                }
+            }
         }
         for line in own_lines(page) {
             if supplement::is_heading(line) {
-                agreements.push(Vec::new());
+                agreements.push(Agreement::default());
             }
             // What stands above the first heading is a letterhead.
             if let Some(own) = agreements.last_mut() {
-                own.push(line);
+                own.lines.push(line);
             }
         }
     }

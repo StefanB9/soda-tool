@@ -29,6 +29,7 @@ fn levels(levels: &[(i64, &str)]) -> Result<Offer> {
     });
     Ok(Offer::Levels {
         levels_in: Unit::Percent,
+        discount_in: Unit::Percent,
         levels: levels.collect::<Result<_>>()?,
     })
 }

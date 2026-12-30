@@ -223,7 +223,7 @@ fn offer(
             Unit::Amount => Offer::Amount(*discount),
         });
     }
-    if levels.is_empty() || discount_in == Unit::Amount {
+    if levels.is_empty() {
         return None;
     }
     // A start with nothing matters only if the share rises from there.
@@ -232,7 +232,11 @@ fn offer(
         let nothing = nothing.count();
         levels.drain(..nothing);
     }
-    Some(Offer::Levels { levels_in, levels })
+    Some(Offer::Levels {
+        levels_in,
+        discount_in,
+        levels,
+    })
 }
 
 /// Shorter names are too often similar by chance.

@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     contract::Aspect,
-    entry::{EntryBook, EntryField, entry_file},
+    entry::{EntryBook, EntryDraft, EntryField, entry_file},
     layout::{Value, test_support::Cells},
     output::OutputKind,
 };
@@ -101,15 +101,21 @@ fn test_file_notes_a_changed_kind() -> Result<()> {
     own.set(EntryField::Number, "WKZ-9050");
     own.set(EntryField::Replaces, "WKZ-9050");
     let none = BTreeSet::new();
-    let comment = |invoiced| -> Result<String> {
-        let drafts = std::slice::from_ref(&own);
+    let written = |own: &EntryDraft, invoiced| -> Result<String> {
+        let drafts = std::slice::from_ref(own);
         let file = entry_file(&book, drafts, &[], &[], &none, DAY, invoiced);
         let file = file.map_err(|(_, problems)| anyhow::anyhow!("{problems:?}"))?;
         let line = file.rows.get(1).context("no line")?;
         Ok(line.last().context("no cell")?.to_string())
     };
+    let comment = |invoiced| written(&own, invoiced);
     let ids = invoiced(&["WKZ-9050"]);
     assert_eq!(comment(Some(&ids))?, "Cancel Service");
+    // The number of an agreement stays next to it.
+    let mut both = own.clone();
+    both.set(EntryField::Comment, "3B");
+    assert_eq!(written(&both, Some(&ids))?, "3B, Cancel Service");
+    assert_eq!(written(&both, Some(&none))?, "3B");
     assert!(book.changes_kind("WKZ-9050", "Purchase Price Reduction"));
     assert!(!book.changes_kind("WKZ-9050", "Service"));
     assert!(!book.changes_kind("Temp-0003", "Purchase Price Reduction"));

@@ -76,7 +76,13 @@ pub(super) fn bound(text: &str) -> Option<Bound> {
 
 /// Reads when something is paid; `None` if the workbook has no word for it.
 pub(super) fn invoicing(text: &str) -> Option<Invoicing> {
-    match text.trim().to_lowercase().as_str() {
+    let text = text.trim().to_lowercase();
+    // Both words are used.
+    let text = match text.strip_suffix("invoicing") {
+        Some(when) => format!("{when}payment"),
+        None => text,
+    };
+    match text.as_str() {
         "quarterly payment" => Some(Invoicing::Quarterly),
         "half-yearly payment" => Some(Invoicing::BiAnnually),
         "payment at year end" => Some(Invoicing::Annually),

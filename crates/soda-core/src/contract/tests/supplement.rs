@@ -10,7 +10,7 @@ use crate::{
     calendar::day,
     contract::{
         Aspect, Contract, ContractBook, ContractCheck, ContractChoices, ContractError, Matching,
-        Offer, compare_contract, read_contract_book, read_contracts,
+        Offer, Once, compare_contract, read_contract_book, read_contracts,
     },
     layout::test_support::Cells,
     output::OutputKind,
@@ -52,6 +52,12 @@ fn changed(from: &str, to: &str) -> Result<Contract> {
     read(&SUPPLEMENT.replace(from, to))
 }
 
+/// The invoice date of the only condition.
+fn once(contract: &Contract) -> Result<Once> {
+    let term = contract.terms.first().context("no term")?;
+    term.once.clone().context("no invoice date")
+}
+
 #[test]
 fn test_supplement_is_a_one_off() -> Result<()> {
     let own = read(SUPPLEMENT)?;
@@ -60,9 +66,10 @@ fn test_supplement_is_a_one_off() -> Result<()> {
     assert!(!own.extended && own.to_read.is_empty(), "{own:?}");
     let supplement = own.supplement.as_ref().context("no supplement")?;
     assert_eq!(supplement.number.as_deref(), Some("2"));
-    assert_eq!(supplement.date, "31.03.2026");
-    assert_eq!(supplement.due, day(2026, 3, 31));
-    assert!(!supplement.is_corrected());
+    let once = once(&own)?;
+    assert_eq!(once.date, "31.03.2026");
+    assert_eq!(once.due, day(2026, 3, 31));
+    assert!(!once.is_corrected());
     let [term] = own.terms.as_slice() else {
         anyhow::bail!("{:?}", own.terms);
     };
@@ -101,15 +108,15 @@ fn test_supplement_kind_is_what_is_marked() -> Result<()> {
 #[test]
 fn test_supplement_date_that_does_not_exist() -> Result<()> {
     let own = changed("31.03.2026", "31.09.2026")?;
-    let supplement = own.supplement.context("no supplement")?;
-    assert_eq!(supplement.due, day(2026, 9, 30));
-    assert_eq!(supplement.date, "31.09.2026");
-    assert!(supplement.is_corrected());
+    let own = once(&own)?;
+    assert_eq!(own.due, day(2026, 9, 30));
+    assert_eq!(own.date, "31.09.2026");
+    assert!(own.is_corrected());
     for text in ["after the fair", "45.03.2026", "31.13.2026"] {
         let own = changed("31.03.2026", text)?;
         assert_eq!((own.from, own.until), (None, None));
-        let supplement = own.supplement.context("no supplement")?;
-        assert_eq!((supplement.due, supplement.date.as_str()), (None, text));
+        let once = once(&own)?;
+        assert_eq!((once.due, once.date.as_str()), (None, text));
         assert_eq!(
             own.terms.first().and_then(|term| term.invoicing),
             Some(Invoicing::OneOff(None))
@@ -127,11 +134,11 @@ fn test_supplement_quarter_only_if_the_date_ends_one() -> Result<()> {
         ("31.12.2026", Some(4)),
         ("31.11.2026", None),
         ("15.03.2026", None),
-        ("soon", None),
+        ("soon", None::<u8>),
     ] {
         let own = changed("31.03.2026", date)?;
-        let supplement = own.supplement.context("no supplement")?;
-        assert_eq!(supplement.quarter(), expected, "{date}");
+        let expected = expected.map(|quarter| format!("Q{quarter}"));
+        assert_eq!(once(&own)?.label(), expected, "{date}");
     }
     Ok(())
 }
@@ -160,7 +167,7 @@ fn test_supplement_says_what_is_missing() -> Result<()> {
     };
     let missing = |part| vec![Err(ContractError::OtherLayout(part))];
     assert_eq!(
-        refused("12.500,00 €", "see annex")?,
+        refused("12.500,00 €", "to be agreed")?,
         missing("Net Invoice Amount")
     );
     assert_eq!(refused("48 Title", "48 Name")?, missing("Title"));
@@ -359,11 +366,11 @@ proptest! {
             .replace("31.03.2026", &format!("{own:02}.{month:02}.{year}"))
             .replace("12.500,00 €", &format!("{euros}.000,00 €"));
         let read = read(&text).map_err(|error| TestCaseError::fail(error.to_string()))?;
-        let supplement = read.supplement.ok_or_else(|| TestCaseError::fail("none"))?;
+        let once = once(&read).map_err(|error| TestCaseError::fail(error.to_string()))?;
         let exists = day(year, month, own).is_some();
-        prop_assert_eq!(supplement.is_corrected(), !exists);
-        prop_assert!(supplement.due.is_some());
-        prop_assert!(read.from <= supplement.due && supplement.due <= read.until);
+        prop_assert_eq!(once.is_corrected(), !exists);
+        prop_assert!(once.due.is_some());
+        prop_assert!(read.from <= once.due && once.due <= read.until);
         let offer = read.terms.into_iter().next().map(|term| term.offer);
         prop_assert_eq!(offer, Some(Offer::Amount(Decimal::from(euros * 1000))));
     }

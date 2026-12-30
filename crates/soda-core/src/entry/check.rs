@@ -8,11 +8,15 @@ use std::{
 use rust_decimal::Decimal;
 use thiserror::Error;
 
-use super::{EntryBook, EntryCell, EntryDraft, EntryField, Numbers, numbers::split};
+use super::{
+    EntryBook, EntryCell, EntryDraft, EntryField, Numbers,
+    numbers::split,
+    read::{parse_offer, read_day},
+};
 use crate::{
     calculate::{Level, Unit},
     calendar::date,
-    contract::{Offer, amount, dates, same_name, share},
+    contract::{Offer, same_name},
 };
 
 /// Discounts above this are unusual.
@@ -157,41 +161,6 @@ pub(super) fn column_name(mut column: u32) -> String {
     letters.iter().rev().collect()
 }
 
-/// Reads "3%", "80,000" or "from 10%: 3%, from 20%: 4%".
-pub(super) fn parse_offer(text: &str) -> Option<Offer> {
-    let text = text.trim();
-    let Some(levels) = text.strip_prefix("from ") else {
-        return share(text)
-            .map(Offer::Share)
-            .or_else(|| amount(text).map(Offer::Amount));
-    };
-    let mut unit = None;
-    let levels = levels
-        .split("from ")
-        .map(|level| {
-            let (from, discount) = level.split_once(':')?;
-            let (from, own) = match share(from) {
-                Some(from) => (from, Unit::Percent),
-                None => (amount(from)?, Unit::Amount),
-            };
-            if unit.replace(own).is_some_and(|before| before != own) {
-                return None;
-            }
-            let discount = share(discount.trim().trim_end_matches(','))?;
-            Some(Level { from, discount })
-        })
-        .collect::<Option<Vec<_>>>()?;
-    let levels_in = unit?;
-    Some(Offer::Levels { levels_in, levels })
-}
-
-fn read_day(text: &str) -> Option<u32> {
-    match dates(text).as_slice() {
-        [day] => Some(*day),
-        _ => None,
-    }
-}
-
 type Cells = Vec<(u32, EntryCell)>;
 
 impl EntryBook {
@@ -246,6 +215,12 @@ impl EntryBook {
                     ])
                     .collect());
             }
+            EntryField::Comment => {
+                // Not every workbook has it.
+                let column = columns.remark.filter(|_| !text.is_empty());
+                let cell = |column| (column, EntryCell::Text(text.to_owned()));
+                return Ok(column.map(cell).into_iter().collect());
+            }
             // The replaced row is changed, not this one.
             EntryField::Replaces => return Ok(Vec::new()),
             EntryField::Number => split(text)
@@ -296,7 +271,11 @@ impl EntryBook {
         let (discount_in, (levels_in, levels)) = match offer {
             Offer::Share(share) => (Unit::Percent, single(share)),
             Offer::Amount(amount) => (Unit::Amount, single(amount)),
-            Offer::Levels { levels_in, levels } => (Unit::Percent, (levels_in, levels)),
+            Offer::Levels {
+                levels_in,
+                discount_in,
+                levels,
+            } => (discount_in, (levels_in, levels)),
         };
         if levels.len() > columns.levels.len() {
             return Err(EntryProblem::TooManyLevels(columns.levels.len()));
@@ -344,7 +323,7 @@ impl EntryBook {
                 .get(field)
                 .filter(|text| is_answer || !text.is_empty());
             let is_optional = match field {
-                EntryField::Ticket | EntryField::Replaces => true,
+                EntryField::Ticket | EntryField::Comment | EntryField::Replaces => true,
                 EntryField::Due => !draft.is(EntryField::Invoicing, "one-off"),
                 // Both are answered together.
                 EntryField::Identifier => draft.get(EntryField::Source).is_none_or(str::is_empty),
@@ -454,7 +433,11 @@ impl EntryBook {
         }
         let highest = match parse_offer(text(EntryField::Grants)) {
             Some(Offer::Share(share)) => Some(share),
-            Some(Offer::Levels { levels, .. }) => levels.iter().map(|level| level.discount).max(),
+            Some(Offer::Levels {
+                discount_in: Unit::Percent,
+                levels,
+                ..
+            }) => levels.iter().map(|level| level.discount).max(),
             _ => None,
         };
         hints.extend(

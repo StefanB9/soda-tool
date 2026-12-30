@@ -4,9 +4,8 @@ use std::fmt::Write;
 
 use anyhow::{Context, Result};
 
-/// A PDF with one page. A line is its height, then its cells, each with its
-/// left edge.
-pub(crate) fn pdf(text: &str) -> Result<Vec<u8>> {
+/// What draws a page.
+fn content(text: &str) -> Result<String> {
     let mut content = String::new();
     for line in text.lines() {
         let (top, cells) = line.split_once(" | ").context("no cells")?;
@@ -21,18 +20,38 @@ pub(crate) fn pdf(text: &str) -> Result<Vec<u8>> {
             content.push_str(") Tj ET\n");
         }
     }
-    let objects = [
+    Ok(content)
+}
+
+/// A PDF. A line is its height, then its cells, each with its left edge. An
+/// empty line starts a page.
+pub(crate) fn pdf(text: &str) -> Result<Vec<u8>> {
+    let pages: Vec<&str> = text.split("\n\n").collect();
+    // Each page has two objects behind the first three.
+    let places = (4..).step_by(2).take(pages.len());
+    let kids: Vec<String> = places.clone().map(|at| format!("{at} 0 R")).collect();
+    let mut objects = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
-        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
-        "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F 5 0 R >> >> >>"
-            .to_owned(),
         format!(
-            "<< /Length {} >>\nstream\n{content}endstream",
-            content.len()
+            "<< /Type /Pages /Kids [{}] /Count {} >>",
+            kids.join(" "),
+            pages.len()
         ),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
             .to_owned(),
     ];
+    for (at, text) in places.zip(pages) {
+        let content = content(text)?;
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R /Contents {} 0 R /Resources << /Font << /F 3 0 R >> >> \
+             >>",
+            at + 1
+        ));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{content}endstream",
+            content.len()
+        ));
+    }
     let mut pdf = "%PDF-1.4\n".to_owned();
     let mut places = String::new();
     for (number, object) in (1..).zip(&objects) {

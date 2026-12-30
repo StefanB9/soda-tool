@@ -13,7 +13,7 @@ use gpui_kit::{
     },
     div,
 };
-use soda_core::{Contract, Supplement};
+use soda_core::{Contract, Once};
 
 use super::{Choice, ChoiceState, ContractsPage};
 use crate::{
@@ -223,8 +223,8 @@ impl ContractsPage {
             Supplier::Unknown | Supplier::Chosen(_) => None,
         };
         let term = term(contract);
-        let is_corrected = contract.supplement.as_ref();
-        let is_corrected = is_corrected.is_some_and(Supplement::is_corrected);
+        let mut dates = contract.terms.iter().filter_map(|own| own.once.as_ref());
+        let is_corrected = dates.any(Once::is_corrected);
         let color = if contract.until.is_some() && !is_corrected {
             muted
         } else {
@@ -255,35 +255,53 @@ impl ContractsPage {
     }
 }
 
-/// What a supplementary agreement is and when it is invoiced.
-fn agreement(own: &Supplement) -> String {
-    let name = match &own.number {
-        Some(number) => format!("Supplementary agreement No. {number}"),
-        None => "Supplementary agreement".to_owned(),
-    };
-    match own.due {
-        Some(due) if own.is_corrected() => format!(
+/// What a supplementary agreement is and when it is invoiced; `None` if its
+/// conditions have no invoice dates.
+fn agreement(contract: &Contract, name: &str) -> Option<String> {
+    let dates: Vec<&Once> = contract
+        .terms
+        .iter()
+        .filter_map(|own| own.once.as_ref())
+        .collect();
+    if dates.is_empty() {
+        return None;
+    }
+    let corrected = dates.iter().find(|own| own.is_corrected());
+    if let Some((own, due)) = corrected.and_then(|own| Some((own, own.due?))) {
+        return Some(format!(
             "{name}: {} does not exist, so {} is suggested",
             own.date,
             text::day(due)
-        ),
-        Some(due) => format!("{name}, invoiced on {}", text::day(due)),
-        None => format!("{name}: its invoice date cannot be read. Check it yourself."),
+        ));
     }
+    let days: Option<Vec<String>> = dates.iter().map(|own| own.due.map(text::day)).collect();
+    Some(match days {
+        Some(days) => format!("{name}, invoiced on {}", days.join(", ")),
+        None => format!("{name}: its invoice date cannot be read. Check it yourself."),
+    })
 }
 
 /// How long a contract is valid.
 fn term(contract: &Contract) -> String {
-    if let Some(own) = &contract.supplement {
-        return agreement(own);
+    let name = contract.supplement.as_ref().map(|own| match &own.number {
+        Some(number) => format!("Supplementary agreement No. {number}"),
+        None => "Supplementary agreement".to_owned(),
+    });
+    if let Some(text) = name.as_ref().and_then(|name| agreement(contract, name)) {
+        return text;
     }
+    let name = name.map_or_else(String::new, |name| format!("{name}, "));
     let (Some(from), Some(until)) = (contract.from, contract.until) else {
-        return "Its term cannot be read. Check it yourself.".to_owned();
+        return format!("{name}Its term cannot be read. Check it yourself.");
     };
     let extended = if contract.extended {
         "extended every year"
     } else {
         "not extended"
     };
-    format!("{} to {}, {extended}", text::day(from), text::day(until))
+    format!(
+        "{name}{} to {}, {extended}",
+        text::day(from),
+        text::day(until)
+    )
 }

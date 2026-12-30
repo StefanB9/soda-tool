@@ -10,12 +10,19 @@ use super::{
         columns::split,
         values::{self, Bound},
     },
-    Columns, EXPECTED, Notes, Place, starts, text,
+    Columns, EXPECTED, Notes, Place,
+    annex::{is_note, note_numbers},
+    starts, text,
 };
 use crate::calculate::{Invoicing, Level, Unit};
 
 /// Lines that say how a condition is calculated. They are no names.
 const ABOUT: [&str; 4] = ["calculated on", "berechn", "total ", "gesamt"];
+
+/// Below a name in a line of its own, these start what it is calculated on.
+const BLOCK: [&str; 2] = ["calculated on", "berechn"];
+/// Numbers of footnotes are printed at most this much above their name.
+const RAISED: f64 = 6.;
 
 /// A condition while its lines are read.
 struct Row {
@@ -27,6 +34,8 @@ struct Row {
     offers: Vec<Option<Offer>>,
     /// The columns of a value are not clear.
     unsure: bool,
+    /// What has to be reached.
+    limit: Option<String>,
 }
 
 /// What the lines below the last name belong to.
@@ -47,6 +56,24 @@ pub(super) struct Rows<'a> {
     found: Vec<Row>,
     part: Part,
     to_read: Vec<String>,
+    /// The footnotes of the next name with their height.
+    raised: Option<(f64, Vec<u8>)>,
+    /// The last line if it is only a name.
+    alone: Option<Heading>,
+    /// A name whose value has not come yet.
+    block: Option<Heading>,
+}
+
+/// A name in a line of its own.
+struct Heading {
+    name: String,
+    notes: Vec<u8>,
+    words: Vec<String>,
+}
+
+/// True for "paid on Net I" and the like.
+fn starts_paid(text: &str) -> bool {
+    text.trim().to_lowercase().starts_with("paid on")
 }
 
 /// True if a line goes on with what stands above it.
@@ -65,10 +92,21 @@ impl<'a> Rows<'a> {
             found: Vec::new(),
             part: Part::Nothing,
             to_read: Vec::new(),
+            raised: None,
+            alone: None,
+            block: None,
         }
     }
 
     pub(super) fn add(&mut self, line: &ContractLine) {
+        if is_note(line) {
+            let numbers = line.cells.iter().flat_map(|cell| note_numbers(&cell.text));
+            self.raised = Some((line.top, numbers.collect()));
+            return;
+        }
+        let raised = self.raised.take();
+        let raised = raised.filter(|(top, _)| (0. ..RAISED).contains(&(line.top - top)));
+        let alone = self.alone.take();
         let values: Vec<(usize, &ContractCell)> = line
             .cells
             .iter()
@@ -82,12 +120,28 @@ impl<'a> Rows<'a> {
             .filter(|cell| values::bound(&cell.text).is_none());
         if starts(line, &EXPECTED) {
             self.part = Part::Forecast;
+            self.block = None;
             return;
         }
         let whole = text(line);
         let invoicing = before.iter().find_map(|cell| values::invoicing(&cell.text));
-        let (name, notes) =
+        let (name, mut notes) =
             label.map_or_else(Default::default, |cell| values::footnotes(&cell.text));
+        notes.extend(raised.into_iter().flat_map(|(_, numbers)| numbers));
+        if starts(line, &BLOCK) && bound.is_none_or(|_| alone.is_some()) {
+            self.block = alone;
+        }
+        if let Some(block) = self.block.take() {
+            if values.is_empty() {
+                // The value comes below.
+                let mut block = block;
+                block.words.push(whole);
+                self.block = Some(block);
+            } else {
+                self.block_value(block, bound, before, &values, whole);
+            }
+            return;
+        }
         let has_name = !name.is_empty() && (bound.is_none() || !goes_on(&name));
         if self.part == Part::Forecast && !has_name {
             return;
@@ -96,7 +150,8 @@ impl<'a> Rows<'a> {
             self.start_levels(bound, name, notes, &values);
             self.level(bound, &values);
         } else if !values.is_empty() {
-            if name.is_empty() {
+            let is_base = |(_, cell): &(usize, &ContractCell)| starts_paid(&cell.text);
+            if name.is_empty() || values.iter().all(is_base) {
                 // Such as "paid on Net I" above the values.
                 return;
             }
@@ -105,12 +160,60 @@ impl<'a> Rows<'a> {
                 self.to_read.push(whole);
                 return;
             }
+        } else if !name.is_empty() && before.len() == 1 {
+            let words = vec![whole.clone()];
+            self.alone = Some(Heading { name, notes, words });
         }
+        self.describe(invoicing, whole);
+    }
+
+    /// Adds a line to the condition it belongs to.
+    fn describe(&mut self, invoicing: Option<Invoicing>, whole: String) {
         let is_open = self.part == Part::Condition;
         if let Some(row) = self.found.last_mut().filter(|_| is_open) {
             row.invoicing = row.invoicing.or(invoicing);
             row.words.push(whole);
         }
+    }
+
+    /// Reads the first line with values below a name.
+    fn block_value(
+        &mut self,
+        block: Heading,
+        bound: Option<Bound>,
+        before: &[ContractCell],
+        values: &[(usize, &ContractCell)],
+        whole: String,
+    ) {
+        // The name stood there as if it belonged to the condition above.
+        if let Some(row) = self
+            .found
+            .last_mut()
+            .filter(|_| self.part == Part::Condition)
+        {
+            row.words.pop_if(|word| block.words.first() == Some(word));
+        }
+        let Heading { name, notes, words } = block;
+        if let Some(bound) = bound {
+            self.start(name, notes);
+            self.level(bound, values);
+        } else if !self.values(name, notes, values) {
+            self.part = Part::Nothing;
+            self.to_read.push(format!("{} {whole}", words.join(" ")));
+            return;
+        }
+        let invoicing = before.iter().find_map(|cell| values::invoicing(&cell.text));
+        // What stands between the label and the value has to be reached.
+        let limit = before.get(1).filter(|cell| {
+            bound.is_none()
+                && values::invoicing(&cell.text).is_none()
+                && cell.text.contains(|c: char| c.is_ascii_digit())
+        });
+        if let Some(row) = self.found.last_mut() {
+            row.limit = limit.map(|cell| cell.text.trim().to_owned());
+            row.words.extend(words);
+        }
+        self.describe(invoicing, whole);
     }
 
     /// Reads a line of shares and amounts; false if there is something else.
@@ -165,6 +268,7 @@ impl<'a> Rows<'a> {
             words: Vec::new(),
             offers: self.columns.all.iter().map(|_| None).collect(),
             unsure: false,
+            limit: None,
         });
     }
 
@@ -222,9 +326,13 @@ impl<'a> Rows<'a> {
                 };
                 let offer = own.get_or_insert(Offer::Levels {
                     levels_in: Unit::Percent,
+                    discount_in: Unit::Percent,
                     levels: Vec::new(),
                 });
-                if let Offer::Levels { levels_in, levels } = offer {
+                if let Offer::Levels {
+                    levels_in, levels, ..
+                } = offer
+                {
                     *levels_in = unit.unwrap_or(*levels_in);
                     // Nothing below the first level is no level.
                     if unit.is_some() || !discount.is_zero() {
@@ -272,6 +380,8 @@ impl<'a> Rows<'a> {
                         labels,
                         unsure: row.unsure,
                     },
+                    once: None,
+                    limit: row.limit.clone(),
                 };
                 terms.append(&mut split(&term, &self.columns.all));
             }
@@ -287,12 +397,17 @@ fn granted(offer: Offer) -> Option<Offer> {
         Offer::Share(value) | Offer::Amount(value) => (!value.is_zero()).then_some(offer),
         Offer::Levels {
             levels_in,
+            discount_in,
             mut levels,
         } => {
             while levels.last().is_some_and(|level| level.discount.is_zero()) {
                 levels.pop();
             }
-            (!levels.is_empty()).then_some(Offer::Levels { levels_in, levels })
+            (!levels.is_empty()).then_some(Offer::Levels {
+                levels_in,
+                discount_in,
+                levels,
+            })
         }
     }
 }

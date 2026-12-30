@@ -181,20 +181,25 @@ pub fn compare_contract(
 /// and those of a file's second table are not the first one's.
 fn keys(contract: &Contract, supplier: &str) -> Vec<String> {
     let mut seen: BTreeMap<String, u32> = BTreeMap::new();
-    let part = if let Some(own) = &contract.supplement {
-        // Several can have the same title.
-        let number = own.number.as_deref().unwrap_or_default();
-        format!("|agreement {number}|{}", own.date)
-    } else if contract.part > 1 {
+    let table = if contract.part > 1 {
         format!("|part {}", contract.part)
     } else {
         String::new()
+    };
+    let part = |term: &ContractTerm| match &contract.supplement {
+        // Several can have the same title.
+        Some(own) => {
+            let number = own.number.as_deref().unwrap_or_default();
+            let date = term.once.as_ref().map(|own| own.date.as_str());
+            format!("|agreement {number}|{}{table}", date.unwrap_or_default())
+        }
+        None => table.clone(),
     };
     let terms = contract.terms.iter();
     terms
         .map(|term| {
             let range = term.range.as_deref().unwrap_or_default();
-            let key = format!("{supplier}|{}|{range}{part}", term.name).to_lowercase();
+            let key = format!("{supplier}|{}|{range}{}", term.name, part(term)).to_lowercase();
             let count = seen.entry(key.clone()).or_default();
             *count += 1;
             if *count == 1 {
@@ -263,7 +268,7 @@ fn compare_row(
         );
         both.push(own);
     }
-    if let Some(own) = &contract.supplement {
+    if let Some(own) = &term.once {
         both.push((Aspect::Due, own.due.map(day_text), row.due.map(day_text)));
     }
     // What happens once or has a period of its own is not extended.
@@ -324,16 +329,21 @@ impl Display for Offer {
         match self {
             Self::Share(value) => f.write_str(&share(*value)),
             Self::Amount(amount) => f.write_str(&amount_text(*amount)),
-            Self::Levels { levels_in, levels } => {
+            Self::Levels {
+                levels_in,
+                discount_in,
+                levels,
+            } => {
+                let text = |unit: &Unit, value| match unit {
+                    Unit::Percent => share(value),
+                    Unit::Amount => amount_text(value),
+                };
                 for (index, level) in levels.iter().enumerate() {
                     if index > 0 {
                         f.write_str(", ")?;
                     }
-                    let from = match levels_in {
-                        Unit::Percent => share(level.from),
-                        Unit::Amount => amount_text(level.from),
-                    };
-                    write!(f, "from {from}: {}", share(level.discount))?;
+                    let from = text(levels_in, level.from);
+                    write!(f, "from {from}: {}", text(discount_in, level.discount))?;
                 }
                 Ok(())
             }

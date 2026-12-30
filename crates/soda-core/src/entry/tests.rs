@@ -258,6 +258,8 @@ pub(super) fn term(name: &str, range: Option<&str>, offer: Offer) -> ContractTer
         own_period: false,
         words: Vec::new(),
         columns: TermColumns::default(),
+        once: None,
+        limit: None,
     }
 }
 

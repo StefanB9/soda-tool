@@ -63,7 +63,7 @@ impl ContractsPage {
                 let mut draft = book.prefill(contract, &condition.term, supplier);
                 let names = names.iter().copied();
                 let names = names.chain(entries.names_of(supplier, &condition.key));
-                book.name_apart(&mut draft, contract, names);
+                book.name_apart(&mut draft, contract, &condition.term, names);
                 if list.is_unsigned() {
                     draft.set(EntryField::Signed, "no");
                 }
@@ -126,6 +126,19 @@ impl ContractsPage {
             .filter(|condition| entries.of_origin(&condition.key).is_none())
             .cloned()
             .collect()
+    }
+
+    /// The next condition behind `last` that needs a row, or else the first
+    /// one.
+    pub(super) fn next_to_enter(&self, last: Option<usize>, cx: &Context<Self>) -> Option<usize> {
+        let missing = self.not_entered(cx);
+        let conditions = self.list(cx).conditions().iter().enumerate();
+        let open: Vec<usize> = conditions
+            .filter(|(_, own)| missing.iter().any(|one| one.key == own.key))
+            .map(|(index, _)| index)
+            .collect();
+        let next = open.iter().find(|index| Some(**index) > last);
+        next.or(open.first()).copied()
     }
 
     /// The buttons for a condition that no row fits.
