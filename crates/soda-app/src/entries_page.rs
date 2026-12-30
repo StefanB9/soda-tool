@@ -2,6 +2,7 @@
 
 mod form;
 mod panel;
+mod replaced;
 mod sign;
 mod table;
 mod write;
@@ -27,7 +28,7 @@ use soda_core::{CellChange, EntryDraft, EntryField, PlannedChange};
 use tracing::error;
 
 pub(crate) use self::sign::SignedContract;
-use self::{form::Form, sign::SignForm, table::Lines};
+use self::{form::Form, replaced::Choices, sign::SignForm, table::Lines};
 use crate::{
     app::{SharedStore, Today},
     entries::{EntryItem, EntryList},
@@ -53,6 +54,8 @@ pub(crate) struct EntriesView {
     /// The questions about the selected draft.
     sign_form: Option<SignForm>,
     contract: Option<SignedContract>,
+    /// What the user chose about rows of an older contract.
+    choices: Choices,
     message: Option<Message>,
     writing: bool,
     _selection: Subscription,
@@ -89,6 +92,7 @@ impl EntriesView {
             form: None,
             sign_form: None,
             contract: None,
+            choices: Choices::default(),
             message: None,
             writing: false,
             _selection: selection,
@@ -106,7 +110,7 @@ impl EntriesView {
         (self.form, self.sign_form) = match item {
             EntryItem::Entry(id) => (Form::new(id, &list, window, cx), None),
             EntryItem::Draft(index) => (None, SignForm::new(index, &list, window, cx)),
-            EntryItem::Change(_) | EntryItem::Signed(_) => (None, None),
+            EntryItem::Change(_) | EntryItem::Signed(_) | EntryItem::Dropped(_) => (None, None),
         };
         cx.notify();
     }
@@ -120,6 +124,16 @@ impl EntriesView {
                 .update(cx, |table, cx| table.set_selected_row(place, cx));
         }
         self.select(item, window, cx);
+    }
+
+    /// Shows what has to be entered with nothing selected.
+    pub(crate) fn unselect(&mut self, cx: &mut Context<Self>) {
+        self.show_drafts(false, cx);
+        self.selected = None;
+        self.form = None;
+        self.sign_form = None;
+        self.table.update(cx, TableState::clear_selection);
+        cx.notify();
     }
 
     /// Shows the drafts of the workbook or what has to be entered.
@@ -212,6 +226,12 @@ impl EntriesView {
                 };
                 self.store.borrow_mut().remove_entry_changes(&[change])
             }
+            EntryItem::Dropped(index) => {
+                let Some(id) = self.list(cx).dropped_ids().nth(index).map(str::to_owned) else {
+                    return;
+                };
+                self.store.borrow_mut().forget_dropped_rows(&[id])
+            }
             // Those are taken back.
             EntryItem::Signed(_) | EntryItem::Draft(_) => return,
         };
@@ -263,8 +283,10 @@ impl Render for EntriesView {
             let own = Alert::error("entries-problem-text", text);
             return page.child(alert("entries-problem", own));
         }
-        let is_empty =
-            list.ready().is_empty() && list.changes().is_empty() && list.signed().is_empty();
+        let is_empty = list.ready().is_empty()
+            && list.changes().is_empty()
+            && list.signed().is_empty()
+            && list.dropped_ids().next().is_none();
         let shows_drafts = self.table.read(cx).delegate().shows_drafts();
         let tabs = [
             ("To enter", false, list.items().len()),

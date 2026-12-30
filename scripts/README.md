@@ -7,6 +7,7 @@ belongs in `target/`: `cargo clean` empties it.
   uses messages, not the mouse, and a database of its own.
 - `window/drafts.ps1`: enters a draft contract and signs drafts.
 - `window/keep-number.ps1`: enters a condition that keeps the number of a row with another name.
+- `window/replaced.ps1`: makes signed rows improbable, signs drafts and lists dropped rows.
 - `window/supplement.ps1`: enters two supplementary agreements with the same title.
 
 ```powershell

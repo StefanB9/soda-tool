@@ -75,6 +75,8 @@ pub enum EntryHint {
     NewTerms(String),
     /// Formulas in these cells use a row that should be deleted.
     RowInUse(u32, Vec<String>),
+    /// Only a row that is deleted has these texts below their headers.
+    OnlyInOldRow(u32, Vec<(String, String)>),
 }
 
 impl Display for EntryHint {
@@ -112,6 +114,18 @@ impl Display for EntryHint {
                 "Formulas in {} use row {row}, so it must not be deleted before they are changed.",
                 cells.join(", ")
             ),
+            Self::OnlyInOldRow(row, cells) => {
+                let cells: Vec<String> = cells
+                    .iter()
+                    .map(|(header, text)| format!("{header} \"{text}\""))
+                    .collect();
+                write!(
+                    f,
+                    "Only row {row} has: {}. Copy it if you still need it, because the row is \
+                     deleted.",
+                    cells.join(", ")
+                )
+            }
         }
     }
 }

@@ -2,6 +2,8 @@
 
 mod panel;
 
+use std::collections::BTreeSet;
+
 use gpui_kit::{
     AppContext, Context, Entity, SharedString, Subscription, Window,
     component::{
@@ -23,6 +25,8 @@ pub(crate) struct SignedContract {
     pub(crate) contract: Contract,
     /// The workbook's name of its supplier.
     pub(crate) supplier: String,
+    /// The numbers of its rows that the contract mentions.
+    pub(crate) mentioned: BTreeSet<String>,
 }
 
 /// Which row counts from now on.
@@ -62,7 +66,7 @@ pub(super) struct SignForm {
     _subscriptions: [Subscription; 2],
 }
 
-fn row_name(row: &EntryRow) -> String {
+pub(super) fn row_name(row: &EntryRow) -> String {
     format!("{} · {}", row.id(), row.get(EntryField::Description))
 }
 
@@ -230,11 +234,8 @@ impl EntriesView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let cancelled = SignedDraft {
-            draft: draft.to_owned(),
-            signing: Signing::Cancelled,
-        };
-        let saved = self.store.borrow_mut().save_signed_draft(&cancelled, &[]);
+        let mut list = self.list(cx).clone();
+        let saved = list.cancel_draft(draft, &mut self.store.borrow_mut());
         self.saved(saved, cx);
         if let Some(index) = self.list(cx).draft_with(draft) {
             self.show(EntryItem::Draft(index), window, cx);
@@ -247,19 +248,13 @@ impl EntriesView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let taken = self.store.borrow_mut().take_back_signed_draft(signed);
+        let taken = {
+            let mut store = self.store.borrow_mut();
+            self.list(cx).take_back(signed, &mut store)
+        };
         self.saved(taken, cx);
         if let Some(index) = self.list(cx).draft_with(&signed.draft) {
             self.show(EntryItem::Draft(index), window, cx);
         }
-    }
-
-    /// Lists the cells that cancel a row.
-    fn cancel_row(&mut self, id: &str, cx: &mut Context<Self>) {
-        let changes = self
-            .list(cx)
-            .book()
-            .map(|book| book.cancel(id, self.today.day));
-        self.add_changes(&changes.unwrap_or_default(), cx);
     }
 }

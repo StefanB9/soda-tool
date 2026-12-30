@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
     CellChange, EntryBook, EntryCell, EntryDraft, EntryField, EntryProblem, EntryRow, SignedDraft,
-    Signing, check::column_name,
+    Signing, check::column_name, replace::why_status,
 };
 use crate::{check::CONDITIONS, layout::Value};
 
@@ -108,10 +108,7 @@ fn why(change: &CellChange, changes: &[CellChange], signed: &[SignedDraft]) -> S
     let own = |one: &SignedDraft| {
         let draft = &one.draft;
         match &one.signing {
-            Signing::Keeps(id) if *id == change.id => {
-                Some(format!("Takes over the terms of {draft}"))
-            }
-            Signing::Becomes { number, .. } if *draft == change.id => {
+            Signing::Keeps(number) | Signing::Becomes { number, .. } if *draft == change.id => {
                 Some(format!("The draft is signed as {number}"))
             }
             Signing::Becomes { number, replaces } if replaces.as_ref() == Some(&change.id) => {
@@ -128,29 +125,37 @@ fn why(change: &CellChange, changes: &[CellChange], signed: &[SignedDraft]) -> S
         let why = if is_cancelled() {
             "It is cancelled"
         } else {
-            "The contract says so"
+            why_status(&change.new).unwrap_or("The contract says so")
         };
         why.to_owned()
     })
 }
 
-/// The rows of drafts that were cancelled or whose terms went into another
-/// row, from the bottom up, and those of them that can be deleted.
-fn deletions(book: &EntryBook, signed: &[SignedDraft]) -> (Vec<Vec<EntryCell>>, BTreeSet<u32>) {
+/// The rows of cancelled drafts, those that signed drafts replace and those
+/// that a new contract does not have, from the bottom up, and those of them
+/// that can be deleted.
+fn deletions(
+    book: &EntryBook,
+    signed: &[SignedDraft],
+    dropped: &BTreeSet<String>,
+) -> (Vec<Vec<EntryCell>>, BTreeSet<u32>) {
     let mut own = BTreeMap::new();
+    for row in dropped.iter().filter_map(|id| book.row_with(id)) {
+        let why = "The new contract does not have it";
+        own.insert(row.row, (row.id(), why.to_owned()));
+    }
     for one in signed {
         let why = match &one.signing {
-            Signing::Keeps(id) => format!("Signed as {id}"),
-            Signing::Cancelled => "The contract was cancelled".to_owned(),
-            Signing::Becomes { .. } => continue,
+            Signing::Keeps(_) => format!("The row of {} has its number now", one.draft),
+            _ => "The contract was cancelled".to_owned(),
         };
-        if let Some(row) = book.row_with(&one.draft) {
-            own.insert(row.row, (&one.draft, why));
+        if let Some(row) = book.deleted_by(one) {
+            own.insert(row.row, (row.id(), why));
         }
     }
     let mut deleted = BTreeSet::new();
     let mut steps = Vec::with_capacity(own.len());
-    for (row, (draft, why)) in own.into_iter().rev() {
+    for (row, (id, why)) in own.into_iter().rev() {
         let what = if let Some(cells) = book.uses.get(&row) {
             let cells = cells.join(", ");
             format!("Change the formulas in {cells}, then delete the row")
@@ -161,7 +166,7 @@ fn deletions(book: &EntryBook, signed: &[SignedDraft]) -> (Vec<Vec<EntryCell>>, 
         let why = format!("{why}. If #REF! appears anywhere, undo it");
         let mut step = step(what, CONDITIONS, row, &why);
         if let Some(cell) = step.get_mut(5) {
-            *cell = text(draft);
+            *cell = text(id);
         }
         steps.push(step);
     }
@@ -221,13 +226,14 @@ fn figure_steps(book: &EntryBook, count: usize) -> Vec<Vec<EntryCell>> {
     steps
 }
 
-/// Builds the file for some drafts, changes and signed drafts on a day. A
-/// draft that cannot be written is named by its position.
+/// Builds the file for some drafts, changes, signed drafts and rows to delete
+/// on a day. A draft that cannot be written is named by its position.
 pub fn entry_file(
     book: &EntryBook,
     drafts: &[EntryDraft],
     changes: &[CellChange],
     signed: &[SignedDraft],
+    dropped: &BTreeSet<String>,
     day: u32,
 ) -> Result<EntryFile, (usize, Vec<EntryProblem>)> {
     let mut steps: Vec<Vec<EntryCell>> = Vec::new();
@@ -273,7 +279,7 @@ pub fn entry_file(
         steps.append(&mut overwrite(book, row, &emptied, line));
         rows.push(book.new_row(cells));
     }
-    let (mut own, deleted) = deletions(book, signed);
+    let (mut own, deleted) = deletions(book, signed, dropped);
     steps.append(&mut own);
     // Where a row is once those are gone.
     let moved = |row: u32| {

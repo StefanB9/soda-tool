@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 19] = [
+pub(crate) const STEPS: [&str; 20] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -494,6 +494,22 @@ pub(crate) const STEPS: [&str; 19] = [
     ALTER TABLE ticket ADD COLUMN no_entry TEXT
         CHECK (no_entry IN ('other contract', 'nothing'));
 ",
+    "
+    -- A signed draft now takes the number of the old row, whose terms were
+    -- changed before. Those decisions are asked again.
+    DELETE FROM entry_change
+        WHERE condition IN (SELECT keeps FROM signed_draft WHERE keeps IS NOT NULL);
+    DELETE FROM signed_draft WHERE keeps IS NOT NULL;
+    -- Rows that do not count while there is a draft, with the draft's ticket.
+    CREATE TABLE replaced_row (
+        condition TEXT PRIMARY KEY,
+        ticket TEXT NOT NULL
+    ) STRICT;
+    -- Rows that a new contract does not have and that have to be deleted.
+    CREATE TABLE dropped_row (
+        condition TEXT PRIMARY KEY
+    ) STRICT;
+",
 ];
 
 /// Brings the database to the current format, or leaves it as it is.
@@ -593,6 +609,34 @@ mod tests {
     }
 
     #[test]
+    fn test_migrate_asks_again_about_drafts_with_an_old_number() -> Result<()> {
+        const BEFORE: usize = 19;
+        let mut connection = Connection::open_in_memory()?;
+        for step in STEPS.iter().take(BEFORE) {
+            connection.execute_batch(step)?;
+        }
+        connection.execute_batch(
+            "INSERT INTO signed_draft VALUES
+                 ('T-2', 'W-1', NULL, NULL), ('T-1', NULL, 'W-2', NULL), ('T-3', NULL, NULL, NULL);
+             INSERT INTO entry_change (condition, header, kind, value)
+                 VALUES ('W-1', 'a', 'empty', ''), ('T-1', 'a', 'empty', '');
+             PRAGMA user_version = 19;",
+        )?;
+        migrate(&mut connection)?;
+        let read = |query: &str| -> Result<Vec<String>> {
+            let mut statement = connection.prepare(query)?;
+            let rows = statement.query_map([], |row| row.get(0))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        };
+        assert_eq!(
+            read("SELECT draft FROM signed_draft ORDER BY draft")?,
+            ["T-1", "T-3"]
+        );
+        assert_eq!(read("SELECT condition FROM entry_change")?, ["T-1"]);
+        Ok(())
+    }
+
+    #[test]
     fn test_migrate_keeps_signed_drafts() -> Result<()> {
         const BEFORE: usize = 16;
         let mut connection = Connection::open_in_memory()?;
@@ -611,7 +655,8 @@ mod tests {
         )?;
         let rows = statement.query_map([], |row| row.get(0))?;
         let rows = rows.collect::<rusqlite::Result<Vec<String>>>()?;
-        assert_eq!(rows, ["T-2W-1--", "T-1-W-2W-3"]);
+        // Those that keep a number are asked again.
+        assert_eq!(rows, ["T-1-W-2W-3"]);
         Ok(())
     }
 

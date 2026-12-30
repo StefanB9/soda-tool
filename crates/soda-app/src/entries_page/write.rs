@@ -28,6 +28,7 @@ impl EntriesView {
                 .collect(),
             changes: list.changes(),
             signed: list.signed().to_vec(),
+            dropped: list.dropped_ids().map(str::to_owned).collect(),
             day: self.today.day,
         };
         // The file is remembered even if the page is closed meanwhile.

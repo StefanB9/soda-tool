@@ -7,8 +7,8 @@ mod tests;
 use std::collections::BTreeMap;
 
 use soda_core::{
-    EntryDraft, EntryField, ExportedTicket, Finished, NoEntry, OverviewTicket, Quarter, Signing,
-    Stage, TicketCheck, TicketFacts, TicketLinks, TicketNotes, TicketRow, Todo, overview_rows,
+    EntryDraft, EntryField, ExportedTicket, Finished, NoEntry, OverviewTicket, Quarter, Stage,
+    TicketCheck, TicketFacts, TicketLinks, TicketNotes, TicketRow, Todo, overview_rows,
     ticket_number,
 };
 use soda_store::SavedTickets;
@@ -345,14 +345,6 @@ pub(crate) fn open_drafts<'a>(
 ) -> impl Iterator<Item = &'a TicketRow> {
     let drafts = ticket.rows.iter().filter(|row| !row.is_signed);
     drafts.filter(|row| entries.signed_as(&row.id).is_none())
-}
-
-/// What a draft of a cancelled ticket becomes.
-pub(crate) fn cancelled(row: &TicketRow) -> soda_core::SignedDraft {
-    soda_core::SignedDraft {
-        draft: row.id.clone(),
-        signing: Signing::Cancelled,
-    }
 }
 
 /// Builds files for tests.

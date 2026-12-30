@@ -1,7 +1,7 @@
 //! The questions about a draft and what was decided.
 
 use gpui_kit::{
-    Context, Div, InteractiveElement, ParentElement, Styled,
+    Context, Div, InteractiveElement, IntoElement, ParentElement, Styled,
     base::TestSupportExt,
     component::{
         ActiveTheme, Disableable, Selectable, Sizable,
@@ -19,7 +19,7 @@ use soda_core::{
 };
 
 use super::{EntriesView, SignForm, Target, free, row_name};
-use crate::{entries::EntryList, ticket_link::new_value};
+use crate::{entries::EntryList, text, ticket_link::new_value};
 
 /// A cell's text; an empty one is named.
 fn shown(cell: &EntryCell) -> String {
@@ -53,6 +53,15 @@ fn change_lines(id: &'static str, changes: &[CellChange], book: &EntryBook) -> V
         .collect()
 }
 
+/// Where the row is whose number a draft gets.
+fn old_row(signed: &SignedDraft, draft: &EntryRow, book: &EntryBook) -> Option<u32> {
+    let Signing::Keeps(id) = &signed.signing else {
+        return None;
+    };
+    let mut rows = book.signed_rows(draft.get(EntryField::Supplier));
+    rows.find(|own| own.id() == id).map(|own| own.row)
+}
+
 impl EntriesView {
     /// What was decided about a draft.
     pub(in crate::entries_page) fn signed_panel(
@@ -63,8 +72,8 @@ impl EntriesView {
         let muted = cx.theme().muted_foreground;
         let what = match &signed.signing {
             Signing::Keeps(id) => format!(
-                "{id} takes over its terms, and its own row is deleted. The file lists both under \
-                 \"Changes\"."
+                "Its row gets the number {id} and counts from now on. The old row of {id} is \
+                 deleted. The file lists both under \"Changes\"."
             ),
             Signing::Becomes { number, replaces } => {
                 let replaces = replaces.as_ref();
@@ -79,8 +88,30 @@ impl EntriesView {
                 "Its row is deleted. The file lists it under \"Changes\".".to_owned()
             }
         };
+        let list = self.list(cx);
+        let drafts = list.drafts();
+        let row = drafts.iter().find(|row| row.id() == signed.draft);
+        // Without a draft nothing was replaced: only its number was forgotten.
+        let row = row.filter(|row| row.get(EntryField::Signed) == "no");
+        let supplier = row.map(|row| row.get(EntryField::Supplier));
+        let open = list.open_siblings(&signed.draft);
+        let rest = supplier.filter(|_| open == 0).and_then(|supplier| {
+            if signed.signing == Signing::Cancelled {
+                self.improbable_part(supplier, cx)
+            } else {
+                self.dropped_part(supplier, cx)
+            }
+        });
+        let waits =
+            (row.is_some() && open > 0 && signed.signing != Signing::Cancelled).then(|| {
+                format!(
+                    "{} of this contract still open. After the last one the app shows the rows \
+                     that the new contract does not have.",
+                    text::count(open, "draft")
+                )
+            });
         let own = signed.clone();
-        let hints = self.list(cx).signing_hints(signed);
+        let hints = list.signing_hints(signed);
         let warning = cx.theme().warning;
         v_flex()
             .p_4()
@@ -106,6 +137,8 @@ impl EntriesView {
                     }),
                 )),
             )
+            .children(waits.map(|text| div().text_color(muted).child(text)))
+            .children(rest)
     }
 
     /// The questions about a draft of the workbook.
@@ -143,6 +176,7 @@ impl EntriesView {
             .p_4()
             .gap_3()
             .child(head)
+            .children(Self::still_counts(list, row, cx))
             .child(self.contract_words(book, row, term, cx));
         let signed = form.signed(cx);
         let problem = signed.as_ref().and_then(|signed| match &signed.signing {
@@ -165,7 +199,7 @@ impl EntriesView {
             })
             .disabled(!is_ready)
             .on_click(cx.listener(|this, _, window, cx| this.sign(window, cx)));
-        let is_deleted = matches!(form.target, Some(Target::Row(_)));
+        let deleted = signed.as_ref().and_then(|own| old_row(own, row, book));
         let listed = changes.map(|changes| {
             v_flex()
                 .gap_1()
@@ -174,11 +208,11 @@ impl EntriesView {
                 .border_color(border)
                 .child(div().text_color(muted).child("What changes"))
                 .children(change_lines("sign-open-change", &changes, book))
-                .children(is_deleted.then(|| {
+                .children(deleted.map(|deleted| {
                     div()
                         .id("sign-deletes")
                         .test_support()
-                        .child(format!("Then row {}, the draft, is deleted.", row.row))
+                        .child(format!("Then the old row {deleted} is deleted."))
                 }))
         });
         Some(
@@ -206,10 +240,33 @@ impl EntriesView {
                 .children(listed)
                 .children(
                     is_draft
-                        .then(|| Self::others(list, book, row, cx))
+                        .then(|| {
+                            let ticket = row.get(EntryField::Ticket);
+                            self.replaced_part(row.get(EntryField::Supplier), ticket, cx)
+                        })
                         .flatten(),
                 ),
         )
+    }
+
+    /// Says at the top what the end of the panel asks about.
+    fn still_counts(
+        list: &EntryList,
+        row: &EntryRow,
+        cx: &Context<Self>,
+    ) -> Option<impl IntoElement> {
+        let count = list.replaceable(row.get(EntryField::Supplier)).len();
+        let is_double = row.get(EntryField::Signed) == "no" && count > 0;
+        let rows = text::count(count, "signed row");
+        is_double.then(|| {
+            div()
+                .id("sign-still-counts")
+                .test_support()
+                .text_color(cx.theme().warning)
+                .child(format!(
+                    "Next to it {rows} of the supplier still count, see below."
+                ))
+        })
     }
 
     /// For a draft that was never signed.
@@ -288,7 +345,7 @@ impl EntriesView {
             _ => None,
         };
         let why = match (same.len(), similar.len()) {
-            (1, _) => "A signed row has exactly this name, so its number stays:",
+            (1, _) => "A signed row has exactly this name, so the draft gets its number:",
             (0, 0) => "No signed row has this name, so the draft's row counts from now on:",
             (0, _) => "A signed row is only named alike. Is it the same condition?",
             _ => "Several signed rows have this name. Which one is it?",
@@ -362,7 +419,7 @@ impl EntriesView {
                         Button::new("sign-keep-replaced")
                             .small()
                             .primary()
-                            .label(format!("Keep {id} and overwrite its row"))
+                            .label(format!("Keep {id} and delete its old row"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.set_target(target.clone(), cx);
                             })),
@@ -374,46 +431,5 @@ impl EntriesView {
             .children(number)
             .child(line("Replaces").child(div().flex_1().min_w_0().child(replaces)))
             .children(kept)
-    }
-
-    /// The supplier's other signed rows; the new contract may have ended
-    /// them.
-    fn others(
-        list: &EntryList,
-        book: &EntryBook,
-        row: &EntryRow,
-        cx: &Context<Self>,
-    ) -> Option<Div> {
-        let theme = cx.theme();
-        let others = free(list, book.unmatched(row.get(EntryField::Supplier)));
-        if others.is_empty() {
-            return None;
-        }
-        let lines = others.into_iter().enumerate().map(|(place, own)| {
-            let id = own.id().to_owned();
-            h_flex()
-                .gap_2()
-                .child(div().flex_1().min_w_0().child(row_name(own)))
-                .child(
-                    Button::new(("sign-cancel", place))
-                        .ghost()
-                        .small()
-                        .label("Cancel it")
-                        .on_click(cx.listener(move |this, _, _, cx| this.cancel_row(&id, cx))),
-                )
-        });
-        let lines: Vec<Div> = lines.collect();
-        Some(
-            v_flex()
-                .gap_1()
-                .pt_3()
-                .border_t_1()
-                .border_color(theme.border)
-                .child(div().text_color(theme.muted_foreground).child(
-                    "Signed rows of this supplier without a draft. They stay as they are unless \
-                     you cancel them:",
-                ))
-                .children(lines),
-        )
     }
 }

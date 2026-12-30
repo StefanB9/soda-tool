@@ -9,7 +9,7 @@ use crate::{
     entries::EntryItem,
     entries_page::EntriesView,
     open::ContractTicket,
-    tickets::{Conflict, TicketTab, cancelled, open_drafts},
+    tickets::{Conflict, TicketTab, open_drafts},
 };
 
 impl TicketsPage {
@@ -103,17 +103,17 @@ impl TicketsPage {
 
     /// The selected ticket was cancelled: its drafts have to go.
     pub(super) fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let entries = self.entry_list(cx).clone();
+        let mut entries = self.entry_list(cx).clone();
         let key = self.selected.clone();
         let list = self.list(cx);
         let ticket = key.and_then(|key| list.ticket(&key, &entries));
         let drafts: Vec<_> = ticket
             .iter()
             .flat_map(|ticket| open_drafts(ticket, &entries))
-            .map(cancelled)
+            .map(|row| row.id.clone())
             .collect();
         for draft in &drafts {
-            let saved = self.store.borrow_mut().save_signed_draft(draft, &[]);
+            let saved = entries.cancel_draft(draft, &mut self.store.borrow_mut());
             if let Err(error) = saved {
                 return self.fail(&error, cx);
             }

@@ -1,6 +1,6 @@
 //! New conditions until they are in the workbook.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
@@ -37,6 +37,10 @@ pub struct SavedEntries {
     pub given: BTreeSet<String>,
     /// The drafts of the workbook that were signed.
     pub signed: Vec<SignedDraft>,
+    /// The rows that drafts replace, with the drafts' tickets.
+    pub replaced: BTreeMap<String, String>,
+    /// The rows to delete, because a new contract does not have them.
+    pub dropped: BTreeSet<String>,
 }
 
 /// A cell's kind and text.
@@ -67,7 +71,10 @@ fn read_change(row: &Row<'_>) -> Result<PlannedChange> {
     })
 }
 
-fn insert_changes(transaction: &Transaction<'_>, changes: &[PlannedChange]) -> Result<()> {
+pub(crate) fn insert_changes(
+    transaction: &Transaction<'_>,
+    changes: &[PlannedChange],
+) -> Result<()> {
     for change in changes {
         let (kind, value) = cell_texts(&change.new);
         transaction
@@ -76,6 +83,16 @@ fn insert_changes(transaction: &Transaction<'_>, changes: &[PlannedChange]) -> R
                  VALUES (?1, ?2, ?3, ?4)",
                 params![change.id, change.header, kind, value],
             )
+            .context(SAVE)?;
+    }
+    Ok(())
+}
+
+/// Forgets what was to change in a row.
+pub(crate) fn forget_row(transaction: &Transaction<'_>, id: &str) -> Result<()> {
+    for table in ["entry_change", "dropped_row"] {
+        transaction
+            .execute(&format!("DELETE FROM {table} WHERE condition = ?1"), [id])
             .context(SAVE)?;
     }
     Ok(())
@@ -136,6 +153,8 @@ impl Store {
             .collect::<Result<_, _>>()
             .context(READ)?;
         saved.signed = self.signed_drafts()?;
+        saved.replaced = self.replaced_rows()?;
+        saved.dropped = self.dropped_rows()?;
         Ok(saved)
     }
 
@@ -180,6 +199,10 @@ impl Store {
                 params![signed.draft, keeps, number, replaces],
             )
             .context(SAVE)?;
+        if let Some(id) = keeps {
+            // Its row is deleted, and the draft's row gets the number.
+            forget_row(&transaction, id)?;
+        }
         insert_changes(&transaction, changes)?;
         transaction.commit().context(SAVE)
     }
@@ -188,9 +211,8 @@ impl Store {
     /// the rows it concerns.
     pub fn take_back_signed_draft(&mut self, signed: &SignedDraft) -> Result<()> {
         let other = match &signed.signing {
-            Signing::Keeps(id) => Some(id),
             Signing::Becomes { replaces, .. } => replaces.as_ref(),
-            Signing::Cancelled => None,
+            Signing::Keeps(_) | Signing::Cancelled => None,
         };
         let transaction = self.connection.transaction().context(SAVE)?;
         for id in [Some(&signed.draft), other].into_iter().flatten() {
@@ -208,7 +230,7 @@ impl Store {
     /// still to change belongs to its new number.
     pub fn finish_signed_draft(&mut self, signed: &SignedDraft) -> Result<()> {
         let transaction = self.connection.transaction().context(SAVE)?;
-        if let Signing::Becomes { number, .. } = &signed.signing {
+        if let Signing::Keeps(number) | Signing::Becomes { number, .. } = &signed.signing {
             transaction
                 .execute(
                     "UPDATE OR REPLACE entry_change SET condition = ?2 WHERE condition = ?1",
@@ -424,13 +446,13 @@ mod tests {
         let new = signed("T-2", new);
         let other = change("W-3", "a");
         store.save_entry_changes(std::slice::from_ref(&other))?;
-        store.save_signed_draft(&kept, &[change("W-1", "a")])?;
+        store.save_signed_draft(&kept, &[change("T-1", "a")])?;
         store.save_signed_draft(&new, &[change("T-2", "a"), change("W-2", "a")])?;
         assert_eq!(store.entries()?.signed, [kept.clone(), new.clone()]);
         assert_eq!(store.entries()?.changes.len(), 4);
         store.take_back_signed_draft(&kept)?;
         assert_eq!(store.entries()?.signed, std::slice::from_ref(&new));
-        assert_eq!(store.entries()?.changes.len(), 3, "without that of W-1");
+        assert_eq!(store.entries()?.changes.len(), 3, "without that of T-1");
         store.finish_signed_draft(&new)?;
         let saved = store.entries()?;
         assert_eq!(saved.signed, []);

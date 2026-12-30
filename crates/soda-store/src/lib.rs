@@ -12,6 +12,7 @@ mod entries;
 mod error;
 mod findings;
 mod outputs;
+mod replaced;
 mod reporting;
 mod rules;
 mod sap;

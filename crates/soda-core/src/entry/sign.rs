@@ -16,10 +16,10 @@ use crate::{
 /// What becomes of a draft.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Signing {
-    /// The signed row with this number takes over its terms, and the draft's
-    /// row is deleted.
+    /// The draft's row counts from now on with this number of a signed row,
+    /// which is deleted.
     Keeps(String),
-    /// The draft's row counts from now on.
+    /// The draft's row counts from now on with a new number.
     Becomes {
         /// Its number.
         number: String,
@@ -50,7 +50,7 @@ impl EntryRow {
     }
 
     /// A cell's text.
-    fn word(&self, column: u32) -> String {
+    pub(super) fn word(&self, column: u32) -> String {
         old_cell(self.values.get(&column), &EntryCell::Empty).to_string()
     }
 
@@ -60,7 +60,7 @@ impl EntryRow {
 }
 
 impl EntryBook {
-    fn is_draft(&self, row: &EntryRow) -> bool {
+    pub(super) fn is_draft(&self, row: &EntryRow) -> bool {
         // Signed rows with a draft's number that do not count are only there
         // to calculate something.
         let is_forgotten = || row.has_draft_number() && self.counts(row);
@@ -111,16 +111,6 @@ impl EntryBook {
             .filter(|row| row.id() != draft.id() && !same.contains(row))
             .filter(|row| same_name(name, row.get(EntryField::Description)))
             .filter(|row| !have_other_days(draft.get(EntryField::Due), row))
-            .collect()
-    }
-
-    /// A supplier's signed rows that count and have no draft of that name.
-    pub fn unmatched(&self, supplier: &str) -> Vec<&EntryRow> {
-        let name = |row: &EntryRow| plain(row.get(EntryField::Description));
-        let drafts = self.rows_of(supplier).filter(|row| self.is_draft(row));
-        let drafts: BTreeSet<String> = drafts.map(name).collect();
-        self.signed_rows(supplier)
-            .filter(|row| self.counts(row) && !drafts.contains(&name(row)))
             .collect()
     }
 
@@ -193,47 +183,6 @@ impl EntryBook {
         })
     }
 
-    /// The cells of a draft's row that belong into the signed row. Its terms
-    /// clear cells too; the signed row keeps everything else that the draft
-    /// does not say.
-    fn copied(&self, draft: &EntryRow) -> BTreeMap<u32, EntryCell> {
-        let columns = &self.columns;
-        let of = |field| columns.plain.get(&field).copied();
-        let own = [
-            EntryField::Number,
-            EntryField::Supplier,
-            EntryField::Description,
-            EntryField::Signed,
-        ];
-        let own = own.into_iter().filter_map(of);
-        let own: BTreeSet<u32> = own
-            .chain([
-                columns.agreed,
-                columns.agreement,
-                columns.excluded,
-                columns.comment,
-            ])
-            .collect();
-        let (froms, discounts): (Vec<u32>, Vec<u32>) = columns.levels.iter().copied().unzip();
-        let has_terms = discounts
-            .iter()
-            .any(|column| !draft.word(*column).is_empty());
-        let mut cells = BTreeMap::new();
-        for (column, value) in &draft.values {
-            if own.contains(column) || matches!(value, Value::Error(_) | Value::Other) {
-                continue;
-            }
-            let cell = old_cell(Some(value), &self.kind(draft, *column));
-            let is_term = froms.contains(column)
-                || discounts.contains(column)
-                || of(EntryField::Due) == Some(*column);
-            if cell != EntryCell::Empty || (is_term && has_terms) {
-                cells.insert(*column, cell);
-            }
-        }
-        cells
-    }
-
     /// The cells that change because a draft was signed. What the signed
     /// contract says counts more than the draft; `day` is when a row is
     /// cancelled.
@@ -246,30 +195,16 @@ impl EntryBook {
         let Some(draft) = self.row_with(&signed.draft) else {
             return Vec::new();
         };
-        let mut cells = BTreeMap::new();
-        let mut cancelled = Vec::new();
-        let row = match &signed.signing {
-            Signing::Keeps(id) => {
-                cells.extend(self.copied(draft));
-                let Some(row) = self.row_with(id) else {
-                    return Vec::new();
-                };
-                let name = draft.get(EntryField::Description);
-                if !same_name(name, row.get(EntryField::Description)) {
-                    let name = self.cells_of(EntryField::Description, name, 0);
-                    cells.extend(name.unwrap_or_default());
-                }
-                row
-            }
+        let (number, mut cancelled) = match &signed.signing {
+            Signing::Keeps(id) if self.row_with(id).is_none() => return Vec::new(),
+            Signing::Keeps(id) => (id, Vec::new()),
             Signing::Becomes { number, replaces } => {
-                cells.insert(self.columns.id, EntryCell::Text(number.clone()));
-                if let Some(replaced) = replaces {
-                    cancelled = self.cancel(replaced, day);
-                }
-                draft
+                let replaced = replaces.iter().flat_map(|id| self.cancel(id, day));
+                (number, replaced.collect())
             }
             Signing::Cancelled => return Vec::new(),
         };
+        let mut cells = BTreeMap::from([(self.columns.id, EntryCell::Text(number.clone()))]);
         if let Some((contract, term)) = contract {
             cells.extend(self.term_cells(contract, term));
         }
@@ -277,7 +212,7 @@ impl EntryBook {
             self.cells_of(EntryField::Signed, "yes", 0)
                 .unwrap_or_default(),
         );
-        let mut changes = self.changed(row, cells.into_iter().collect());
+        let mut changes = self.changed(draft, cells.into_iter().collect());
         changes.append(&mut cancelled);
         changes
     }
@@ -289,17 +224,16 @@ impl EntryBook {
         signed: &SignedDraft,
         invoiced: &BTreeSet<String>,
     ) -> Vec<EntryHint> {
-        let used = || {
-            let row = self.row_with(&signed.draft)?;
-            let cells = self.uses.get(&row.row)?;
-            Some(EntryHint::RowInUse(row.row, cells.clone()))
-        };
+        let deleted = self.deleted_by(signed);
+        let used = deleted.and_then(|row| self.in_use(row));
         match &signed.signing {
             Signing::Keeps(id) => {
                 let new_terms = invoiced.get(id).cloned().map(EntryHint::NewTerms);
-                new_terms.into_iter().chain(used()).collect()
+                let both = deleted.zip(self.row_with(&signed.draft));
+                let lost = both.and_then(|(old, new)| self.only_there(old, new));
+                new_terms.into_iter().chain(used).chain(lost).collect()
             }
-            Signing::Cancelled => used().into_iter().collect(),
+            Signing::Cancelled => used.into_iter().collect(),
             Signing::Becomes { replaces, .. } => {
                 let replaced = replaces.iter().filter(|id| invoiced.contains(*id));
                 replaced.cloned().map(EntryHint::Invoiced).collect()

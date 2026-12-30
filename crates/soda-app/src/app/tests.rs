@@ -5,6 +5,7 @@ mod drafts;
 mod entries;
 mod new_suppliers;
 mod outputs;
+mod replaced;
 mod reporting;
 mod supplements;
 mod tickets;

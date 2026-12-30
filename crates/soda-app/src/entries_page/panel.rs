@@ -45,6 +45,7 @@ impl EntriesView {
             None if self.table.read(cx).delegate().shows_drafts() => nothing(
                 "Select a draft that was signed. The app proposes which row counts from now on.",
             ),
+            None if let Some(rows) = self.contract_rows(cx) => v_flex().p_4().child(rows),
             None => nothing(
                 "Select a line. New rows come from a contract's condition without a row, or start \
                  empty.",
@@ -86,16 +87,26 @@ impl EntriesView {
                 Some(signed) => self.signed_panel(signed, cx),
                 None => nothing("This line is gone."),
             },
+            Some(EntryItem::Dropped(index)) => self
+                .deleted_panel(index, cx)
+                .unwrap_or_else(|| nothing("This line is gone.")),
             Some(EntryItem::Draft(index)) => self
                 .draft_panel(index, cx)
                 .unwrap_or_else(|| nothing("This line is gone.")),
             Some(EntryItem::Entry(id)) => match (&self.form, list.entry(id)) {
                 (Some(form), Some(entry)) => {
                     let head = self.head(entry, cx);
+                    let get = |field| entry.draft.get(field).unwrap_or_default();
+                    let is_draft = get(EntryField::Signed) == "no";
+                    let replaced = is_draft.then(|| {
+                        let ticket = get(EntryField::Ticket);
+                        self.replaced_part(get(EntryField::Supplier), ticket, cx)
+                    });
                     v_flex()
                         .p_4()
                         .gap_3()
                         .child(head)
+                        .children(replaced.flatten())
                         .child(form.view(entry, list, cx))
                 }
                 _ => nothing("This line is gone."),
@@ -103,7 +114,13 @@ impl EntriesView {
         }
     }
 
-    fn remove_button(item: EntryItem, cx: &Context<Self>) -> Button {
+    /// The rows that the contract shown does not have.
+    fn contract_rows(&self, cx: &Context<Self>) -> Option<Div> {
+        let contract = self.contract.as_ref()?;
+        self.dropped_part(&contract.supplier, cx)
+    }
+
+    pub(super) fn remove_button(item: EntryItem, cx: &Context<Self>) -> Button {
         Button::new("entries-remove")
             .ghost()
             .label("Remove")
