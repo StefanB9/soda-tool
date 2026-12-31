@@ -81,8 +81,10 @@ impl ContractsPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let years = self.for_years(cx);
         self.entries
-            .update(cx, |entries, cx| entries.add(drafts, window, cx));
+            .update(cx, |entries, cx| entries.add(drafts, &years, window, cx));
+        self.remember_years(cx);
         self.show_entries(cx);
     }
 

@@ -37,7 +37,8 @@ impl TicketsPage {
                     this.show_tab(tab, window, cx);
                 }))
         });
-        let count = self.entry_list(cx).items().len();
+        let lists = self.entries.iter().map(|view| view.read(cx).list(cx));
+        let count: usize = lists.map(|list| list.items().len()).sum();
         h_flex()
             .gap_4()
             .child(
@@ -58,6 +59,7 @@ impl TicketsPage {
                         .on_click(cx.listener(|this, _, _, cx| this.show_entries(cx))),
                 ),
             )
+            .children(self.year_switch(cx).filter(|_| self.shows_entries))
     }
 
     /// The files that the page reads and writes.

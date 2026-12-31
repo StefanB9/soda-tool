@@ -32,7 +32,7 @@ pub use crate::{
     contracts::{ContractDecisions, ContractNote},
     copies::CheckedCopy,
     corrections::{Correction, SavedCorrection},
-    entries::{SavedEntries, SavedEntry},
+    entries::{Elsewhere, SavedEntries, SavedEntry},
     error::StoreError,
     findings::Accepted,
     outputs::{NewOutput, Output},

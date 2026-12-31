@@ -35,6 +35,7 @@ mod text;
 mod ticket_link;
 mod tickets;
 mod tickets_page;
+mod years;
 
 use std::{
     path::Path,

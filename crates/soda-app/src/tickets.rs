@@ -3,16 +3,19 @@
 pub(crate) mod files;
 #[cfg(test)]
 mod tests;
+mod years;
 
 use std::collections::BTreeMap;
 
 use soda_core::{
     EntryDraft, EntryField, ExportedTicket, Finished, NoEntry, OverviewTicket, Quarter, Stage,
-    TicketCheck, TicketFacts, TicketLinks, TicketNotes, TicketRow, Todo, overview_rows,
-    ticket_number,
+    TicketCheck, TicketFacts, TicketLinks, TicketNotes, TicketRow, TicketStep, Todo, YearFacts,
+    overview_rows, ticket_number,
 };
 use soda_store::SavedTickets;
 
+use self::files::OpenedTickets;
+pub(crate) use self::years::steps_text;
 use crate::entries::EntryList;
 
 /// The lists of the page.
@@ -52,7 +55,9 @@ impl TicketTab {
             Todo::SignedOrCancelled => Self::Closed,
             Todo::Check => Self::Check,
             Todo::Answer | Todo::HasRows => Self::Findings,
-            Todo::TooEarly | Todo::AwaitSignature | Todo::Transfer => Self::Waiting,
+            Todo::TooEarly | Todo::AwaitSignature | Todo::Transfer | Todo::OpenWorkbook => {
+                Self::Waiting
+            }
             Todo::Done(_) => Self::Done,
         }
     }
@@ -72,6 +77,7 @@ pub(crate) fn step_text(todo: Todo) -> &'static str {
         Todo::Check => "To be checked",
         Todo::Answer => "Answer the finding",
         Todo::HasRows => "Has rows after all",
+        Todo::OpenWorkbook => "Open its workbook",
         Todo::Done(Finished::NoEntry(reason)) => reason.map_or("Not relevant", NoEntry::text),
         Todo::Done(Finished::Cancelled) => "Cancelled",
         Todo::Done(Finished::Checked) => "Checked",
@@ -96,29 +102,63 @@ pub(crate) struct Ticket<'a> {
     /// What the ticket system says; `None` if the export does not have it.
     pub(crate) exported: Option<&'a ExportedTicket>,
     pub(crate) notes: &'a TicketNotes,
-    pub(crate) rows: &'a [TicketRow],
+    /// Its rows in the workbooks that have some, the oldest first.
+    pub(crate) rows: Vec<(u16, &'a [TicketRow])>,
+    /// The next steps, the one that matters most first.
+    pub(crate) steps: Vec<TicketStep>,
+    /// The first one.
     pub(crate) todo: Todo,
+}
+
+impl<'a> Ticket<'a> {
+    /// The rows in the newest workbook that has some.
+    pub(crate) fn newest(&self) -> &'a [TicketRow] {
+        self.rows.last().map_or(&[], |(_, rows)| rows)
+    }
+
+    /// How many rows it has.
+    pub(crate) fn count(&self) -> usize {
+        self.rows.iter().map(|(_, rows)| rows.len()).sum()
+    }
+}
+
+/// The rows of a workbook by their tickets.
+#[derive(Debug, Clone)]
+struct YearRows {
+    year: u16,
+    rows: BTreeMap<String, Vec<TicketRow>>,
 }
 
 /// The tracked tickets.
 #[derive(Debug, Clone)]
 pub(crate) struct TicketList {
     saved: SavedTickets,
-    rows: BTreeMap<String, Vec<TicketRow>>,
+    /// The opened workbooks, the oldest first.
+    books: Vec<YearRows>,
     conflicts: Vec<Conflict>,
     links: TicketLinks,
 }
 
 impl TicketList {
-    /// The saved tickets with the workbook's rows.
-    pub(crate) fn new(saved: SavedTickets, rows: Vec<TicketRow>, links: TicketLinks) -> Self {
-        let mut own: BTreeMap<String, Vec<TicketRow>> = BTreeMap::new();
-        for row in rows {
-            own.entry(row.ticket.clone()).or_default().push(row);
-        }
+    /// The saved tickets with the rows of the workbooks, the oldest first.
+    pub(crate) fn new(saved: SavedTickets, opened: Vec<OpenedTickets>) -> Self {
+        let nowhere = TicketLinks::default();
+        let links = opened.iter().rev().map(|book| &book.links);
+        let links = links.into_iter().find(|links| **links != nowhere);
+        let links = links.cloned().unwrap_or_default();
+        let books = opened.into_iter().map(|book| {
+            let mut rows: BTreeMap<String, Vec<TicketRow>> = BTreeMap::new();
+            for row in book.rows {
+                rows.entry(row.ticket.clone()).or_default().push(row);
+            }
+            YearRows {
+                year: book.year,
+                rows,
+            }
+        });
         Self {
             saved,
-            rows: own,
+            books: books.collect(),
             conflicts: Vec::new(),
             links,
         }
@@ -138,60 +178,64 @@ impl TicketList {
         self.saved = saved;
     }
 
-    /// The tickets whose rows came or went since the last workbook. A day is
-    /// noted once rows came, but not for those that were there at the start.
+    /// The tickets whose rows came or went since the last workbooks.
     pub(crate) fn seen(&self, day: u32) -> Vec<(String, TicketNotes)> {
         let tickets = self.saved.tickets.iter();
         let seen = tickets.filter_map(|(key, notes)| {
-            let has_rows = self.rows.contains_key(key);
-            if notes.had_rows == Some(has_rows) {
-                return None;
-            }
             let mut own = notes.clone();
-            own.had_rows = Some(has_rows);
-            if has_rows && notes.had_rows == Some(false) {
-                own.entered = own.entered.or(Some(day));
+            let mut is_new = false;
+            for book in &self.books {
+                is_new |= own.see_rows(book.year, book.rows.contains_key(key), day);
             }
-            Some((key.clone(), own))
+            is_new.then(|| (key.clone(), own))
         });
         seen.collect()
     }
 
     /// A tracked ticket.
-    pub(crate) fn ticket<'a>(&'a self, key: &str, entries: &EntryList) -> Option<Ticket<'a>> {
+    pub(crate) fn ticket<'a>(&'a self, key: &str, entries: &[EntryList]) -> Option<Ticket<'a>> {
         let (key, notes) = self.saved.tickets.get_key_value(key)?;
         Some(self.of(key, notes, entries))
     }
 
-    fn of<'a>(&'a self, key: &'a str, notes: &'a TicketNotes, entries: &EntryList) -> Ticket<'a> {
+    fn of<'a>(&'a self, key: &'a str, notes: &'a TicketNotes, entries: &[EntryList]) -> Ticket<'a> {
         let exported = self.saved.export.get(key);
-        let rows = self
-            .rows
-            .get(key)
-            .map_or_else(Default::default, Vec::as_slice);
-        let drafts = rows.iter().filter(|row| !row.is_signed);
-        let decided = drafts
-            .clone()
-            .filter(|row| entries.signed_as(&row.id).is_some());
+        let books = self.books.iter();
+        let rows = books.filter_map(|book| Some((book.year, book.rows.get(key)?.as_slice())));
+        let rows: Vec<(u16, &[TicketRow])> = rows.collect();
+        let years = self.books.iter().map(|book| {
+            let rows = book.rows.get(key).map_or(&[][..], Vec::as_slice);
+            let entries = entries.iter().find(|own| own.year() == book.year);
+            let is_decided =
+                |row: &&TicketRow| entries.is_some_and(|own| own.signed_as(&row.id).is_some());
+            let drafts = rows.iter().filter(|row| !row.is_signed);
+            YearFacts {
+                year: book.year,
+                signed: rows.iter().filter(|row| row.is_signed).count(),
+                drafts: drafts.clone().count(),
+                decided: drafts.filter(is_decided).count(),
+                planned: entries.map_or(0, |own| own.planned(key)),
+            }
+        });
+        let years: Vec<YearFacts> = years.collect();
         let facts = TicketFacts {
             stage: exported.map(ExportedTicket::stage),
             notes,
-            signed: rows.iter().filter(|row| row.is_signed).count(),
-            drafts: drafts.count(),
-            decided: decided.count(),
-            planned: entries.planned(key),
+            years: &years,
         };
+        let steps = facts.steps();
         Ticket {
             key,
             exported,
             notes,
             rows,
-            todo: facts.todo(),
+            todo: steps.first().map_or(Todo::TooEarly, |step| step.todo),
+            steps,
         }
     }
 
     /// Every tracked ticket, oldest first.
-    pub(crate) fn tickets<'a>(&'a self, entries: &EntryList) -> Vec<Ticket<'a>> {
+    pub(crate) fn tickets<'a>(&'a self, entries: &[EntryList]) -> Vec<Ticket<'a>> {
         let tickets = self.saved.tickets.iter();
         let mut tickets: Vec<_> = tickets
             .map(|(key, notes)| self.of(key, notes, entries))
@@ -209,9 +253,10 @@ impl TicketList {
     }
 
     /// The name of a ticket's leading purchaser, or the code.
-    pub(crate) fn purchaser(&self, rows: &[TicketRow]) -> String {
-        let code = rows.iter().map(|row| row.purchaser.as_str());
-        let code = code.into_iter().find(|code| !code.is_empty());
+    pub(crate) fn purchaser(&self, ticket: &Ticket<'_>) -> String {
+        let rows = ticket.rows.iter().rev().flat_map(|(_, rows)| *rows);
+        let mut codes = rows.map(|row| row.purchaser.as_str());
+        let code = codes.find(|code| !code.is_empty());
         let code = code.unwrap_or_default();
         let name = self.saved.purchasers.get(code);
         name.map_or(code, String::as_str).to_owned()
@@ -269,11 +314,13 @@ impl TicketList {
         (changed, conflicts)
     }
 
-    /// A new condition for a ticket, as far as the ticket says something.
+    /// A new condition for a ticket, as far as the ticket says something, for
+    /// the workbook of a list.
     pub(crate) fn draft(&self, key: &str, entries: &EntryList) -> Option<EntryDraft> {
-        let ticket = self.ticket(key, entries)?;
+        let ticket = self.ticket(key, std::slice::from_ref(entries))?;
         let book = entries.book().ok()?;
-        let own = ticket.rows.first().map(|row| row.supplier.as_str());
+        let mut rows = ticket.rows.iter().rev().flat_map(|(_, rows)| *rows);
+        let own = rows.next().map(|row| row.supplier.as_str());
         let named = || book.supplier_named(&ticket.exported?.supplier);
         let supplier = own.or_else(named).unwrap_or_default();
         let mut draft = book.empty_draft(supplier);
@@ -289,7 +336,7 @@ impl TicketList {
     /// those that were finished in this quarter.
     pub(crate) fn for_overview<'a>(
         &'a self,
-        entries: &EntryList,
+        entries: &[EntryList],
         quarter: Quarter,
     ) -> Vec<Ticket<'a>> {
         let mut tickets = self.tickets(entries);
@@ -308,7 +355,7 @@ impl TicketList {
     /// The lines of the colleagues' sheet.
     pub(crate) fn overview(
         &self,
-        entries: &EntryList,
+        entries: &[EntryList],
         quarter: Quarter,
     ) -> Vec<Vec<soda_core::EntryCell>> {
         let tickets = self.for_overview(entries, quarter);
@@ -320,31 +367,40 @@ impl TicketList {
                     key: ticket.key.to_owned(),
                     ..ExportedTicket::default()
                 });
-                (exported, self.purchaser(ticket.rows))
+                (exported, self.purchaser(ticket), steps_text(&ticket.steps))
             })
             .collect();
         let lines: Vec<_> = tickets
             .iter()
             .zip(&known)
-            .map(|(ticket, (exported, purchaser))| OverviewTicket {
+            .map(|(ticket, (exported, purchaser, step))| OverviewTicket {
                 ticket: exported,
                 notes: ticket.notes,
-                rows: ticket.rows,
+                rows: ticket.newest(),
+                is_signed: ticket
+                    .rows
+                    .iter()
+                    .all(|(_, rows)| rows.iter().all(|row| row.is_signed)),
                 purchaser,
-                step: step_text(ticket.todo),
+                step,
             })
             .collect();
         overview_rows(&lines, &self.links)
     }
 }
 
-/// The drafts of a ticket about which nothing is decided.
+/// The drafts of a ticket about which nothing is decided, with their years.
 pub(crate) fn open_drafts<'a>(
     ticket: &Ticket<'a>,
-    entries: &'a EntryList,
-) -> impl Iterator<Item = &'a TicketRow> {
-    let drafts = ticket.rows.iter().filter(|row| !row.is_signed);
-    drafts.filter(|row| entries.signed_as(&row.id).is_none())
+    entries: &[EntryList],
+) -> Vec<(u16, &'a TicketRow)> {
+    let rows = ticket.rows.iter();
+    let rows = rows.flat_map(|(year, rows)| rows.iter().map(|row| (*year, row)));
+    let is_open = |(year, row): &(u16, &TicketRow)| {
+        let list = entries.iter().find(|own| own.year() == *year);
+        !row.is_signed && list.is_none_or(|own| own.signed_as(&row.id).is_none())
+    };
+    rows.filter(is_open).collect()
 }
 
 /// Builds files for tests.

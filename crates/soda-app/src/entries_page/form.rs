@@ -76,15 +76,16 @@ fn is_fixed(field: EntryField) -> bool {
     )
 }
 
-fn hint(field: EntryField) -> &'static str {
-    match field {
+fn hint(field: EntryField, year: u16) -> SharedString {
+    let text = match field {
         EntryField::Grants => "3%, 80,000, from 10%: 3%, from 20%: 4% or from 1,000,000: 5,000",
         EntryField::Due | EntryField::From | EntryField::Until => "Day.month.year",
         EntryField::ContractYear => "Four digits",
-        EntryField::Validity => "permanent or only 2026",
+        EntryField::Validity => return format!("permanent or only {year}").into(),
         EntryField::Ticket | EntryField::Comment | EntryField::Replaces => "If there is one",
         _ => "",
-    }
+    };
+    text.into()
 }
 
 /// What can be chosen for a field.
@@ -193,7 +194,7 @@ impl Form {
                 let text = text.unwrap_or_default().to_owned();
                 cx.new(|cx| {
                     InputState::new(window, cx)
-                        .placeholder(hint(field))
+                        .placeholder(hint(field, list.year()))
                         .default_value(text)
                 })
             });

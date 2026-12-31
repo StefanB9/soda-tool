@@ -26,7 +26,7 @@ pub struct SavedEntry {
     pub written: Option<(String, u32)>,
 }
 
-/// What still has to get into the workbook.
+/// What still has to get into the workbook of a year.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SavedEntries {
     /// The new conditions, oldest first.
@@ -41,6 +41,21 @@ pub struct SavedEntries {
     pub replaced: BTreeMap<String, String>,
     /// The rows to delete, because a new contract does not have them.
     pub dropped: BTreeSet<String>,
+    /// The numbers that the lists of other years give out.
+    pub elsewhere: Vec<Elsewhere>,
+}
+
+/// A number that is used in another year's workbook.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Elsewhere {
+    /// The number.
+    pub number: String,
+    /// The condition's supplier; "" if that is not known.
+    pub supplier: String,
+    /// The condition's name.
+    pub name: String,
+    /// The number of the draft that gets it, if it was signed.
+    pub draft: Option<String>,
 }
 
 /// A cell's kind and text.
@@ -73,15 +88,16 @@ fn read_change(row: &Row<'_>) -> Result<PlannedChange> {
 
 pub(crate) fn insert_changes(
     transaction: &Transaction<'_>,
+    year: u16,
     changes: &[PlannedChange],
 ) -> Result<()> {
     for change in changes {
         let (kind, value) = cell_texts(&change.new);
         transaction
             .execute(
-                "INSERT OR REPLACE INTO entry_change (condition, header, kind, value)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![change.id, change.header, kind, value],
+                "INSERT OR REPLACE INTO entry_change (year, condition, header, kind, value)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![year, change.id, change.header, kind, value],
             )
             .context(SAVE)?;
     }
@@ -89,24 +105,29 @@ pub(crate) fn insert_changes(
 }
 
 /// Forgets what was to change in a row.
-pub(crate) fn forget_row(transaction: &Transaction<'_>, id: &str) -> Result<()> {
+pub(crate) fn forget_row(transaction: &Transaction<'_>, year: u16, id: &str) -> Result<()> {
     for table in ["entry_change", "dropped_row"] {
         transaction
-            .execute(&format!("DELETE FROM {table} WHERE condition = ?1"), [id])
+            .execute(
+                &format!("DELETE FROM {table} WHERE year = ?1 AND condition = ?2"),
+                params![year, id],
+            )
             .context(SAVE)?;
     }
     Ok(())
 }
 
 impl Store {
-    /// Everything that still has to get into the workbook.
-    pub fn entries(&self) -> Result<SavedEntries> {
+    /// Everything that still has to get into the workbook of a year.
+    pub fn entries(&self, year: u16) -> Result<SavedEntries> {
         let mut saved = SavedEntries::default();
         let mut statement = self
             .connection
-            .prepare("SELECT id, origin, confirmed, file, day FROM entry ORDER BY id")
+            .prepare(
+                "SELECT id, origin, confirmed, file, day FROM entry WHERE year = ?1 ORDER BY id",
+            )
             .context(READ)?;
-        let entries = statement.query_and_then([], |row| {
+        let entries = statement.query_and_then([year], |row| {
             let file: Option<String> = row.get(3)?;
             let day: Option<u32> = row.get(4)?;
             anyhow::Ok(SavedEntry {
@@ -136,10 +157,13 @@ impl Store {
         }
         let mut statement = self
             .connection
-            .prepare("SELECT condition, header, kind, value FROM entry_change ORDER BY rowid")
+            .prepare(
+                "SELECT condition, header, kind, value FROM entry_change
+                 WHERE year = ?1 ORDER BY rowid",
+            )
             .context(READ)?;
         saved.changes = statement
-            .query_and_then([], read_change)
+            .query_and_then([year], read_change)
             .context(READ)?
             .collect::<Result<_>>()
             .context(READ)?;
@@ -152,17 +176,58 @@ impl Store {
             .context(READ)?
             .collect::<Result<_, _>>()
             .context(READ)?;
-        saved.signed = self.signed_drafts()?;
-        saved.replaced = self.replaced_rows()?;
-        saved.dropped = self.dropped_rows()?;
+        saved.signed = self.signed_drafts(year)?;
+        saved.replaced = self.replaced_rows(year)?;
+        saved.dropped = self.dropped_rows(year)?;
+        saved.elsewhere = self.elsewhere(year)?;
         Ok(saved)
     }
 
-    fn signed_drafts(&self) -> Result<Vec<SignedDraft>> {
-        self.connection
-            .prepare("SELECT draft, keeps, number, replaces FROM signed_draft ORDER BY rowid")
+    /// The numbers that the lists of other years give out. Those of signed
+    /// drafts are only known by themselves.
+    fn elsewhere(&self, year: u16) -> Result<Vec<Elsewhere>> {
+        let field = |field: EntryField| {
+            format!(
+                "ifnull((SELECT value FROM entry_field
+                     WHERE entry = entry.id AND field = '{}'), '')",
+                field.code()
+            )
+        };
+        let query = format!(
+            "SELECT {}, {}, {}, NULL FROM entry WHERE year <> ?1
+             UNION ALL
+             SELECT number, '', '', draft FROM signed_draft WHERE year <> ?1 AND number IS NOT NULL",
+            field(EntryField::Number),
+            field(EntryField::Supplier),
+            field(EntryField::Description)
+        );
+        let rows: Vec<Elsewhere> = self
+            .connection
+            .prepare(&query)
             .context(READ)?
-            .query_map([], |row| {
+            .query_map([year], |row| {
+                Ok(Elsewhere {
+                    number: row.get(0)?,
+                    supplier: row.get(1)?,
+                    name: row.get(2)?,
+                    draft: row.get(3)?,
+                })
+            })
+            .context(READ)?
+            .collect::<Result<_, _>>()
+            .context(READ)?;
+        let rows = rows.into_iter();
+        Ok(rows.filter(|own| !own.number.is_empty()).collect())
+    }
+
+    fn signed_drafts(&self, year: u16) -> Result<Vec<SignedDraft>> {
+        self.connection
+            .prepare(
+                "SELECT draft, keeps, number, replaces FROM signed_draft
+                 WHERE year = ?1 ORDER BY rowid",
+            )
+            .context(READ)?
+            .query_map([year], |row| {
                 let signing = match (row.get(1)?, row.get(2)?) {
                     (Some(id), _) => Signing::Keeps(id),
                     (None, Some(number)) => Signing::Becomes {
@@ -184,6 +249,7 @@ impl Store {
     /// Remembers that a draft was signed, with the cells that change.
     pub fn save_signed_draft(
         &mut self,
+        year: u16,
         signed: &SignedDraft,
         changes: &[PlannedChange],
     ) -> Result<()> {
@@ -195,21 +261,21 @@ impl Store {
         let transaction = self.connection.transaction().context(SAVE)?;
         transaction
             .execute(
-                "INSERT OR REPLACE INTO signed_draft VALUES (?1, ?2, ?3, ?4)",
-                params![signed.draft, keeps, number, replaces],
+                "INSERT OR REPLACE INTO signed_draft VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![year, signed.draft, keeps, number, replaces],
             )
             .context(SAVE)?;
         if let Some(id) = keeps {
             // Its row is deleted, and the draft's row gets the number.
-            forget_row(&transaction, id)?;
+            forget_row(&transaction, year, id)?;
         }
-        insert_changes(&transaction, changes)?;
+        insert_changes(&transaction, year, changes)?;
         transaction.commit().context(SAVE)
     }
 
     /// Forgets that a draft was signed, together with every listed change of
     /// the rows it concerns.
-    pub fn take_back_signed_draft(&mut self, signed: &SignedDraft) -> Result<()> {
+    pub fn take_back_signed_draft(&mut self, year: u16, signed: &SignedDraft) -> Result<()> {
         let other = match &signed.signing {
             Signing::Becomes { replaces, .. } => replaces.as_ref(),
             Signing::Keeps(_) | Signing::Cancelled => None,
@@ -217,38 +283,51 @@ impl Store {
         let transaction = self.connection.transaction().context(SAVE)?;
         for id in [Some(&signed.draft), other].into_iter().flatten() {
             transaction
-                .execute("DELETE FROM entry_change WHERE condition = ?1", [id])
+                .execute(
+                    "DELETE FROM entry_change WHERE year = ?1 AND condition = ?2",
+                    params![year, id],
+                )
                 .context(SAVE)?;
         }
         transaction
-            .execute("DELETE FROM signed_draft WHERE draft = ?1", [&signed.draft])
+            .execute(
+                "DELETE FROM signed_draft WHERE year = ?1 AND draft = ?2",
+                params![year, signed.draft],
+            )
             .context(SAVE)?;
         transaction.commit().context(SAVE)
     }
 
     /// Forgets a signed draft that is no longer in the workbook. What is
     /// still to change belongs to its new number.
-    pub fn finish_signed_draft(&mut self, signed: &SignedDraft) -> Result<()> {
+    pub fn finish_signed_draft(&mut self, year: u16, signed: &SignedDraft) -> Result<()> {
         let transaction = self.connection.transaction().context(SAVE)?;
         if let Signing::Keeps(number) | Signing::Becomes { number, .. } = &signed.signing {
             transaction
                 .execute(
-                    "UPDATE OR REPLACE entry_change SET condition = ?2 WHERE condition = ?1",
-                    [&signed.draft, number],
+                    "UPDATE OR REPLACE entry_change SET condition = ?3
+                     WHERE year = ?1 AND condition = ?2",
+                    params![year, signed.draft, number],
                 )
                 .context(SAVE)?;
         }
         transaction
-            .execute("DELETE FROM signed_draft WHERE draft = ?1", [&signed.draft])
+            .execute(
+                "DELETE FROM signed_draft WHERE year = ?1 AND draft = ?2",
+                params![year, signed.draft],
+            )
             .context(SAVE)?;
         transaction.commit().context(SAVE)
     }
 
-    /// Adds a new condition and returns its position.
-    pub fn add_entry(&mut self, origin: &str, draft: &EntryDraft) -> Result<i64> {
+    /// Adds a new condition for a year and returns its position.
+    pub fn add_entry(&mut self, year: u16, origin: &str, draft: &EntryDraft) -> Result<i64> {
         let transaction = self.connection.transaction().context(SAVE)?;
         transaction
-            .execute("INSERT INTO entry (origin) VALUES (?1)", [origin])
+            .execute(
+                "INSERT INTO entry (year, origin) VALUES (?1, ?2)",
+                params![year, origin],
+            )
             .context(SAVE)?;
         let id = transaction.last_insert_rowid();
         for (field, value) in draft.iter() {
@@ -344,20 +423,20 @@ impl Store {
 
     /// Remembers cells to change, instead of earlier changes of the same
     /// cells.
-    pub fn save_entry_changes(&mut self, changes: &[PlannedChange]) -> Result<()> {
+    pub fn save_entry_changes(&mut self, year: u16, changes: &[PlannedChange]) -> Result<()> {
         let transaction = self.connection.transaction().context(SAVE)?;
-        insert_changes(&transaction, changes)?;
+        insert_changes(&transaction, year, changes)?;
         transaction.commit().context(SAVE)
     }
 
     /// Forgets changes, because they are done or no longer wanted.
-    pub fn remove_entry_changes(&mut self, changes: &[PlannedChange]) -> Result<()> {
+    pub fn remove_entry_changes(&mut self, year: u16, changes: &[PlannedChange]) -> Result<()> {
         let transaction = self.connection.transaction().context(SAVE)?;
         for change in changes {
             transaction
                 .execute(
-                    "DELETE FROM entry_change WHERE condition = ?1 AND header = ?2",
-                    [&change.id, &change.header],
+                    "DELETE FROM entry_change WHERE year = ?1 AND condition = ?2 AND header = ?3",
+                    params![year, change.id, change.header],
                 )
                 .context(SAVE)?;
         }
@@ -379,15 +458,15 @@ mod tests {
     }
 
     fn only(store: &Store) -> Result<SavedEntry> {
-        let mut entries = store.entries()?.entries;
+        let mut entries = store.entries(2026)?.entries;
         entries.pop().context("no entry")
     }
 
     #[test]
     fn test_entries_are_kept_until_removed() -> Result<()> {
         let mut store = Store::in_memory()?;
-        assert_eq!(store.entries()?, SavedEntries::default());
-        let id = store.add_entry("acme|bonus", &draft("W-1"))?;
+        assert_eq!(store.entries(2026)?, SavedEntries::default());
+        let id = store.add_entry(2026, "acme|bonus", &draft("W-1"))?;
         let expected = SavedEntry {
             id,
             origin: "acme|bonus".to_owned(),
@@ -410,17 +489,21 @@ mod tests {
         assert_eq!(changed.draft.get(EntryField::Number), Some("W-2"));
         assert_eq!(changed.draft.get(EntryField::Source), None);
         store.remove_entry(id)?;
-        assert_eq!(store.entries()?, SavedEntries::default(), "never written");
+        assert_eq!(
+            store.entries(2026)?,
+            SavedEntries::default(),
+            "never written"
+        );
         Ok(())
     }
 
     #[test]
     fn test_numbers_stay_given_out_once_written() -> Result<()> {
         let mut store = Store::in_memory()?;
-        let id = store.add_entry("", &draft("W-1"))?;
+        let id = store.add_entry(2026, "", &draft("W-1"))?;
         store.entries_written(&[id], "a.xlsx", 20_000)?;
         store.remove_entry(id)?;
-        let saved = store.entries()?;
+        let saved = store.entries(2026)?;
         assert_eq!(saved.entries, []);
         assert_eq!(saved.given, BTreeSet::from(["W-1".to_owned()]));
         Ok(())
@@ -445,30 +528,33 @@ mod tests {
         };
         let new = signed("T-2", new);
         let other = change("W-3", "a");
-        store.save_entry_changes(std::slice::from_ref(&other))?;
-        store.save_signed_draft(&kept, &[change("T-1", "a")])?;
-        store.save_signed_draft(&new, &[change("T-2", "a"), change("W-2", "a")])?;
-        assert_eq!(store.entries()?.signed, [kept.clone(), new.clone()]);
-        assert_eq!(store.entries()?.changes.len(), 4);
-        store.take_back_signed_draft(&kept)?;
-        assert_eq!(store.entries()?.signed, std::slice::from_ref(&new));
-        assert_eq!(store.entries()?.changes.len(), 3, "without that of T-1");
-        store.finish_signed_draft(&new)?;
-        let saved = store.entries()?;
+        store.save_entry_changes(2026, std::slice::from_ref(&other))?;
+        store.save_signed_draft(2026, &kept, &[change("T-1", "a")])?;
+        store.save_signed_draft(2026, &new, &[change("T-2", "a"), change("W-2", "a")])?;
+        assert_eq!(store.entries(2026)?.signed, [kept.clone(), new.clone()]);
+        assert_eq!(store.entries(2026)?.changes.len(), 4);
+        store.take_back_signed_draft(2026, &kept)?;
+        assert_eq!(store.entries(2026)?.signed, std::slice::from_ref(&new));
+        assert_eq!(store.entries(2026)?.changes.len(), 3, "without that of T-1");
+        store.finish_signed_draft(2026, &new)?;
+        let saved = store.entries(2026)?;
         assert_eq!(saved.signed, []);
         assert_eq!(
             saved.changes,
             [other, change("W-9", "a"), change("W-2", "a")]
         );
-        store.save_signed_draft(&new, &[change("T-2", "a"), change("W-2", "a")])?;
-        store.take_back_signed_draft(&new)?;
+        store.save_signed_draft(2026, &new, &[change("T-2", "a"), change("W-2", "a")])?;
+        store.take_back_signed_draft(2026, &new)?;
         let cancelled = signed("T-3", Signing::Cancelled);
-        store.save_signed_draft(&cancelled, &[])?;
-        assert_eq!(store.entries()?.signed, std::slice::from_ref(&cancelled));
-        store.finish_signed_draft(&cancelled)?;
-        assert_eq!(store.entries()?.signed, []);
+        store.save_signed_draft(2026, &cancelled, &[])?;
+        assert_eq!(
+            store.entries(2026)?.signed,
+            std::slice::from_ref(&cancelled)
+        );
+        store.finish_signed_draft(2026, &cancelled)?;
+        assert_eq!(store.entries(2026)?.signed, []);
         let ids: Vec<String> = store
-            .entries()?
+            .entries(2026)?
             .changes
             .into_iter()
             .map(|own| own.id)
@@ -492,12 +578,58 @@ mod tests {
             change("d", EntryCell::Number(Decimal::ONE)),
             change("e", EntryCell::Share(Decimal::new(412, 4))),
         ];
-        store.save_entry_changes(&changes)?;
-        assert_eq!(store.entries()?.changes, changes);
+        store.save_entry_changes(2026, &changes)?;
+        assert_eq!(store.entries(2026)?.changes, changes);
         let other = change("a", EntryCell::Number(Decimal::new(35, 3)));
-        store.save_entry_changes(std::slice::from_ref(&other))?;
-        store.remove_entry_changes(&changes[1..])?;
-        assert_eq!(store.entries()?.changes, [other]);
+        store.save_entry_changes(2026, std::slice::from_ref(&other))?;
+        store.remove_entry_changes(2026, &changes[1..])?;
+        assert_eq!(store.entries(2026)?.changes, [other]);
+        Ok(())
+    }
+
+    #[test]
+    fn test_each_year_has_its_own_list() -> Result<()> {
+        let mut store = Store::in_memory()?;
+        let mut own = draft("W-1");
+        own.set(EntryField::Supplier, "Acme");
+        own.set(EntryField::Description, "Bonus");
+        store.add_entry(2025, "", &own)?;
+        let change = PlannedChange {
+            id: "W-2".to_owned(),
+            header: "a".to_owned(),
+            new: EntryCell::Empty,
+        };
+        store.save_entry_changes(2025, std::slice::from_ref(&change))?;
+        store.save_entry_changes(2026, std::slice::from_ref(&change))?;
+        store.save_dropped_rows(2025, &["W-3".to_owned()], &[])?;
+        store.save_replaced_rows(2025, &["W-4".to_owned()], "ABC-1", &[])?;
+        let signed = SignedDraft {
+            draft: "T-1".to_owned(),
+            signing: Signing::Becomes {
+                number: "W-5".to_owned(),
+                replaces: None,
+            },
+        };
+        store.save_signed_draft(2025, &signed, &[])?;
+        store.remove_entry_changes(2025, std::slice::from_ref(&change))?;
+        let (last, this) = (store.entries(2025)?, store.entries(2026)?);
+        assert_eq!((last.entries.len(), last.signed.len()), (1, 1));
+        assert_eq!((last.dropped.len(), last.replaced.len()), (1, 1));
+        assert_eq!((last.changes, last.elsewhere), (vec![], vec![]));
+        let elsewhere = |number: &str, supplier: &str, name: &str| Elsewhere {
+            number: number.to_owned(),
+            supplier: supplier.to_owned(),
+            name: name.to_owned(),
+            draft: (number == "W-5").then(|| "T-1".to_owned()),
+        };
+        let expected = SavedEntries {
+            changes: vec![change],
+            elsewhere: vec![elsewhere("W-1", "Acme", "Bonus"), elsewhere("W-5", "", "")],
+            ..SavedEntries::default()
+        };
+        assert_eq!(this, expected);
+        store.finish_signed_draft(2026, &signed)?;
+        assert_eq!(store.entries(2025)?.signed.len(), 1, "of another year");
         Ok(())
     }
 }

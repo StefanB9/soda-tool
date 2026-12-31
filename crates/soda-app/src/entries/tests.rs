@@ -1,4 +1,5 @@
 mod replaced;
+mod years;
 
 use anyhow::{Context, Result};
 use soda_core::{EntryCell, EntryField, Postings, Quarter, SapInvoiced};
@@ -32,7 +33,7 @@ fn drafts_book(
 ) -> Result<Result<EntryBook, String>> {
     let dir = TempDir::new(name)?;
     let path = dir.file("book.xlsx", &draft_workbook(rows, drafts)?)?;
-    Ok(open_contracts(&path, &[], pages)?.entries)
+    Ok(open_contracts(std::slice::from_ref(&path), &[], pages)?.entries)
 }
 
 /// The same with the status of each row.
@@ -43,7 +44,7 @@ fn status_book(
 ) -> Result<Result<EntryBook, String>> {
     let dir = TempDir::new(name)?;
     let path = dir.file("book.xlsx", &status_workbook(rows, drafts)?)?;
-    Ok(open_contracts(&path, &[], pages)?.entries)
+    Ok(open_contracts(std::slice::from_ref(&path), &[], pages)?.entries)
 }
 
 /// Postings of 2026 for the first row and another number.
@@ -103,15 +104,15 @@ fn test_entry_list_follows_a_row_into_the_workbook() -> Result<()> {
     // 9003 is only in SAP.
     assert_eq!(drafts[0].get(EntryField::Number), Some("WKZ-9004"));
     drafts[0].clear(EntryField::Kind);
-    let id = store.add_entry("", &drafts[0])?;
-    list.set_saved(store.entries()?);
+    let id = store.add_entry(2026, "", &drafts[0])?;
+    list.set_saved(store.entries(2026)?);
     assert_eq!(list.status(only(&list)?), EntryStatus::Unfinished(1));
     store.save_entry_fields(id, &[(EntryField::Kind, Some("Service"))])?;
-    list.set_saved(store.entries()?);
+    list.set_saved(store.entries(2026)?);
     assert_eq!(list.status(only(&list)?), EntryStatus::Unconfirmed);
     assert_eq!(list.ready().len(), 0);
     store.confirm_entry(id)?;
-    list.set_saved(store.entries()?);
+    list.set_saved(store.entries(2026)?);
     assert_eq!(list.status(only(&list)?), EntryStatus::Ready);
     // Its own number counts for others, but not for itself.
     let mut second = [draft(&list)?];
@@ -119,7 +120,7 @@ fn test_entry_list_follows_a_row_into_the_workbook() -> Result<()> {
     assert_eq!(second[0].get(EntryField::Number), Some("WKZ-9005"));
     list.fill_numbers(&mut { second.clone() }, Some(id));
     store.entries_written(&[id], "a.xlsx", 20_700)?;
-    list.set_saved(store.entries()?);
+    list.set_saved(store.entries(2026)?);
     assert_eq!(list.status(only(&list)?), EntryStatus::Written);
     let mut rows = ROWS.to_vec();
     rows.push(["WKZ-9004", "Shelf", "0.02"]);
@@ -144,9 +145,9 @@ fn test_entry_list_keeps_a_new_suppliers_numbers_together() -> Result<()> {
     let numbers = both.each_ref().map(|one| one.get(EntryField::Number));
     assert_eq!(numbers, ["WKZ-8983", "WKZ-8984"].map(Some));
     for one in &both {
-        store.add_entry("", one)?;
+        store.add_entry(2026, "", one)?;
     }
-    list.set_saved(store.entries()?);
+    list.set_saved(store.entries(2026)?);
     let mut third = [new];
     list.fill_numbers(&mut third, None);
     // 8981 is the first free one, but 8985 follows the others.
@@ -190,14 +191,14 @@ fn test_entry_list_lets_a_condition_keep_a_number() -> Result<()> {
     assert_eq!(list.was_invoiced("WKZ-9002"), Some(false));
     let mut own = over(&list, "WKZ-9002", "Shelf")?;
     own.set(EntryField::Replaces, "WKZ-9002");
-    let id = store.add_entry("", &own)?;
-    list.set_saved(store.entries()?);
+    let id = store.add_entry(2026, "", &own)?;
+    list.set_saved(store.entries(2026)?);
     assert_eq!(list.status(only(&list)?), EntryStatus::Unconfirmed);
     assert!(list.is_taken("WKZ-9002"));
 
     // A second one cannot have it too.
-    let second = store.add_entry("", &over(&list, "WKZ-9002", "Fair")?)?;
-    list.set_saved(store.entries()?);
+    let second = store.add_entry(2026, "", &over(&list, "WKZ-9002", "Fair")?)?;
+    list.set_saved(store.entries(2026)?);
     let check = list.check(list.entry(second).context("no entry")?);
     assert_eq!(
         check.problems,
@@ -208,7 +209,7 @@ fn test_entry_list_lets_a_condition_keep_a_number() -> Result<()> {
     // The workbook has the number all along, but not the terms.
     store.confirm_entry(id)?;
     store.entries_written(&[id], "a.xlsx", 20_700)?;
-    list.set_saved(store.entries()?);
+    list.set_saved(store.entries(2026)?);
     assert_eq!(list.status(only(&list)?), EntryStatus::Written);
     Ok(())
 }
@@ -218,7 +219,7 @@ fn test_entry_list_offers_numbers_without_postings_by_name_only() -> Result<()> 
     let mut store = Store::in_memory()?;
     let list = EntryList::open(book("entry-list-offer", &ROWS)?, &mut store)?;
     assert_eq!(list.was_invoiced("WKZ-9001"), None);
-    let id = store.add_entry("", &over(&list, "", ROWS[1][1])?)?;
+    let id = store.add_entry(2026, "", &over(&list, "", ROWS[1][1])?)?;
     let offered = |store: &mut Store| -> Result<Vec<String>> {
         let list = EntryList::open(book("entry-list-offer-2", &ROWS)?, store)?;
         let entry = list.entry(id).context("no entry")?;
@@ -241,8 +242,8 @@ fn test_entry_list_warns_about_invoiced_rows() -> Result<()> {
     let mut drafts = [draft(&list)?];
     list.fill_numbers(&mut drafts, None);
     drafts[0].set(EntryField::Replaces, "WKZ-9001");
-    let id = store.add_entry("acme|shelf", &drafts[0])?;
-    list.set_saved(store.entries()?);
+    let id = store.add_entry(2026, "acme|shelf", &drafts[0])?;
+    list.set_saved(store.entries(2026)?);
     assert_eq!(list.check(only(&list)?).hints.len(), 1);
     assert_eq!(list.replacing("WKZ-9001"), Some(id));
     assert_eq!(list.replacing("WKZ-9002"), None);
@@ -261,9 +262,9 @@ fn test_entry_list_forgets_changes_that_are_done() -> Result<()> {
     };
     let open = change("Discount level 1", EntryCell::Share(Decimal::new(1, 2)));
     let done = change("Invoicing", EntryCell::Text("quarterly".to_owned()));
-    store.save_entry_changes(&[open.clone(), done])?;
+    store.save_entry_changes(2026, &[open.clone(), done])?;
     let list = EntryList::open(book("entry-list-changes", &ROWS)?, &mut store)?;
-    assert_eq!(store.entries()?.changes, [open]);
+    assert_eq!(store.entries(2026)?.changes, [open]);
     let changes = list.changes();
     assert!(list.has_changes(&changes));
     let change = changes.first().context("no change")?;
@@ -280,8 +281,8 @@ fn sign(list: &mut EntryList, store: &mut Store, draft: &str, signing: Signing) 
     let book = list.book().map_err(|error| anyhow::anyhow!("{error}"))?;
     let changes = book.sign(&signed, None, 20_700, list.invoiced());
     let changes: Vec<PlannedChange> = changes.iter().map(PlannedChange::from).collect();
-    store.save_signed_draft(&signed, &changes)?;
-    list.set_saved(store.entries()?);
+    store.save_signed_draft(2026, &signed, &changes)?;
+    list.set_saved(store.entries(2026)?);
     Ok(())
 }
 
@@ -348,8 +349,8 @@ fn test_entry_list_knows_cancelled_rows() -> Result<()> {
         .map_err(|error| anyhow::anyhow!("{error}"))?
         .cancel("WKZ-9001", 20_700);
     let cancel: Vec<PlannedChange> = cancel.iter().map(PlannedChange::from).collect();
-    store.save_entry_changes(&cancel)?;
-    list.set_saved(store.entries()?);
+    store.save_entry_changes(2026, &cancel)?;
+    list.set_saved(store.entries(2026)?);
     assert!(list.is_taken("WKZ-9001") && !list.is_taken("WKZ-9002"));
     Ok(())
 }
@@ -376,10 +377,10 @@ fn test_write_entries_keeps_earlier_files() -> Result<()> {
     let dir = TempDir::new("write-entries")?;
     let folder = dir.file("x", b"")?;
     let folder = folder.parent().context("no folder")?;
-    let first = write_entries(order.day, &bytes, folder)?;
-    let second = write_entries(order.day, &bytes, folder)?;
+    let first = write_entries(2026, order.day, &bytes, folder)?;
+    let second = write_entries(2026, order.day, &bytes, folder)?;
     assert!(
-        first.ends_with("New_conditions_2026-09-04.xlsx"),
+        first.ends_with("New_conditions_2026_2026-09-04.xlsx"),
         "{first:?}"
     );
     assert_ne!(first, second);

@@ -175,7 +175,7 @@ impl TicketsPage {
         let (list, today) = (self.list(cx), self.today);
         let saved = list.saved();
         let order = OverviewOrder {
-            lines: list.overview(self.entry_list(cx), today.quarter),
+            lines: list.overview(&self.entry_lists(cx), today.quarter),
             checkers: saved.checkers.clone(),
             quarter: today.quarter,
             exported: saved.export_file.as_ref().map(|(_, day)| *day),

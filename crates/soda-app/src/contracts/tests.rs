@@ -17,7 +17,7 @@ fn list(rows: &[[&str; 3]], decisions: ContractDecisions) -> Result<ContractList
     let book = dir.file("book.xlsx", &contract_book(rows)?)?;
     let contract = dir.file("acme.pdf", &pdf(CONTRACT)?)?;
     let broken = dir.file("broken.pdf", b"no PDF")?;
-    let opened = open_contracts(&book, &[contract, broken], pages)?;
+    let opened = open_contracts(std::slice::from_ref(&book), &[contract, broken], pages)?;
     Ok(ContractList::new(opened, decisions))
 }
 

@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 21] = [
+pub(crate) const STEPS: [&str; 22] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -519,6 +519,86 @@ pub(crate) const STEPS: [&str; 21] = [
         PRIMARY KEY (file, value, label)
     ) STRICT;
 ",
+    // Each year has its own workbook. Everything before was for 2026.
+    "
+    ALTER TABLE entry ADD COLUMN year INTEGER NOT NULL DEFAULT 2026;
+    ALTER TABLE entry_change RENAME TO old_entry_change;
+    CREATE TABLE entry_change (
+        year INTEGER NOT NULL,
+        condition TEXT NOT NULL,
+        header TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        value TEXT NOT NULL,
+        PRIMARY KEY (year, condition, header)
+    ) STRICT;
+    INSERT INTO entry_change SELECT 2026, condition, header, kind, value
+        FROM old_entry_change ORDER BY rowid;
+    DROP TABLE old_entry_change;
+    ALTER TABLE signed_draft RENAME TO old_signed_draft;
+    CREATE TABLE signed_draft (
+        year INTEGER NOT NULL,
+        draft TEXT NOT NULL,
+        keeps TEXT,
+        number TEXT,
+        replaces TEXT,
+        PRIMARY KEY (year, draft),
+        CHECK (keeps IS NULL OR number IS NULL)
+    ) STRICT;
+    INSERT INTO signed_draft SELECT 2026, draft, keeps, number, replaces
+        FROM old_signed_draft ORDER BY rowid;
+    DROP TABLE old_signed_draft;
+    ALTER TABLE replaced_row RENAME TO old_replaced_row;
+    CREATE TABLE replaced_row (
+        year INTEGER NOT NULL,
+        condition TEXT NOT NULL,
+        ticket TEXT NOT NULL,
+        PRIMARY KEY (year, condition)
+    ) STRICT;
+    INSERT INTO replaced_row SELECT 2026, condition, ticket FROM old_replaced_row;
+    DROP TABLE old_replaced_row;
+    ALTER TABLE dropped_row RENAME TO old_dropped_row;
+    CREATE TABLE dropped_row (
+        year INTEGER NOT NULL,
+        condition TEXT NOT NULL,
+        PRIMARY KEY (year, condition)
+    ) STRICT;
+    INSERT INTO dropped_row SELECT 2026, condition FROM old_dropped_row;
+    DROP TABLE old_dropped_row;
+    ALTER TABLE contract_row RENAME TO old_contract_row;
+    CREATE TABLE contract_row (
+        year INTEGER NOT NULL,
+        condition TEXT NOT NULL,
+        member TEXT NOT NULL,
+        PRIMARY KEY (year, condition, member)
+    ) STRICT;
+    INSERT INTO contract_row SELECT 2026, condition, member FROM old_contract_row;
+    DROP TABLE old_contract_row;
+    ALTER TABLE contract_note RENAME TO old_contract_note;
+    CREATE TABLE contract_note (
+        year INTEGER NOT NULL,
+        finding TEXT NOT NULL,
+        note TEXT NOT NULL,
+        day INTEGER NOT NULL,
+        PRIMARY KEY (year, finding)
+    ) STRICT;
+    INSERT INTO contract_note SELECT 2026, finding, note, day FROM old_contract_note;
+    DROP TABLE old_contract_note;
+    -- What is known about a ticket in the workbook of a year.
+    CREATE TABLE ticket_year (
+        ticket TEXT NOT NULL,
+        year INTEGER NOT NULL,
+        -- Whether the last workbook of the year had rows for it.
+        had_rows INTEGER,
+        entered INTEGER,
+        -- 1 if the user or the contract says that the year needs rows.
+        needed INTEGER NOT NULL,
+        PRIMARY KEY (ticket, year)
+    ) STRICT;
+    INSERT INTO ticket_year
+        SELECT key, 2026, had_rows, iif(had_rows = 1, entered, NULL), 0
+        FROM ticket WHERE had_rows IS NOT NULL;
+    ALTER TABLE ticket DROP COLUMN had_rows;
+",
 ];
 
 /// Brings the database to the current format, or leaves it as it is.
@@ -698,6 +778,45 @@ mod tests {
         connection.pragma_update(None, "user_version", 99)?;
         let error = migrate(&mut connection).err().context("it was accepted")?;
         assert_eq!(error.downcast_ref(), Some(&StoreError::Newer(99)));
+        Ok(())
+    }
+
+    #[test]
+    fn test_migrate_puts_what_was_listed_into_2026() -> Result<()> {
+        const BEFORE: usize = 21;
+        let mut connection = Connection::open_in_memory()?;
+        for step in STEPS.iter().take(BEFORE) {
+            connection.execute_batch(step)?;
+        }
+        connection.execute_batch(
+            "INSERT INTO entry (origin) VALUES ('a');
+             INSERT INTO entry_change VALUES ('W-2', 'a', 'empty', ''), ('W-1', 'a', 'empty', '');
+             INSERT INTO signed_draft VALUES ('T-1', 'W-1', NULL, NULL);
+             INSERT INTO replaced_row VALUES ('W-3', 'ABC-1');
+             INSERT INTO dropped_row VALUES ('W-4');
+             INSERT INTO contract_row VALUES ('bonus', 'W-1');
+             INSERT INTO contract_note VALUES ('b', 'agreed', 7);
+             INSERT INTO ticket (key, entered, had_rows)
+                 VALUES ('ABC-1', 5, 1), ('ABC-2', 6, 0), ('ABC-3', NULL, NULL);
+             PRAGMA user_version = 21;",
+        )?;
+        migrate(&mut connection)?;
+        let store = Store { connection };
+        let saved = store.entries(2026)?;
+        let changes: Vec<_> = saved.changes.iter().map(|own| own.id.as_str()).collect();
+        assert_eq!(changes, ["W-2", "W-1"], "in the same order");
+        assert_eq!((saved.entries.len(), saved.signed.len()), (1, 1));
+        assert_eq!((saved.replaced.len(), saved.dropped.len()), (1, 1));
+        let decisions = store.contract_decisions(2026)?;
+        assert_eq!((decisions.choices.len(), decisions.notes.len()), (1, 1));
+        let tickets = store.tickets()?.tickets;
+        let years = |key: &str| {
+            let own = tickets.get(key).and_then(|own| own.years.get(&2026));
+            own.map(|own| (own.had_rows, own.entered, own.is_needed))
+        };
+        assert_eq!(years("ABC-1"), Some((Some(true), Some(5), false)));
+        assert_eq!(years("ABC-2"), Some((Some(false), None, false)));
+        assert_eq!(years("ABC-3"), None);
         Ok(())
     }
 }

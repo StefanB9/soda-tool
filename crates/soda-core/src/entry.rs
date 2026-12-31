@@ -17,6 +17,7 @@ mod suppliers;
 #[cfg(test)]
 mod tests;
 mod uses;
+mod years;
 
 use std::{
     collections::BTreeMap,
@@ -34,6 +35,7 @@ pub use self::{
     sheets::{EntryFile, entry_file},
     sign::{SignedDraft, Signing},
     span::Span,
+    years::read_workbook_year,
 };
 use crate::{calendar::day_text, contract::Offer, ticket::TicketLinks};
 

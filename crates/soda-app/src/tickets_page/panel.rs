@@ -21,7 +21,7 @@ use crate::{
     panel::line,
     text,
     ticket_link::ticket_link,
-    tickets::{Ticket, open_drafts, step_text},
+    tickets::{Ticket, open_drafts, steps_text},
 };
 
 /// How many differing checks are shown at once.
@@ -49,6 +49,10 @@ fn explanation(todo: Todo) -> &'static str {
             "You said that there is nothing to enter, but it has rows in the workbook or under \
              \"New rows\". Take that back or delete the rows."
         }
+        Todo::OpenWorkbook => {
+            "The app knows from before that the year has rows. Choose its workbook on the first \
+             page too."
+        }
         Todo::Done(Finished::NoEntry(_)) => "It has nothing for the workbook.",
         Todo::Done(Finished::Cancelled) => "It was cancelled, and no draft is left.",
         Todo::Done(Finished::Checked) => "Its rows were checked.",
@@ -66,10 +70,10 @@ fn check_text(check: &TicketCheck) -> String {
 impl TicketsPage {
     pub(super) fn panel(&self, cx: &Context<Self>) -> Div {
         let muted = cx.theme().muted_foreground;
-        let entries = self.entry_list(cx);
+        let entries = self.entry_lists(cx);
         let list = self.list(cx);
         let ticket = self.selected.as_ref();
-        let Some(ticket) = ticket.and_then(|key| list.ticket(key, entries)) else {
+        let Some(ticket) = ticket.and_then(|key| list.ticket(key, &entries)) else {
             return div()
                 .p_4()
                 .text_color(muted)
@@ -100,10 +104,11 @@ impl TicketsPage {
                     .id("tickets-step")
                     .test_support()
                     .gap_1()
-                    .child(div().text_base().child(step_text(ticket.todo)))
+                    .child(div().text_base().child(steps_text(&ticket.steps)))
                     .child(div().text_color(muted).child(explanation(ticket.todo))),
             )
-            .child(self.steps(&ticket, entries, cx))
+            .children(self.years_part(&ticket, &entries, cx))
+            .child(self.steps(&ticket, &entries, cx))
             .child(
                 own().child(
                     div()
@@ -118,7 +123,7 @@ impl TicketsPage {
     }
 
     /// The buttons for the next step.
-    fn steps(&self, ticket: &Ticket<'_>, entries: &EntryList, cx: &Context<Self>) -> Div {
+    fn steps(&self, ticket: &Ticket<'_>, entries: &[EntryList], cx: &Context<Self>) -> Div {
         let enter = |is_first: bool| {
             let mut contract = Button::new("tickets-contract").label("Enter from its contract…");
             let mut row = Button::new("tickets-enter").label("Empty row");
@@ -127,26 +132,15 @@ impl TicketsPage {
             } else {
                 row = row.label("Another empty row");
             }
+            // An empty row does not say for which year it is.
+            let has_place = Self::place_to_enter(ticket, entries).is_some();
+            let row = has_place
+                .then(|| row.on_click(cx.listener(|this, _, window, cx| this.enter(window, cx))));
             h_flex()
                 .gap_2()
                 .flex_wrap()
                 .child(contract.on_click(cx.listener(|this, _, _, cx| this.enter_contract(cx))))
-                .child(row.on_click(cx.listener(|this, _, window, cx| this.enter(window, cx))))
-        };
-        let drafts = || {
-            let drafts = open_drafts(ticket, entries).enumerate();
-            let drafts = drafts.map(|(place, row)| {
-                let id = row.id.clone();
-                h_flex().child(
-                    Button::new(("tickets-draft", place))
-                        .primary()
-                        .label(format!("Open {} · {}", row.id, row.description))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_draft(&id, window, cx);
-                        })),
-                )
-            });
-            v_flex().gap_2().children(drafts)
+                .children(row)
         };
         let decide = || {
             h_flex()
@@ -182,7 +176,7 @@ impl TicketsPage {
                 .gap_2()
                 .child(enter(true))
                 .child(self.no_entry(ticket, cx)),
-            Todo::NowSigned => drafts(),
+            Todo::NowSigned => Self::draft_buttons(ticket, entries, cx),
             Todo::SignedOrCancelled => v_flex()
                 .gap_2()
                 .child(decide())
@@ -206,7 +200,7 @@ impl TicketsPage {
                 .child(enter(false)),
             Todo::Answer => self.answers(cx),
             Todo::AwaitSignature | Todo::Check => enter(false),
-            Todo::TooEarly => self.no_entry(ticket, cx),
+            Todo::TooEarly | Todo::OpenWorkbook => self.no_entry(ticket, cx),
             Todo::HasRows => self.take_back(cx),
             Todo::Done(Finished::NoEntry(_)) => v_flex()
                 .gap_2()
@@ -215,6 +209,28 @@ impl TicketsPage {
             Todo::Done(_) => div(),
         };
         v_flex().gap_2().child(steps).children(again)
+    }
+
+    /// Leads to the drafts that are signed now.
+    fn draft_buttons(ticket: &Ticket<'_>, entries: &[EntryList], cx: &Context<Self>) -> Div {
+        let drafts = open_drafts(ticket, entries).into_iter().enumerate();
+        let drafts = drafts.map(|(place, (year, row))| {
+            let id = row.id.clone();
+            let of_year = if entries.len() > 1 {
+                format!(" · {year}")
+            } else {
+                String::new()
+            };
+            h_flex().child(
+                Button::new(("tickets-draft", place))
+                    .primary()
+                    .label(format!("Open {} · {}{of_year}", row.id, row.description))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_draft(year, &id, window, cx);
+                    })),
+            )
+        });
+        v_flex().gap_2().children(drafts)
     }
 
     fn answers(&self, cx: &Context<Self>) -> Div {
@@ -324,7 +340,7 @@ impl TicketsPage {
                 text::day(day),
             )
         });
-        let purchaser = self.list(cx).purchaser(ticket.rows);
+        let purchaser = self.list(cx).purchaser(ticket);
         let purchaser = (!purchaser.is_empty()).then(|| line("Purchaser", purchaser));
         v_flex()
             .gap_1()
@@ -336,18 +352,22 @@ impl TicketsPage {
     /// The ticket's rows in the workbook.
     fn rows(ticket: &Ticket<'_>, cx: &Context<Self>) -> Div {
         let muted = cx.theme().muted_foreground;
-        let rows = ticket.rows.iter().map(|row| {
-            let state = if row.is_signed { "signed" } else { "draft" };
-            line(
-                format!("Row {}, {state}", row.row),
-                format!("{} · {}", row.id, row.description),
-            )
+        let years = ticket.rows.iter().map(|(year, rows)| {
+            let lines = rows.iter().map(|row| {
+                let state = if row.is_signed { "signed" } else { "draft" };
+                line(
+                    format!("Row {}, {state}", row.row),
+                    format!("{} · {}", row.id, row.description),
+                )
+            });
+            let title = format!("In the workbook of {year}");
+            v_flex()
+                .gap_1()
+                .child(div().text_color(muted).child(title))
+                .children(lines)
+                .child(line(format!("Value {year}"), value(rows)))
         });
-        v_flex()
-            .gap_1()
-            .child(div().text_color(muted).child("In the workbook"))
-            .children(rows)
-            .child(line("Value this year", value(ticket)))
+        v_flex().gap_3().children(years)
     }
 
     /// The checks of a file that differ from those known.

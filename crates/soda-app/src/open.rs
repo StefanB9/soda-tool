@@ -32,7 +32,7 @@ use crate::{
     outputs::OutputList,
     reporting::open_reporting,
     text,
-    tickets::files::{OpenedTickets, open_tickets},
+    tickets::files::{OpenedTickets, open_all_tickets},
 };
 
 /// The files were read; [`OpenScreen::take_ready`] has them.
@@ -54,8 +54,8 @@ pub(crate) enum Ready {
     Accruals(PathBuf, Box<OpenedAccruals>),
     /// A workbook's conditions and the contracts to compare them with.
     Contracts(Box<OpenedContracts>),
-    /// The rows of a workbook with tickets.
-    Tickets(Box<OpenedTickets>),
+    /// The rows with tickets of one or two workbooks, the oldest first.
+    Tickets(Vec<OpenedTickets>),
     /// The suppliers of a workbook that report.
     Reporting(Reporting),
 }
@@ -86,6 +86,7 @@ enum Work {
 #[derive(Debug, Clone, Copy)]
 enum Choice {
     Workbook,
+    LastYear,
     Result,
     Reports,
     Postings,
@@ -99,6 +100,8 @@ pub(crate) struct OpenScreen {
     /// The years the query can be copied for, the likelier one first.
     years: Vec<u16>,
     workbook: Option<PathBuf>,
+    /// The workbook of another year, for tickets and new conditions.
+    last_year: Option<PathBuf>,
     result: Option<PathBuf>,
     reports: Vec<PathBuf>,
     /// The file with the SAP postings that was loaded last, and its last day.
@@ -133,6 +136,7 @@ impl OpenScreen {
             today,
             years,
             workbook: None,
+            last_year: None,
             result: None,
             reports: Vec::new(),
             working: None,
@@ -229,6 +233,7 @@ impl OpenScreen {
                     this.error = None;
                     match choice {
                         Choice::Workbook => this.workbook = paths.into_iter().next(),
+                        Choice::LastYear => this.last_year = paths.into_iter().next(),
                         Choice::Result => this.result = paths.into_iter().next(),
                         // More of them can be in another folder.
                         Choice::Reports => {
@@ -362,20 +367,30 @@ impl OpenScreen {
         });
     }
 
+    /// The workbooks that tickets and new conditions need; none without the
+    /// first one.
+    fn workbooks(&self) -> Vec<PathBuf> {
+        let first = self.workbook.iter();
+        let books = first.chain(self.last_year.iter().filter(|_| self.workbook.is_some()));
+        books.cloned().collect()
+    }
+
     fn contracts(&mut self, contracts: Vec<PathBuf>, cx: &mut Context<Self>) {
-        let Some(workbook) = self.workbook.clone() else {
+        let workbooks = self.workbooks();
+        if workbooks.is_empty() {
             return;
-        };
+        }
         self.start(Work::Contracts, cx, move || {
-            let opened = open_contracts(&workbook, &contracts, read_pages)?;
+            let opened = open_contracts(&workbooks, &contracts, read_pages)?;
             Ok(Ready::Contracts(Box::new(opened)))
         });
     }
 
     fn tickets(&mut self, cx: &mut Context<Self>) {
-        if let Some(workbook) = self.workbook.clone() {
+        let workbooks = self.workbooks();
+        if !workbooks.is_empty() {
             self.start(Work::Tickets, cx, move || {
-                open_tickets(&workbook).map(|opened| Ready::Tickets(Box::new(opened)))
+                open_all_tickets(&workbooks).map(Ready::Tickets)
             });
         }
     }

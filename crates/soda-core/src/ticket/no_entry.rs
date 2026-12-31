@@ -45,7 +45,7 @@ impl TicketNotes {
         self.relevant = reason.map(|_| false);
         if reason.is_some() {
             self.entered.get_or_insert(day);
-        } else if self.had_rows != Some(true) {
+        } else if !self.years.values().any(|own| own.had_rows == Some(true)) {
             self.entered = None;
         }
     }

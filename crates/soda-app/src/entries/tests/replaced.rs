@@ -23,7 +23,7 @@ fn test_replaceable_rows_wait_for_the_drafts() -> Result<()> {
     let mut new = draft(&list)?;
     new.set(EntryField::Signed, "no");
     new.set(EntryField::Validity, "only 2026");
-    let id = store.add_entry("", &new)?;
+    let id = store.add_entry(2026, "", &new)?;
     let list = EntryList::open(book("replace-only", &ROWS)?, &mut store)?;
     assert_eq!(names(&list.replaceable("Acme"))[..2], own, "one year");
     store.save_entry_fields(id, &[(EntryField::Validity, Some("permanent"))])?;
@@ -34,7 +34,7 @@ fn test_replaceable_rows_wait_for_the_drafts() -> Result<()> {
     let list = EntryList::open(book("replace-one", &ROWS)?, &mut store)?;
     let rows = names(&list.replaceable("Acme"));
     assert!(rows.iter().all(|(id, _)| id != "WKZ-9001"));
-    assert_eq!(store.entries()?.replaced.len(), 1, "until it is done");
+    assert_eq!(store.entries(2026)?.replaced.len(), 1, "until it is done");
     Ok(())
 }
 
@@ -72,7 +72,7 @@ fn test_replaced_rows_count_again_after_the_last_draft() -> Result<()> {
     assert_eq!(list.left_improbable("Acme").len(), 0);
     let decided = list.signed().last().context("nothing")?.clone();
     list.take_back(&decided, &mut store)?;
-    list.set_saved(store.entries()?);
+    list.set_saved(store.entries(2026)?);
     assert_eq!(status(&list), [""; 0]);
     assert_eq!(list.left_improbable("Acme").len(), 1);
     let done = EntryList::open(book("again-5", &ROWS)?, &mut store)?;
@@ -132,7 +132,7 @@ fn test_rows_of_other_contracts_are_not_suggested() -> Result<()> {
         ];
         let dir = TempDir::new(ticket)?;
         let path = dir.file("book.xlsx", &ticket_workbook(&rows)?)?;
-        let book = open_contracts(&path, &[], pages)?.entries;
+        let book = open_contracts(std::slice::from_ref(&path), &[], pages)?.entries;
         let list = EntryList::open(book, &mut store)?;
         let ids = BTreeSet::from(["WKZ-9002".to_owned()]);
         let dropped = list.dropped("Acme", Some(&ids));

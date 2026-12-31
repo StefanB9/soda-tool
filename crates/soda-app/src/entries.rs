@@ -4,8 +4,12 @@ pub(crate) mod files;
 mod replaced;
 #[cfg(test)]
 pub(crate) mod tests;
+mod years;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use anyhow::Result;
 use rust_decimal::Decimal;
@@ -47,19 +51,26 @@ pub(crate) enum EntryStatus {
     InWorkbook,
 }
 
-/// The new conditions and the cells to change.
+/// The new conditions and the cells to change in the workbook of a year.
 #[derive(Debug, Clone)]
 pub(crate) struct EntryList {
-    book: Result<EntryBook, String>,
-    sap: Option<SapFile>,
+    book: Result<Arc<EntryBook>, String>,
+    /// The workbook of the other year, if both are open.
+    other: Option<Arc<EntryBook>>,
+    sap: Option<Arc<SapFile>>,
     /// The conditions with postings of the workbook's year.
-    invoiced: BTreeSet<String>,
+    invoiced: Arc<BTreeSet<String>>,
     saved: SavedEntries,
 }
 
+/// The year of a workbook; 0 if it cannot be used.
+fn year_of(book: &Result<EntryBook, String>) -> u16 {
+    book.as_ref().map_or(0, EntryBook::year)
+}
+
 impl EntryList {
-    /// Reads what is saved. Changes that the workbook already has are
-    /// forgotten.
+    /// Reads what is saved for the workbook's year. Changes that the workbook
+    /// already has are forgotten.
     pub(crate) fn open(book: Result<EntryBook, String>, store: &mut Store) -> Result<Self> {
         let sap = store.sap()?;
         let mut sums: BTreeMap<&str, Decimal> = BTreeMap::new();
@@ -73,10 +84,11 @@ impl EntryList {
         let invoiced = sums.into_iter().filter(|(_, sum)| !sum.is_zero());
         let invoiced = invoiced.map(|(id, _)| id.to_owned()).collect();
         let mut list = Self {
-            book,
-            sap,
-            invoiced,
-            saved: store.entries()?,
+            saved: store.entries(year_of(&book))?,
+            book: book.map(Arc::new),
+            other: None,
+            sap: sap.map(Arc::new),
+            invoiced: Arc::new(invoiced),
         };
         list.finish_signed(store)?;
         let is_done = |plan: &&PlannedChange| {
@@ -85,8 +97,8 @@ impl EntryList {
         };
         let done: Vec<PlannedChange> = list.saved.changes.iter().filter(is_done).cloned().collect();
         if !done.is_empty() {
-            store.remove_entry_changes(&done)?;
-            list.saved = store.entries()?;
+            store.remove_entry_changes(list.year(), &done)?;
+            list.saved = store.entries(list.year())?;
         }
         list.finish_replaced(store)?;
         Ok(list)
@@ -109,10 +121,10 @@ impl EntryList {
         };
         let done: Vec<_> = self.saved.signed.iter().filter(is_done).cloned().collect();
         for one in &done {
-            store.finish_signed_draft(one)?;
+            store.finish_signed_draft(book.year(), one)?;
         }
         if !done.is_empty() {
-            self.saved = store.entries()?;
+            self.saved = store.entries(self.year())?;
         }
         Ok(())
     }
@@ -124,7 +136,7 @@ impl EntryList {
 
     /// What the workbook knows, or why it cannot be used.
     pub(crate) fn book(&self) -> Result<&EntryBook, &str> {
-        self.book.as_ref().map_err(String::as_str)
+        self.book.as_deref().map_err(String::as_str)
     }
 
     /// Why no free number can be suggested.
@@ -158,7 +170,7 @@ impl EntryList {
 
     /// The drafts of the workbook from top to bottom.
     pub(crate) fn drafts(&self) -> Vec<&EntryRow> {
-        self.book.iter().flat_map(EntryBook::drafts).collect()
+        self.book.iter().flat_map(|book| book.drafts()).collect()
     }
 
     /// The position of a draft of the workbook.
@@ -232,7 +244,7 @@ impl EntryList {
     /// The conditions with postings of the workbook's year; `None` without a
     /// file of them.
     pub(crate) fn invoiced(&self) -> Option<&BTreeSet<String>> {
-        self.sap.as_ref().map(|_| &self.invoiced)
+        self.sap.as_ref().map(|_| self.invoiced.as_ref())
     }
 
     /// Why a condition cannot get another kind yet, if it `changes`.
@@ -274,7 +286,8 @@ impl EntryList {
     pub(crate) fn number_problem(&self, draft: &str, number: &str) -> Option<EntryProblem> {
         // A row that already had a number keeps it.
         let book = self.book.as_ref().ok().filter(|_| draft != number)?;
-        book.number_problem(number, &self.numbers(None))
+        let supplier = book.supplier_with(draft).unwrap_or_default();
+        book.number_problem(number, &self.numbers(None, Some((number, supplier))))
     }
 
     /// A number for a draft that was signed, if the app can know which ones
@@ -284,8 +297,13 @@ impl EntryList {
             return Some(draft.to_owned());
         }
         let book = self.book.as_ref().ok()?;
+        // The other year's workbook or list can have it already.
+        let same = self.signed_elsewhere(draft);
+        if same.is_some() {
+            return same;
+        }
         let is_known = self.no_numbers().is_none();
-        is_known.then(|| book.signed_number(draft, &self.numbers(None)))?
+        is_known.then(|| book.signed_number(draft, &self.numbers(None, None)))?
     }
 
     /// What the user should know before a draft is signed.
@@ -352,9 +370,10 @@ impl EntryList {
         changes.all(|change| self.saved.changes.contains(&change))
     }
 
-    /// Every number that is used, apart from that of one new condition.
-    fn numbers(&self, without: Option<i64>) -> Numbers {
-        let book = self.book.iter().flat_map(EntryBook::numbers);
+    /// Every number that is used, apart from that of one new condition. A
+    /// `shared` number with its supplier can be used in the other year.
+    fn numbers(&self, without: Option<i64>, shared: Option<(&str, &str)>) -> Numbers {
+        let book = self.book.iter().flat_map(|book| book.numbers());
         let sap = self.sap.iter().flat_map(|file| &file.postings.numbers);
         let others = self.saved.entries.iter();
         let others = others.filter(|entry| Some(entry.id) != without);
@@ -364,9 +383,19 @@ impl EntryList {
             Signing::Becomes { number, .. } => Some(number),
             Signing::Keeps(_) | Signing::Cancelled => None,
         });
-        let known = sap.chain(&self.saved.given).chain(signed);
-        let known = known.map(String::as_str);
-        Numbers::new(book.chain(known).chain(others))
+        let elsewhere = self.saved.elsewhere.iter().map(|own| &own.number);
+        let known = sap.chain(&self.saved.given).chain(elsewhere);
+        let other = self.other.iter().flat_map(|book| book.numbers());
+        let mut numbers = Numbers::new(other.chain(known.map(String::as_str)));
+        if let Some((number, supplier)) = shared
+            && self.is_shared(number, supplier)
+        {
+            numbers.remove(number);
+        }
+        for own in book.chain(signed.map(String::as_str)).chain(others) {
+            numbers.add(own);
+        }
+        numbers
     }
 
     /// Gives drafts a free number, if the app can know which ones are free.
@@ -375,7 +404,7 @@ impl EntryList {
             let others = self.saved.entries.iter();
             let others = others.filter(|entry| Some(entry.id) != without);
             let others: Vec<_> = others.map(|entry| &entry.draft).collect();
-            book.fill_numbers(drafts, &self.numbers(without), &others);
+            book.fill_numbers(drafts, &self.numbers(without, None), &others);
         }
     }
 
@@ -384,7 +413,9 @@ impl EntryList {
         let Ok(book) = &self.book else {
             return EntryCheck::default();
         };
-        let mut numbers = self.numbers(Some(entry.id));
+        let get = |field| entry.draft.get(field).unwrap_or_default();
+        let shared = (get(EntryField::Number), get(EntryField::Supplier));
+        let mut numbers = self.numbers(Some(entry.id), Some(shared));
         let Some(row) = self.taken_over(entry) else {
             return book.check(&entry.draft, &numbers, &self.invoiced);
         };
@@ -404,7 +435,7 @@ impl EntryList {
     pub(crate) fn status(&self, entry: &SavedEntry) -> EntryStatus {
         if entry.written.is_some() {
             let number = entry.draft.get(EntryField::Number);
-            let mut numbers = self.book.iter().flat_map(EntryBook::numbers);
+            let mut numbers = self.book.iter().flat_map(|book| book.numbers());
             // An overwritten row had the number before.
             let is_open = number == entry.draft.get(EntryField::Replaces)
                 && self

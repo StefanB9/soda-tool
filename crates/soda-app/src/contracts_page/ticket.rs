@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 use gpui_kit::{
-    Context, Div, ParentElement, Styled,
+    Context, Div, ParentElement, Styled, Window,
     component::{ActiveTheme, h_flex},
     div,
 };
@@ -14,7 +14,12 @@ use crate::{no_entry::no_entry_buttons, ticket_link::ticket_link};
 
 impl ContractsPage {
     /// New rows get this ticket.
-    pub(crate) fn set_ticket(&mut self, ticket: Option<String>) -> Result<()> {
+    pub(crate) fn set_ticket(
+        &mut self,
+        ticket: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
         self.ticket = match ticket {
             Some(key) => {
                 let notes = self.store.borrow().tickets()?.tickets.remove(&key);
@@ -22,6 +27,7 @@ impl ContractsPage {
             }
             None => None,
         };
+        self.show_only_year(window, cx);
         Ok(())
     }
 
@@ -60,11 +66,21 @@ impl ContractsPage {
     }
 
     fn set_no_entry(&mut self, reason: Option<NoEntry>, cx: &mut Context<Self>) {
+        let day = self.today.day;
+        self.change_ticket(|notes| notes.set_no_entry(reason, day), cx);
+    }
+
+    /// Changes what is known about the ticket.
+    pub(super) fn change_ticket(
+        &mut self,
+        change: impl FnOnce(&mut TicketNotes),
+        cx: &mut Context<Self>,
+    ) {
         let Some((key, notes)) = &mut self.ticket else {
             return;
         };
         let mut changed: TicketNotes = notes.clone();
-        changed.set_no_entry(reason, self.today.day);
+        change(&mut changed);
         let saved = self
             .store
             .borrow_mut()

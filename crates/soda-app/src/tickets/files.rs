@@ -11,7 +11,7 @@ use anyhow::{Context, Result, ensure};
 use soda_core::{
     CONDITIONS, EntryBook, EntryCell, ExportedTicket, Grid, OVERVIEW_HEAD, Overview, Quarter,
     TicketLinks, TicketRow, Value, date, read_entry_book, read_overview, read_ticket_export,
-    read_ticket_links, read_ticket_rows, tickets_of,
+    read_ticket_links, read_ticket_rows, read_workbook_year, tickets_of,
 };
 use soda_excel::{NewCell, NewSheet, Workbook, new_workbook, save_new};
 
@@ -19,6 +19,7 @@ use crate::{
     entries::files::new_cell,
     outputs::files::free_name,
     sheet::{known_suppliers, sheet},
+    years::read_years,
 };
 
 /// The sheet with the manual figures.
@@ -31,6 +32,8 @@ const PURCHASERS: &str = "Purchaser Match";
 /// What the workbook says.
 #[derive(Debug, Clone)]
 pub(crate) struct OpenedTickets {
+    /// Its year; 0 if that cannot be read.
+    pub(crate) year: u16,
     /// Its rows with tickets.
     pub(crate) rows: Vec<TicketRow>,
     /// Where the tickets are.
@@ -61,6 +64,7 @@ pub(crate) fn open_tickets(path: &Path) -> Result<OpenedTickets> {
         let entries = sheet(&workbook, FIGURES)
             .and_then(|figures| Ok(read_entry_book(&conditions, &figures)?));
         Ok(OpenedTickets {
+            year: read_workbook_year(&conditions).unwrap_or_default(),
             rows: read_ticket_rows(&conditions)?,
             links: read_ticket_links(&conditions),
             entries: entries
@@ -69,6 +73,13 @@ pub(crate) fn open_tickets(path: &Path) -> Result<OpenedTickets> {
         })
     };
     read().with_context(|| format!("cannot use {}", path.display()))
+}
+
+/// Opens one or two workbooks; the oldest comes first.
+pub(crate) fn open_all_tickets(paths: &[PathBuf]) -> Result<Vec<OpenedTickets>> {
+    let mut opened = read_years(paths, |path| open_tickets(path), |book| book.year)?;
+    opened.sort_by_key(|book| book.year);
+    Ok(opened)
 }
 
 /// Reads the export of the ticket system from its first sheet.

@@ -224,7 +224,11 @@ impl EntriesView {
             let is_open = own.id() != signed.draft && list.signed_as(own.id()).is_none();
             is_open && own.get(EntryField::Supplier) == supplier
         });
-        let saved = self.store.borrow_mut().save_signed_draft(&signed, &changes);
+        let year = book.year();
+        let saved = self
+            .store
+            .borrow_mut()
+            .save_signed_draft(year, &signed, &changes);
         let is_saved = saved.is_ok();
         self.saved(saved, cx);
         if let Some(next) = next.filter(|_| is_saved) {

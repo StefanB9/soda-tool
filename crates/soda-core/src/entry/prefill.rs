@@ -180,7 +180,7 @@ impl EntryBook {
     }
 
     /// The part of the workbook's year in which a contract is valid.
-    fn period(&self, contract: &Contract) -> (String, String) {
+    pub(super) fn period(&self, contract: &Contract) -> (String, String) {
         let (first, last) = (day(self.year, 1, 1), day(self.year, 12, 31));
         let within = |day: &u32| first <= Some(*day) && Some(*day) <= last;
         let from = contract.from.filter(within).or(first);

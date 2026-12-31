@@ -78,11 +78,11 @@ impl OpenScreen {
                 "open-postings",
                 [].as_slice(),
             ),
-            Choice::Workbook | Choice::Contracts => (
+            Choice::Workbook | Choice::LastYear | Choice::Contracts => (
                 "5",
                 "Workbook copy",
-                "A copy of the master file. It stays unchanged: filling writes a new copy, and \
-                 checking and calculating only read it.",
+                "A copy of the master file. It stays unchanged. Add last year's copy to work on \
+                 tickets and new conditions of both years.",
                 "open-workbook",
                 self.workbook.as_slice(),
             ),
@@ -133,14 +133,42 @@ impl OpenScreen {
                         })),
                 )
             });
+        let is_workbook = matches!(choice, Choice::Workbook);
+        let buttons = buttons.children(is_workbook.then(|| self.last_year_buttons(cx)));
+        let last_year = self.last_year.as_deref().filter(|_| is_workbook);
+        let last_year = last_year.map(|path| format!("Last year: {}", files::file_name(path)));
         // Long names stay below the buttons.
         let action = v_flex().gap_1().child(buttons).child(
             v_flex()
                 .text_color(color)
                 .when(names.is_empty(), |list| list.child("No file chosen"))
-                .children(names.into_iter().map(|name| div().truncate().child(name))),
+                .children(names.into_iter().map(|name| div().truncate().child(name)))
+                .children(last_year.map(|name| div().truncate().child(name))),
         );
         step(number, title, text, action, cx)
+    }
+}
+
+impl OpenScreen {
+    /// The second workbook, which only tickets and new conditions use.
+    fn last_year_buttons(&self, cx: &mut Context<Self>) -> Div {
+        let remove = self.last_year.is_some().then(|| {
+            Button::new("open-last-year-remove")
+                .ghost()
+                .label("Remove")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.last_year = None;
+                    cx.notify();
+                }))
+        });
+        h_flex()
+            .gap_1()
+            .child(
+                Button::new("open-last-year")
+                    .label("Last year's…")
+                    .on_click(cx.listener(|_, _, _, cx| Self::choose(Choice::LastYear, cx))),
+            )
+            .children(remove)
     }
 }
 

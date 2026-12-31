@@ -171,9 +171,9 @@ impl EntryList {
             draft: draft.to_owned(),
             signing: Signing::Cancelled,
         };
-        store.remove_entry_changes(&undone)?;
-        store.save_signed_draft(&cancelled, &changes)?;
-        self.saved = store.entries()?;
+        store.remove_entry_changes(self.year(), &undone)?;
+        store.save_signed_draft(self.year(), &cancelled, &changes)?;
+        self.saved = store.entries(self.year())?;
         Ok(())
     }
 
@@ -182,9 +182,9 @@ impl EntryList {
         if let (Ok(book), Signing::Cancelled) = (&self.book, &signed.signing) {
             let rows = self.returning(&signed.draft).into_iter();
             let changes: Vec<_> = rows.flat_map(|id| planned(&book.count_again(id))).collect();
-            store.remove_entry_changes(&changes)?;
+            store.remove_entry_changes(self.year(), &changes)?;
         }
-        store.take_back_signed_draft(signed)
+        store.take_back_signed_draft(self.year(), signed)
     }
 
     /// The rows that stay improbable although a draft was cancelled, because
@@ -211,7 +211,7 @@ impl EntryList {
         let books = self.book.iter();
         let changes = books.flat_map(|book| ids.iter().flat_map(|id| book.make_improbable(id)));
         let changes: Vec<CellChange> = changes.collect();
-        store.save_replaced_rows(ids, ticket, &planned(&changes))
+        store.save_replaced_rows(self.year(), ids, ticket, &planned(&changes))
     }
 
     /// Lists what becomes of rows on a day.
@@ -227,7 +227,7 @@ impl EntryList {
         let changes =
             books.flat_map(|book| with(RowEnd::Cancelled).flat_map(|(id, _)| book.cancel(id, day)));
         let changes: Vec<CellChange> = changes.collect();
-        store.save_dropped_rows(&deleted, &planned(&changes))
+        store.save_dropped_rows(self.year(), &deleted, &planned(&changes))
     }
 
     /// Forgets rows that are gone or count again.
@@ -243,9 +243,9 @@ impl EntryList {
             .cloned()
             .collect();
         if !gone.is_empty() || !done.is_empty() {
-            store.forget_dropped_rows(&gone)?;
-            store.forget_replaced_rows(&done)?;
-            self.saved = store.entries()?;
+            store.forget_dropped_rows(self.year(), &gone)?;
+            store.forget_replaced_rows(self.year(), &done)?;
+            self.saved = store.entries(self.year())?;
         }
         Ok(())
     }

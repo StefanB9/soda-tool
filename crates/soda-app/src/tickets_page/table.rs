@@ -11,12 +11,13 @@ use gpui_kit::{
     div,
 };
 use rust_decimal::Decimal;
+use soda_core::TicketRow;
 
 use crate::{
     entries::EntryList,
     text,
     ticket_link::ticket_link,
-    tickets::{Ticket, TicketList, TicketTab, step_text},
+    tickets::{Ticket, TicketList, TicketTab, steps_text},
 };
 
 /// The columns with their widths.
@@ -26,7 +27,7 @@ const COLUMNS: [(&str, f32); 6] = [
     ("Summary", 260.),
     ("Status", 130.),
     ("Rows", 60.),
-    ("To do", 190.),
+    ("To do", 250.),
 ];
 
 struct Line {
@@ -49,7 +50,7 @@ fn line(ticket: &Ticket<'_>) -> Line {
         exported.map_or_else(String::new, |ticket| text(ticket).clone())
     };
     let status = exported.map_or_else(|| "Not in the export".to_owned(), |own| own.status.clone());
-    let rows = ticket.rows.len();
+    let rows = ticket.count();
     let texts = [
         ticket.key.to_owned(),
         own(|ticket| &ticket.supplier),
@@ -60,7 +61,7 @@ fn line(ticket: &Ticket<'_>) -> Line {
         } else {
             rows.to_string()
         },
-        step_text(ticket.todo).to_owned(),
+        steps_text(&ticket.steps),
     ];
     Line {
         key: ticket.key.to_owned(),
@@ -70,7 +71,7 @@ fn line(ticket: &Ticket<'_>) -> Line {
 }
 
 impl Lines {
-    pub(super) fn new(list: TicketList, entries: &EntryList) -> Self {
+    pub(super) fn new(list: TicketList, entries: &[EntryList]) -> Self {
         let mut lines = Self {
             list,
             all: Vec::new(),
@@ -81,14 +82,14 @@ impl Lines {
         lines
     }
 
-    pub(super) fn refresh(&mut self, entries: &EntryList) {
+    pub(super) fn refresh(&mut self, entries: &[EntryList]) {
         self.all = self.list.tickets(entries).iter().map(line).collect();
         let shown = self.all.iter().enumerate();
         let shown = shown.filter(|(_, line)| line.tab == self.tab);
         self.shown = shown.map(|(index, _)| index).collect();
     }
 
-    pub(super) fn show(&mut self, tab: TicketTab, entries: &EntryList) {
+    pub(super) fn show(&mut self, tab: TicketTab, entries: &[EntryList]) {
         self.tab = tab;
         self.refresh(entries);
     }
@@ -192,8 +193,8 @@ impl TableDelegate for Lines {
     }
 }
 
-/// What the rows of a ticket are expected to bring.
-pub(super) fn value(ticket: &Ticket<'_>) -> String {
-    let sum: Decimal = ticket.rows.iter().map(|row| row.value).sum();
+/// What rows are expected to bring.
+pub(super) fn value(rows: &[TicketRow]) -> String {
+    let sum: Decimal = rows.iter().map(|row| row.value).sum();
     text::amount(sum)
 }

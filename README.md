@@ -34,6 +34,7 @@ Excel master workbook and does not replace it.
 2. Start `Baking SODA.exe`. It needs no installation.
 3. Choose the files on the first page. Only the workbook copy is always needed; SAP postings are
    needed for reliable accruals and for free condition numbers.
+   Last year's workbook is optional: tickets and new conditions then cover both years.
 4. Click the step you need. The app says what it needs from you.
 5. Open written files in Excel and check them before they go anywhere.
 

@@ -64,6 +64,7 @@ impl ContractsPage {
                     .label("← Files")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Closed))),
             )
+            .children(self.year_switch(cx))
             .child(
                 h_flex()
                     .gap_1()

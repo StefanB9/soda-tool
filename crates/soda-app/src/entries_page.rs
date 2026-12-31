@@ -6,13 +6,14 @@ mod replaced;
 mod sign;
 mod table;
 mod write;
+mod years;
 
 use std::path::PathBuf;
 
 use anyhow::Result;
 use gpui_kit::{
     AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    SharedString, Styled, Subscription, Window,
+    SharedString, Styled, Subscription, WeakEntity, Window,
     base::TestSupportExt,
     component::{
         ActiveTheme, Disableable, Selectable,
@@ -27,8 +28,8 @@ use gpui_kit::{
 use soda_core::{CellChange, EntryDraft, EntryField, PlannedChange};
 use tracing::error;
 
-pub(crate) use self::sign::SignedContract;
 use self::{form::Form, replaced::Choices, sign::SignForm, table::Lines};
+pub(crate) use self::{sign::SignedContract, years::ForYears};
 use crate::{
     app::{SharedStore, Today},
     entries::{EntryItem, EntryList},
@@ -58,6 +59,8 @@ pub(crate) struct EntriesView {
     choices: Choices,
     message: Option<Message>,
     writing: bool,
+    /// The list of the other year, if both workbooks are open.
+    other: Option<WeakEntity<Self>>,
     _selection: Subscription,
 }
 
@@ -95,6 +98,7 @@ impl EntriesView {
             choices: Choices::default(),
             message: None,
             writing: false,
+            other: None,
             _selection: selection,
         }
     }
@@ -156,18 +160,27 @@ impl EntriesView {
     pub(crate) fn add(
         &mut self,
         entries: Vec<(String, EntryDraft)>,
+        years: &ForYears,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let (origins, mut drafts): (Vec<_>, Vec<_>) = entries.into_iter().unzip();
         let list = self.list(cx);
         list.reuse_numbers(&mut drafts);
+        list.share_numbers(&mut drafts);
         list.fill_numbers(&mut drafts, None);
+        let year = list.year();
+        let other = self.for_other_year(&origins, &drafts, years, cx);
         let added = {
             let mut store = self.store.borrow_mut();
             let both = origins.iter().zip(&drafts);
-            both.map(|(origin, draft)| store.add_entry(origin, draft))
-                .collect::<Result<Vec<_>>>()
+            let added = both.map(|(origin, draft)| store.add_entry(year, origin, draft));
+            added.collect::<Result<Vec<_>>>().and_then(|added| {
+                for (year, origin, draft) in &other {
+                    store.add_entry(*year, origin, draft)?;
+                }
+                Ok(added)
+            })
         };
         let first = added.as_ref().ok().and_then(|added| added.first().copied());
         self.saved(added.map(|_| ()), cx);
@@ -184,7 +197,8 @@ impl EntriesView {
     /// Lists cells to change.
     pub(crate) fn add_changes(&mut self, changes: &[CellChange], cx: &mut Context<Self>) {
         let changes: Vec<PlannedChange> = changes.iter().map(PlannedChange::from).collect();
-        let saved = self.store.borrow_mut().save_entry_changes(&changes);
+        let year = self.list(cx).year();
+        let saved = self.store.borrow_mut().save_entry_changes(year, &changes);
         self.saved(saved, cx);
     }
 
@@ -218,19 +232,22 @@ impl EntriesView {
     }
 
     fn remove(&mut self, item: EntryItem, cx: &mut Context<Self>) {
+        let year = self.list(cx).year();
         let removed = match item {
             EntryItem::Entry(id) => self.store.borrow_mut().remove_entry(id),
             EntryItem::Change(index) => {
                 let Some(change) = self.list(cx).change(index).cloned() else {
                     return;
                 };
-                self.store.borrow_mut().remove_entry_changes(&[change])
+                self.store
+                    .borrow_mut()
+                    .remove_entry_changes(year, &[change])
             }
             EntryItem::Dropped(index) => {
                 let Some(id) = self.list(cx).dropped_ids().nth(index).map(str::to_owned) else {
                     return;
                 };
-                self.store.borrow_mut().forget_dropped_rows(&[id])
+                self.store.borrow_mut().forget_dropped_rows(year, &[id])
             }
             // Those are taken back.
             EntryItem::Signed(_) | EntryItem::Draft(_) => return,
@@ -243,9 +260,11 @@ impl EntriesView {
 
     /// Shows what the database has after a change.
     fn saved(&mut self, result: Result<()>, cx: &mut Context<Self>) {
-        match result.and_then(|()| self.store.borrow().entries()) {
+        let year = self.list(cx).year();
+        match result.and_then(|()| self.store.borrow().entries(year)) {
             Ok(saved) => {
                 self.message = None;
+                self.renew_other(cx);
                 self.table.update(cx, |table, cx| {
                     table.delegate_mut().set_saved(saved);
                     cx.notify();
@@ -333,7 +352,7 @@ impl Render for EntriesView {
                     .on_click(cx.listener(|this, _, window, cx| {
                         let draft = this.list(cx).book().map(|book| book.empty_draft(""));
                         let draft = draft.unwrap_or_default();
-                        this.add(vec![(String::new(), draft)], window, cx);
+                        this.add(vec![(String::new(), draft)], &ForYears::Shown, window, cx);
                     })),
             )
             .child(

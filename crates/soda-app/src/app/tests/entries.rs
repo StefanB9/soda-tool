@@ -19,7 +19,7 @@ impl Harness<'_> {
     pub(super) fn new_rows(&mut self) -> Result<Entity<EntriesView>> {
         self.cx.update(|cx| match &self.soda.read(cx).screen {
             Screen::Contracts(page, _) => Ok(page.read(cx).entries().clone()),
-            Screen::Tickets(page, _) => Ok(page.read(cx).entries().clone()),
+            Screen::Tickets(page, _) => page.read(cx).entries().cloned().context("no list"),
             _ => bail!("not on the contracts page"),
         })
     }
@@ -96,7 +96,7 @@ fn new_rows_get_into_a_file(cx: &mut TestAppContext) -> Result<()> {
     app.cx.run_until_parked();
     assert!(app.shows("entries-written")?);
     assert_eq!(app.draft()?.1, EntryStatus::Written);
-    let file = std::fs::read(folder.join("New_conditions_2026-09-04.xlsx"))?;
+    let file = std::fs::read(folder.join("New_conditions_2026_2026-09-04.xlsx"))?;
     let file = Workbook::open(file)?;
     let value = |sheet: &str, row, column| -> Result<Option<StoredValue>> {
         let cells = file.cells(sheet)?;

@@ -12,6 +12,8 @@ belongs in `target/`: `cargo clean` empties it.
 - `window/supplement.ps1`: enters two supplementary agreements with the same title.
 - `window/annex.ps1`: enters conditions of an agreement with an annex and of several in
   one file, and goes back to the contract.
+- `window/two-years.ps1`: compares a contract with the workbooks of two years and shows tickets
+  with rows in either of them.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\window\drafts.ps1 -Exe <soda.exe> -Out <folder> `

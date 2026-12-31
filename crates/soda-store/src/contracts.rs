@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
+use rusqlite::params;
 use soda_core::{ColumnChoices, ContractChoices};
 
 use crate::Store;
@@ -35,8 +36,8 @@ pub struct ContractDecisions {
 }
 
 impl Store {
-    /// Everything that was decided about contracts.
-    pub fn contract_decisions(&self) -> Result<ContractDecisions> {
+    /// Everything that was decided about contracts and the workbook of a year.
+    pub fn contract_decisions(&self, year: u16) -> Result<ContractDecisions> {
         let mut decisions = ContractDecisions::default();
         let mut statement = self
             .connection
@@ -49,9 +50,9 @@ impl Store {
         }
         let mut statement = self
             .connection
-            .prepare("SELECT condition, member FROM contract_row")
+            .prepare("SELECT condition, member FROM contract_row WHERE year = ?1")
             .context(READ)?;
-        let mut rows = statement.query([]).context(READ)?;
+        let mut rows = statement.query([year]).context(READ)?;
         while let Some(row) = rows.next().context(READ)? {
             let condition = row.get(0).context(READ)?;
             let member = row.get(1).context(READ)?;
@@ -60,9 +61,9 @@ impl Store {
         }
         let mut statement = self
             .connection
-            .prepare("SELECT finding, note, day FROM contract_note")
+            .prepare("SELECT finding, note, day FROM contract_note WHERE year = ?1")
             .context(READ)?;
-        let mut rows = statement.query([]).context(READ)?;
+        let mut rows = statement.query([year]).context(READ)?;
         while let Some(row) = rows.next().context(READ)? {
             let finding = row.get(0).context(READ)?;
             let note = ContractNote {
@@ -144,18 +145,22 @@ impl Store {
     /// Remembers the rows of a condition; none lets the app look again.
     pub fn save_contract_rows(
         &mut self,
+        year: u16,
         condition: &str,
         members: &BTreeSet<String>,
     ) -> Result<()> {
         let transaction = self.connection.transaction().context(SAVE)?;
         transaction
-            .execute("DELETE FROM contract_row WHERE condition = ?1", [condition])
+            .execute(
+                "DELETE FROM contract_row WHERE year = ?1 AND condition = ?2",
+                params![year, condition],
+            )
             .context(SAVE)?;
         for member in members {
             transaction
                 .execute(
-                    "INSERT INTO contract_row (condition, member) VALUES (?1, ?2)",
-                    [condition, member],
+                    "INSERT INTO contract_row (year, condition, member) VALUES (?1, ?2, ?3)",
+                    params![year, condition, member],
                 )
                 .context(SAVE)?;
         }
@@ -163,20 +168,24 @@ impl Store {
     }
 
     /// Remembers why a difference is fine.
-    pub fn save_contract_note(&self, finding: &str, note: &ContractNote) -> Result<()> {
+    pub fn save_contract_note(&self, year: u16, finding: &str, note: &ContractNote) -> Result<()> {
         self.connection
             .execute(
-                "INSERT OR REPLACE INTO contract_note (finding, note, day) VALUES (?1, ?2, ?3)",
-                (finding, &note.note, note.day),
+                "INSERT OR REPLACE INTO contract_note (year, finding, note, day)
+                 VALUES (?1, ?2, ?3, ?4)",
+                (year, finding, &note.note, note.day),
             )
             .context(SAVE)?;
         Ok(())
     }
 
     /// Forgets that a difference is fine.
-    pub fn forget_contract_note(&self, finding: &str) -> Result<()> {
+    pub fn forget_contract_note(&self, year: u16, finding: &str) -> Result<()> {
         self.connection
-            .execute("DELETE FROM contract_note WHERE finding = ?1", [finding])
+            .execute(
+                "DELETE FROM contract_note WHERE year = ?1 AND finding = ?2",
+                params![year, finding],
+            )
             .context(SAVE)?;
         Ok(())
     }
@@ -193,7 +202,7 @@ mod tests {
             store.save_contract_signed(file, false)?;
         }
         store.save_contract_signed("a.pdf", true)?;
-        let unsigned = store.contract_decisions()?.unsigned;
+        let unsigned = store.contract_decisions(2026)?.unsigned;
         assert_eq!(unsigned, BTreeSet::from(["b.pdf".to_owned()]));
         Ok(())
     }
@@ -219,38 +228,41 @@ mod tests {
                 ColumnChoices::from([("promo".to_owned(), labels(&["UK"]))]),
             ),
         ]);
-        assert_eq!(store.contract_decisions()?.columns, expected);
+        assert_eq!(store.contract_decisions(2026)?.columns, expected);
         Ok(())
     }
 
     #[test]
     fn test_contract_decisions_are_kept_and_replaced() -> Result<()> {
         let mut store = Store::in_memory()?;
-        assert_eq!(store.contract_decisions()?, ContractDecisions::default());
+        assert_eq!(
+            store.contract_decisions(2026)?,
+            ContractDecisions::default()
+        );
         store.save_contract_supplier("Acme on Sea", "Bolt")?;
         store.save_contract_supplier("Acme on Sea", "Acme")?;
         let members = |members: &[&str]| -> BTreeSet<String> {
             members.iter().map(ToString::to_string).collect()
         };
-        store.save_contract_rows("bonus", &members(&["W-1"]))?;
-        store.save_contract_rows("bonus", &members(&["W-2", "W-3"]))?;
-        store.save_contract_rows("promo", &members(&["W-1"]))?;
-        store.save_contract_rows("promo", &BTreeSet::new())?;
+        store.save_contract_rows(2026, "bonus", &members(&["W-1"]))?;
+        store.save_contract_rows(2026, "bonus", &members(&["W-2", "W-3"]))?;
+        store.save_contract_rows(2026, "promo", &members(&["W-1"]))?;
+        store.save_contract_rows(2026, "promo", &BTreeSet::new())?;
         let note = |note: &str| ContractNote {
             note: note.to_owned(),
             day: 20_000,
         };
-        store.save_contract_note("a", &note("agreed"))?;
-        store.save_contract_note("a", &note("agreed by mail"))?;
-        store.save_contract_note("b", &note("later"))?;
-        store.forget_contract_note("b")?;
+        store.save_contract_note(2026, "a", &note("agreed"))?;
+        store.save_contract_note(2026, "a", &note("agreed by mail"))?;
+        store.save_contract_note(2026, "b", &note("later"))?;
+        store.forget_contract_note(2026, "b")?;
         let expected = ContractDecisions {
             suppliers: BTreeMap::from([("Acme on Sea".to_owned(), "Acme".to_owned())]),
             choices: BTreeMap::from([("bonus".to_owned(), members(&["W-2", "W-3"]))]),
             notes: BTreeMap::from([("a".to_owned(), note("agreed by mail"))]),
             ..ContractDecisions::default()
         };
-        assert_eq!(store.contract_decisions()?, expected);
+        assert_eq!(store.contract_decisions(2026)?, expected);
         Ok(())
     }
 }

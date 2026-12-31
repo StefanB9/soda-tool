@@ -7,6 +7,7 @@ mod panel;
 mod supplier;
 mod table;
 mod ticket;
+mod years;
 
 use std::collections::BTreeSet;
 
@@ -68,6 +69,10 @@ pub(crate) struct ContractsPage {
     table: Entity<TableState<Items>>,
     /// What has to be entered.
     entries: Entity<EntriesView>,
+    /// The same for the other year, if both workbooks are open.
+    other: Option<(ContractList, Entity<EntriesView>)>,
+    /// The years that the user chose for the contract shown.
+    chosen: Option<Vec<u16>>,
     shows_entries: bool,
     supplier: ChoiceState,
     /// Another row for the selected condition.
@@ -81,16 +86,17 @@ pub(crate) struct ContractsPage {
     new_supplier: Option<NewSupplier>,
     /// The ticket that the contracts belong to and what is known about it.
     ticket: Option<(String, TicketNotes)>,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<Closed> for ContractsPage {}
 
 impl ContractsPage {
-    /// The first of some contracts.
+    /// The first of some contracts next to a workbook, and maybe to that of
+    /// the year before.
     pub(crate) fn new(
-        list: ContractList,
-        entries: EntryList,
+        (list, entries): (ContractList, EntryList),
+        year_before: Option<(ContractList, EntryList)>,
         store: &SharedStore,
         today: Today,
         window: &mut Window,
@@ -99,6 +105,13 @@ impl ContractsPage {
         let (supplier, supplier_chosen) = Self::supplier_choice(&list, window, cx);
         let shows_entries = list.files().is_empty();
         let entries = cx.new(|cx| EntriesView::new(entries, store, today, window, cx));
+        let other = year_before.map(|(list, entries)| {
+            let entries = cx.new(|cx| EntriesView::new(entries, store, today, window, cx));
+            (list, entries)
+        });
+        if let Some((_, last)) = &other {
+            EntriesView::link(&[last.clone(), entries.clone()], cx);
+        }
         let table = cx.new(|cx| {
             TableState::new(Items::new(list), window, cx)
                 .col_movable(false)
@@ -106,7 +119,7 @@ impl ContractsPage {
                 .sortable(false)
         });
         let note = cx.new(|cx| InputState::new(window, cx).placeholder("Why is this fine?"));
-        let subscriptions = [
+        let mut subscriptions = vec![
             // The header counts them.
             cx.observe(&entries, |_, _, cx| cx.notify()),
             cx.subscribe_in(&table, window, |this, table, event, window, cx| {
@@ -123,11 +136,16 @@ impl ContractsPage {
                 }
             }),
         ];
+        if let Some((_, last)) = &other {
+            subscriptions.push(cx.observe(last, |_, _, cx| cx.notify()));
+        }
         Self {
             store: store.clone(),
             today,
             table,
             entries,
+            other,
+            chosen: None,
             shows_entries,
             supplier,
             row: None,
@@ -270,6 +288,8 @@ impl ContractsPage {
             items.refresh();
         });
         self.renew_supplier(window, cx);
+        self.chosen = None;
+        self.show_only_year(window, cx);
     }
 
     /// Remembers whether the contract shown is signed.
@@ -317,7 +337,11 @@ impl ContractsPage {
         let Some(key) = key.map(|condition| condition.key.clone()) else {
             return;
         };
-        let saved = self.store.borrow_mut().save_contract_rows(&key, members);
+        let year = self.list(cx).year();
+        let saved = self
+            .store
+            .borrow_mut()
+            .save_contract_rows(year, &key, members);
         self.changed(saved, cx);
         // The user sees at once what the row says.
         self.select(ContractItem::Condition(index), window, cx);
@@ -332,18 +356,20 @@ impl ContractsPage {
         if note.note.is_empty() {
             return;
         }
+        let year = self.list(cx).year();
         let saved = self
             .findings(index, cx)
             .iter()
-            .try_for_each(|key| self.store.borrow().save_contract_note(key, &note));
+            .try_for_each(|key| self.store.borrow().save_contract_note(year, key, &note));
         self.changed(saved, cx);
     }
 
     fn undo(&mut self, index: usize, cx: &mut Context<Self>) {
+        let year = self.list(cx).year();
         let undone = self
             .findings(index, cx)
             .iter()
-            .try_for_each(|key| self.store.borrow().forget_contract_note(key));
+            .try_for_each(|key| self.store.borrow().forget_contract_note(year, key));
         self.changed(undone, cx);
     }
 
@@ -356,7 +382,8 @@ impl ContractsPage {
 
     /// Shows what the database has after a change.
     fn changed(&mut self, result: Result<()>, cx: &mut Context<Self>) {
-        match result.and_then(|()| self.store.borrow().contract_decisions()) {
+        let year = self.list(cx).year();
+        match result.and_then(|()| self.store.borrow().contract_decisions(year)) {
             Ok(decisions) => {
                 self.error = None;
                 self.change_table(cx, |items| {
@@ -393,7 +420,10 @@ impl Render for ContractsPage {
             let entries = div().flex_1().min_h_0().child(self.entries.clone());
             return page.child(entries);
         }
-        let page = page.child(self.files(cx)).children(self.ticket_line(cx));
+        let page = page
+            .child(self.files(cx))
+            .children(self.ticket_line(cx))
+            .children(self.years_line(cx));
         let list = self.list(cx);
         let Some(contract) = list.contract().cloned() else {
             let problem = list.problem().unwrap_or("no contract was chosen");
