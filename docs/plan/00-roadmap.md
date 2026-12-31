@@ -36,6 +36,7 @@ recalculates the conditions and builds the SAP output. It does not replace the w
 | 14. Replaced rows | Old rows do not count next to a draft; signed drafts take their numbers, dropped rows are cancelled or deleted ([plan](14-replaced-rows.md)) | The same rows are chosen as by hand |
 | 15. Contract reading | Values count for the right columns, which can be chosen by hand; forecasts are skipped ([plan](15-contract-reading.md)) | Real contracts give the rows entered by hand |
 | 16. Annex agreements | Agreements with an annex, German ones and awards are read; a button leads back to the contract ([plan](16-annex-agreements.md)) | Real agreements give the rows entered by hand |
+| 17. Two years | Tickets and new conditions for the workbooks of this year and last year ([plan](17-two-years.md)) | Tickets with rows in last year's workbook only are found, and nothing changes for this year's |
 
 If stage 1 fails, work stops until the approach is agreed again: every other stage depends on it.
 Each stage gets its own approved plan before it is built, and ends with exact manual test steps.
