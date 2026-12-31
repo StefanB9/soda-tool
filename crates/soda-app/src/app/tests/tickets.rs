@@ -17,7 +17,7 @@ impl Harness<'_> {
         self.click("open-tickets")
     }
 
-    fn tickets_page(&mut self) -> Result<Entity<TicketsPage>> {
+    pub(super) fn tickets_page(&mut self) -> Result<Entity<TicketsPage>> {
         self.cx.update(|cx| match &self.soda.read(cx).screen {
             Screen::Tickets(page, _) => Ok(page.clone()),
             _ => bail!("not on the tickets page"),
@@ -25,13 +25,13 @@ impl Harness<'_> {
     }
 
     /// The tickets in one of the lists.
-    fn tickets(&mut self, tab: usize) -> Result<Vec<String>> {
+    pub(super) fn tickets(&mut self, tab: usize) -> Result<Vec<String>> {
         self.click(("tickets-tab", tab))?;
         let page = self.tickets_page()?;
         Ok(self.cx.update(|cx| page.read(cx).shown(cx)))
     }
 
-    fn show_ticket(&mut self, key: &str) -> Result<()> {
+    pub(super) fn show_ticket(&mut self, key: &str) -> Result<()> {
         let page = self.tickets_page()?;
         self.cx.update_window(self.window, |_, window, cx| {
             page.update(cx, |page, cx| page.show(key, window, cx));
@@ -41,7 +41,7 @@ impl Harness<'_> {
     }
 
     /// Loads the export and takes over the tracking file.
-    fn track(&mut self) -> Result<()> {
+    pub(super) fn track(&mut self) -> Result<()> {
         let export = self.dir.file("export.xlsx", &export_file()?)?;
         let tracking = self.dir.file("tracking.xlsx", &tracking_file()?)?;
         self.choose("tickets-export", export)?;

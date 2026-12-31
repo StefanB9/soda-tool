@@ -9,13 +9,14 @@ use std::{
 use anyhow::{Context, Result, anyhow};
 use soda_core::{
     CONDITIONS, Contract, ContractBook, ContractPage, EntryBook, read_contract_book,
-    read_contracts, read_entry_book,
+    read_contracts, read_entry_book, read_workbook_year,
 };
 use soda_excel::Workbook;
 
 use crate::{
     files::file_name,
     sheet::{known_suppliers, sheet},
+    years::read_years,
 };
 
 /// The sheet with the manual figures.
@@ -32,25 +33,41 @@ pub(crate) struct ContractFile {
     pub(crate) contract: Result<Contract, String>,
 }
 
+/// A workbook next to contracts.
+#[derive(Debug, Clone)]
+struct ConditionBook {
+    year: u16,
+    book: ContractBook,
+    entries: Result<EntryBook, String>,
+}
+
 /// The opened files.
 #[derive(Debug, Clone)]
 pub(crate) struct OpenedContracts {
+    /// The workbook's year; 0 if that cannot be read.
+    pub(crate) year: u16,
     /// The workbook's conditions.
     pub(crate) book: ContractBook,
     /// The contracts.
     pub(crate) files: Vec<ContractFile>,
     /// What new conditions need, or why they cannot be entered.
     pub(crate) entries: Result<EntryBook, String>,
+    /// The same contracts next to the workbook of the year before.
+    pub(crate) last: Option<Box<Self>>,
 }
 
-/// Opens a workbook and contracts; `pages` gives the text of a PDF.
+/// Opens one or two workbooks and contracts; `pages` gives the text of a PDF.
 pub(crate) fn open_contracts(
-    workbook: &Path,
+    workbooks: &[PathBuf],
     contracts: &[PathBuf],
     pages: impl Fn(&Path) -> Result<Vec<ContractPage>> + Sync,
 ) -> Result<OpenedContracts> {
-    let (book, entries) =
-        read_book(workbook).with_context(|| format!("cannot use {}", workbook.display()))?;
+    let mut books = read_years(
+        workbooks,
+        |path| read_book(path).with_context(|| format!("cannot use {}", path.display())),
+        |book| book.year,
+    )?;
+    books.sort_by_key(|book| book.year);
     let read = |path: &PathBuf| -> Vec<ContractFile> {
         let name = file_name(path);
         let contracts = match pages(path) {
@@ -85,14 +102,20 @@ pub(crate) fn open_contracts(
         })?;
         files.extend(read.into_iter().flatten());
     }
-    Ok(OpenedContracts {
-        book,
-        files,
-        entries,
-    })
+    let mut opened = None;
+    for own in books {
+        opened = Some(OpenedContracts {
+            year: own.year,
+            book: own.book,
+            files: files.clone(),
+            entries: own.entries,
+            last: opened.map(Box::new),
+        });
+    }
+    opened.context("no workbook was chosen")
 }
 
-fn read_book(path: &Path) -> Result<(ContractBook, Result<EntryBook, String>)> {
+fn read_book(path: &Path) -> Result<ConditionBook> {
     let bytes = fs::read(path).context("cannot read the file")?;
     let workbook = Workbook::open(bytes)?;
     let conditions = sheet(&workbook, CONDITIONS)?;
@@ -105,7 +128,11 @@ fn read_book(path: &Path) -> Result<(ContractBook, Result<EntryBook, String>)> {
     let entries = entries
         .map(|entries| entries.with_suppliers(known))
         .map_err(|error| format!("{error:#}"));
-    Ok((book, entries))
+    Ok(ConditionBook {
+        year: read_workbook_year(&conditions).unwrap_or_default(),
+        book,
+        entries,
+    })
 }
 
 /// Builds files for tests.
@@ -268,7 +295,7 @@ mod tests {
         let good = dir.file("good.pdf", &pdf(CONTRACT)?)?;
         let empty = dir.file("scan.pdf", &pdf("")?)?;
         let broken = dir.file("broken.pdf", b"no PDF")?;
-        let opened = open_contracts(&book, &[good, empty, broken], pages)?;
+        let opened = open_contracts(std::slice::from_ref(&book), &[good, empty, broken], pages)?;
         assert_eq!(opened.book.rows.len(), 1);
         let names: Vec<_> = opened.files.iter().map(|file| file.name.as_str()).collect();
         assert_eq!(names, ["good.pdf", "scan.pdf", "broken.pdf"]);
@@ -295,7 +322,7 @@ mod tests {
             let own = pages(path)?;
             Ok([own.clone(), own].concat())
         };
-        let opened = open_contracts(&book, &[one], read)?;
+        let opened = open_contracts(std::slice::from_ref(&book), &[one], read)?;
         let names: Vec<_> = opened.files.iter().map(|file| file.name.as_str()).collect();
         assert_eq!(names, ["one.pdf (1 of 2)", "one.pdf (2 of 2)"]);
         assert!(opened.files.iter().all(|file| file.contract.is_ok()));
@@ -304,7 +331,7 @@ mod tests {
 
     #[test]
     fn test_open_contracts_needs_the_workbook() {
-        let opened = open_contracts(Path::new("no such file.xlsx"), &[], pages);
+        let opened = open_contracts(&["no such file.xlsx".into()], &[], pages);
         assert!(opened.is_err());
     }
 }

@@ -5,7 +5,7 @@ mod tests;
 
 use std::{cell::RefCell, rc::Rc};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use gpui_kit::{
     AnyElement, AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString,
     Styled, Subscription, Window, component::ActiveTheme, div,
@@ -166,7 +166,7 @@ impl Soda {
                 Screen::Reporting(page, closed)
             }
             Ready::Tickets(opened) => {
-                let page = TicketsPage::open(*opened, store, today, window, cx)?;
+                let page = TicketsPage::open(opened, store, today, window, cx)?;
                 let subscriptions = [
                     cx.subscribe(&page, |this, _, _: &Closed, cx| this.back(cx)),
                     cx.subscribe(&page, |this, _, event: &OpenContract, cx| {
@@ -196,18 +196,28 @@ impl Soda {
         cx: &mut Context<Self>,
     ) -> Result<Entity<ContractsPage>> {
         let (store, today) = (&self.store, self.today);
-        let entries = EntryList::open(opened.entries.clone(), &mut store.borrow_mut())?;
+        let mut opened = opened;
+        let last = opened.last.take();
+        let mut books: Vec<OpenedContracts> = last.into_iter().map(|last| *last).collect();
+        books.push(opened);
+        let entries = books.iter().map(|book| book.entries.clone()).collect();
+        let entries = EntryList::open_all(entries, &mut store.borrow_mut())?;
         if ticket.as_ref().is_some_and(|ticket| ticket.is_unsigned) {
             let store = store.borrow();
-            for file in &opened.files {
+            for file in books.iter().flat_map(|book| &book.files) {
                 store.save_contract_signed(&file.name, false)?;
             }
         }
-        let decisions = store.borrow().contract_decisions()?;
-        let list = ContractList::new(opened, decisions);
-        let page = cx.new(|cx| ContractsPage::new(list, entries, store, today, window, cx));
-        page.update(cx, |page, _| {
-            page.set_ticket(ticket.map(|ticket| ticket.key))
+        let mut years = Vec::with_capacity(books.len());
+        for (book, entries) in books.into_iter().zip(entries) {
+            let decisions = store.borrow().contract_decisions(book.year)?;
+            years.push((ContractList::new(book, decisions), entries));
+        }
+        // The newest year is shown first.
+        let shown = years.pop().context("no workbook was opened")?;
+        let page = cx.new(|cx| ContractsPage::new(shown, years.pop(), store, today, window, cx));
+        page.update(cx, |page, cx| {
+            page.set_ticket(ticket.map(|ticket| ticket.key), window, cx)
         })?;
         Ok(page)
     }

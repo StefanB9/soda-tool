@@ -5,6 +5,7 @@ mod files;
 mod header;
 mod panel;
 mod table;
+mod years;
 
 use anyhow::Result;
 use gpui_kit::{
@@ -50,8 +51,10 @@ pub(crate) struct TicketsPage {
     today: Today,
     /// Holds the tickets as its data source.
     table: Entity<TableState<Lines>>,
-    /// What has to be entered.
-    entries: Entity<EntriesView>,
+    /// What has to be entered into each workbook, the oldest first.
+    entries: Vec<Entity<EntriesView>>,
+    /// The one of them that is shown.
+    current: usize,
     shows_entries: bool,
     selected: Option<String>,
     number: Entity<InputState>,
@@ -59,37 +62,42 @@ pub(crate) struct TicketsPage {
     response: Entity<InputState>,
     working: Option<Work>,
     message: Option<Message>,
-    _subscriptions: [Subscription; 4],
+    _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<Closed> for TicketsPage {}
 impl EventEmitter<OpenContract> for TicketsPage {}
 
 impl TicketsPage {
-    /// The saved tickets next to a workbook.
+    /// The saved tickets next to one or two workbooks, the oldest first.
     pub(crate) fn open(
-        opened: OpenedTickets,
+        opened: Vec<OpenedTickets>,
         store: &SharedStore,
         today: Today,
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Entity<Self>> {
-        let entries = EntryList::open(opened.entries, &mut store.borrow_mut())?;
-        let mut list = TicketList::new(store.borrow().tickets()?, opened.rows, opened.links);
+        let entries = opened.iter().map(|book| book.entries.clone()).collect();
+        let entries = EntryList::open_all(entries, &mut store.borrow_mut())?;
+        let mut list = TicketList::new(store.borrow().tickets()?, opened);
         remember_rows(&mut list, store, today)?;
         Ok(cx.new(|cx| Self::new(list, entries, store, today, window, cx)))
     }
 
     fn new(
         list: TicketList,
-        entries: EntryList,
+        entries: Vec<EntryList>,
         store: &SharedStore,
         today: Today,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let lines = Lines::new(list, &entries);
-        let entries = cx.new(|cx| EntriesView::new(entries, store, today, window, cx));
+        let entries = entries.into_iter();
+        let entries: Vec<_> = entries
+            .map(|entries| cx.new(|cx| EntriesView::new(entries, store, today, window, cx)))
+            .collect();
+        EntriesView::link(&entries, cx);
         let table = cx.new(|cx| {
             TableState::new(lines, window, cx)
                 .col_movable(false)
@@ -101,9 +109,7 @@ impl TicketsPage {
         let number = input("Ticket number");
         let comment = input("Comment");
         let response = input("What was done about it?");
-        let subscriptions = [
-            // New rows and signed drafts change what has to be done.
-            cx.observe(&entries, |this, _, cx| this.refresh(cx)),
+        let mut subscriptions = vec![
             cx.subscribe_in(&table, window, |this, table, event, window, cx| {
                 if let TableEvent::SelectRow(place) = event
                     && let Some(key) = table.read(cx).delegate().at(*place).map(str::to_owned)
@@ -124,10 +130,15 @@ impl TicketsPage {
                 }
             }),
         ];
+        // New rows and signed drafts change what has to be done.
+        let views = entries.iter();
+        subscriptions.extend(views.map(|view| cx.observe(view, |this, _, cx| this.refresh(cx))));
         Self {
             store: store.clone(),
             today,
             table,
+            // The newest year is shown first.
+            current: entries.len().saturating_sub(1),
             entries,
             shows_entries: false,
             selected: None,
@@ -144,14 +155,16 @@ impl TicketsPage {
         &self.table.read(cx).delegate().list
     }
 
-    fn entry_list<'a>(&self, cx: &'a App) -> &'a EntryList {
-        self.entries.read(cx).list(cx)
+    /// What has to be entered into each workbook, the oldest first.
+    fn entry_lists(&self, cx: &App) -> Vec<EntryList> {
+        let views = self.entries.iter();
+        views.map(|view| view.read(cx).list(cx).clone()).collect()
     }
 
-    /// The new rows.
+    /// The new rows that are shown.
     #[cfg(test)]
-    pub(crate) fn entries(&self) -> &Entity<EntriesView> {
-        &self.entries
+    pub(crate) fn entries(&self) -> Option<&Entity<EntriesView>> {
+        self.entries.get(self.current)
     }
 
     /// The tickets in the list shown.
@@ -272,7 +285,7 @@ impl TicketsPage {
 
     /// Sorts the tickets into the lists once more.
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let entries = self.entry_list(cx).clone();
+        let entries = self.entry_lists(cx);
         self.table.update(cx, |table, cx| {
             table.delegate_mut().refresh(&entries);
             table.refresh(cx);
@@ -289,7 +302,7 @@ impl TicketsPage {
     fn show_tab(&mut self, tab: TicketTab, window: &mut Window, cx: &mut Context<Self>) {
         self.shows_entries = false;
         self.select(None, window, cx);
-        let entries = self.entry_list(cx).clone();
+        let entries = self.entry_lists(cx);
         self.table.update(cx, |table, cx| {
             table.delegate_mut().show(tab, &entries);
             table.clear_selection(cx);
@@ -333,7 +346,8 @@ impl Render for TicketsPage {
             .children((!self.shows_entries).then(|| self.bar(cx)))
             .children(message);
         if self.shows_entries {
-            return page.child(div().flex_1().min_h_0().child(self.entries.clone()));
+            let shown = self.entries.get(self.current).cloned();
+            return page.child(div().flex_1().min_h_0().children(shown));
         }
         let conflicts = self.conflicts(cx);
         let table = DataTable::new(&self.table).accessibility_label("Tickets");

@@ -76,10 +76,10 @@ function Click($pattern, $nth = 0) {
 }
 
 # Clicks at the left of a part of the window.
-function Click-At($part) {
+function Click-At($part, $right = 60) {
     $h = $script:soda.MainWindowHandle
     $b = $part.Current.BoundingRectangle
-    $p = New-Object W+P; $p.X = [int]($b.X + 60); $p.Y = [int]($b.Y + $b.Height / 2)
+    $p = New-Object W+P; $p.X = [int]($b.X + $right); $p.Y = [int]($b.Y + $b.Height / 2)
     [void][W]::ScreenToClient($h, [ref]$p)
     $at = [IntPtr](($p.Y -shl 16) -bor $p.X)
     foreach ($m in @(0x200, 0), @(0x201, 1), @(0x202, 0)) {
@@ -88,11 +88,11 @@ function Click-At($part) {
     Start-Sleep -Milliseconds 700
 }
 
-# Clicks a table row.
+# Clicks a table row, to the right of a ticket's link.
 function Row($pattern) {
     $r = @((Parts $C::DataItem) | Where-Object { $_.Current.Name -match $pattern })[0]
     if (-not $r) { throw "no row: $pattern" }
-    Click-At $r
+    Click-At $r 160
     "row $($r.Current.Name)"
 }
 

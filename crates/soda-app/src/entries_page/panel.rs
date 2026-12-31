@@ -185,6 +185,7 @@ impl EntriesView {
                 h_flex()
                     .gap_2()
                     .children(confirm)
+                    .children(self.copy_button(entry, cx).map(Sizable::small))
                     .child(Self::remove_button(EntryItem::Entry(id), cx).small()),
             )
     }

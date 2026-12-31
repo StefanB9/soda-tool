@@ -36,8 +36,10 @@ pub struct OverviewTicket<'a> {
     pub ticket: &'a ExportedTicket,
     /// What was entered by hand.
     pub notes: &'a TicketNotes,
-    /// Its rows in the workbook.
+    /// Its rows in the newest workbook that has some; they have the value.
     pub rows: &'a [TicketRow],
+    /// Whether all its rows are signed, whatever the year.
+    pub is_signed: bool,
     /// The name of the leading purchaser.
     pub purchaser: &'a str,
     /// The next step in words.
@@ -70,7 +72,7 @@ pub fn overview_rows(tickets: &[OverviewTicket<'_>], links: &TicketLinks) -> Vec
     let rows = tickets.iter().map(|one| {
         let (ticket, notes, rows) = (one.ticket, one.notes, one.rows);
         let has_rows = !rows.is_empty();
-        let signed = has_rows.then(|| rows.iter().all(|row| row.is_signed));
+        let signed = has_rows.then_some(one.is_signed);
         // The checks are counted among the relevant ones.
         let relevant = notes.relevant.or(has_rows.then_some(true));
         let value: Decimal = rows.iter().map(|row| row.value).sum();

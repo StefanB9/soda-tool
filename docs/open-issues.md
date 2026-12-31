@@ -236,6 +236,17 @@ start date.
 **Known (2026-12-29):** last year's workbook has the same columns; only the year numbers differ. The
 contract reader already says whether a contract is extended every year.
 
+**Built (2027-01-01)**
+
+- The step for the workbook takes last year's copy as a second file. Contracts, tickets and new rows
+  use both; everything else keeps using the first one.
+- Each year has its own next step, its own list of new rows and its own file. A finished ticket is
+  not reopened by the other workbook.
+- A contract is entered for both years with one click: the same number, and the period of each year.
+- A new number is free in both workbooks. If the other one has the number for another supplier, that
+  year gets a number of its own.
+- With only one workbook, the app names the one that is missing if it saw rows there before.
+
 ## 8. New suppliers
 
 **Found:** 2026-12-29, while entering the conditions of a supplier that is not in the workbook yet.

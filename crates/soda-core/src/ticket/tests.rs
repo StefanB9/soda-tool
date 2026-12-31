@@ -1,3 +1,5 @@
+mod steps;
+
 use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
@@ -291,97 +293,6 @@ fn test_merge_checks_never_replaces_one() {
     assert_eq!(notes.checks, read);
 }
 
-fn facts(notes: &TicketNotes, stage: Stage, signed: usize, drafts: usize) -> TicketFacts<'_> {
-    TicketFacts {
-        stage: Some(stage),
-        notes,
-        signed,
-        drafts,
-        decided: 0,
-        planned: 0,
-    }
-}
-
-#[test]
-fn test_todo_follows_the_status_and_the_rows() {
-    let notes = TicketNotes::default();
-    for (stage, signed, drafts, todo) in [
-        (Stage::Early, 0, 0, Todo::TooEarly),
-        (Stage::Early, 0, 1, Todo::AwaitSignature),
-        (Stage::Early, 1, 0, Todo::Check),
-        (Stage::Approved, 0, 0, Todo::EnterDraft),
-        (Stage::Approved, 0, 2, Todo::AwaitSignature),
-        (Stage::Signed, 0, 0, Todo::EnterSigned),
-        (Stage::Signed, 0, 1, Todo::NowSigned),
-        (Stage::Signed, 1, 1, Todo::NowSigned),
-        (Stage::Signed, 1, 0, Todo::Check),
-        (Stage::Closed, 0, 0, Todo::SignedOrCancelled),
-        (Stage::Closed, 0, 1, Todo::SignedOrCancelled),
-        (Stage::Closed, 1, 1, Todo::NowSigned),
-        (Stage::Closed, 1, 0, Todo::Check),
-    ] {
-        let found = facts(&notes, stage, signed, drafts).todo();
-        assert_eq!(found, todo, "{stage:?} {signed} {drafts}");
-    }
-    let unknown = TicketFacts {
-        stage: None,
-        ..facts(&notes, Stage::Early, 0, 0)
-    };
-    assert_eq!(unknown.todo(), Todo::TooEarly);
-}
-
-#[test]
-fn test_todo_follows_what_the_user_said() {
-    let closed = |cancelled, drafts| {
-        let notes = TicketNotes {
-            cancelled: Some(cancelled),
-            ..TicketNotes::default()
-        };
-        facts(&notes, Stage::Closed, 0, drafts).todo()
-    };
-    assert_eq!(closed(true, 1), Todo::DeleteDrafts);
-    assert_eq!(closed(true, 0), Todo::Done(Finished::Cancelled));
-    assert_eq!(closed(false, 1), Todo::NowSigned);
-    assert_eq!(closed(false, 0), Todo::EnterSigned);
-    let notes = TicketNotes {
-        relevant: Some(false),
-        ..TicketNotes::default()
-    };
-    let todo = facts(&notes, Stage::Signed, 0, 0).todo();
-    assert_eq!(todo, Todo::Done(Finished::NoEntry(None)));
-}
-
-#[test]
-fn test_todo_ends_without_a_check_if_there_is_nothing_to_enter() {
-    for reason in NoEntry::ALL {
-        let mut notes = TicketNotes::default();
-        notes.set_no_entry(Some(reason), 7);
-        assert_eq!(notes.entered, Some(7));
-        assert_eq!(notes.relevant, Some(false));
-        let done = Todo::Done(Finished::NoEntry(Some(reason)));
-        for stage in [Stage::Early, Stage::Approved, Stage::Signed, Stage::Closed] {
-            let own = facts(&notes, stage, 0, 0);
-            assert_eq!(own.todo(), done);
-            // Rows must not be hidden by it.
-            assert_eq!(facts(&notes, stage, 1, 0).todo(), Todo::HasRows);
-            assert_eq!(facts(&notes, stage, 0, 1).todo(), Todo::HasRows);
-            assert_eq!(TicketFacts { planned: 1, ..own }.todo(), Todo::HasRows);
-        }
-        notes.set_no_entry(None, 8);
-        assert_eq!(notes, TicketNotes::default());
-        // Rows that were found keep their day.
-        notes.had_rows = Some(true);
-        notes.entered = Some(5);
-        let before = notes.clone();
-        notes.set_no_entry(Some(reason), 7);
-        assert_eq!(notes.entered, Some(5));
-        notes.set_no_entry(None, 8);
-        assert_eq!(notes, before);
-        assert_eq!(NoEntry::from_code(reason.code()), Some(reason));
-    }
-    assert_eq!(NoEntry::from_code("other"), None);
-}
-
 #[test]
 fn test_colleagues_see_why_nothing_was_entered() {
     let ticket = ExportedTicket::default();
@@ -395,6 +306,7 @@ fn test_colleagues_see_why_nothing_was_entered() {
             ticket: &ticket,
             notes: &notes,
             rows: &[],
+            is_signed: false,
             purchaser: "",
             step: "",
         };
@@ -406,31 +318,6 @@ fn test_colleagues_see_why_nothing_was_entered() {
     let own = |comment: &str| (Some("no".to_owned()), Some(comment.to_owned()));
     assert_eq!(texts(""), own("Not a condition agreement"));
     assert_eq!(texts("legal"), own("Not a condition agreement: legal"));
-}
-
-#[test]
-fn test_todo_waits_for_what_the_app_already_has() {
-    let notes = TicketNotes::default();
-    let own = facts(&notes, Stage::Signed, 0, 2);
-    assert_eq!(TicketFacts { decided: 1, ..own }.todo(), Todo::NowSigned);
-    assert_eq!(TicketFacts { decided: 2, ..own }.todo(), Todo::Transfer);
-    let own = facts(&notes, Stage::Approved, 0, 0);
-    assert_eq!(TicketFacts { planned: 1, ..own }.todo(), Todo::Transfer);
-}
-
-#[test]
-fn test_todo_ends_with_a_check_whose_finding_is_answered() {
-    let mut notes = TicketNotes {
-        checks: [None, Some(check(1, "wrong"))],
-        ..TicketNotes::default()
-    };
-    assert_eq!(facts(&notes, Stage::Signed, 1, 0).todo(), Todo::Answer);
-    notes.response = "fixed".to_owned();
-    let done = Todo::Done(Finished::Checked);
-    assert_eq!(facts(&notes, Stage::Signed, 1, 0).todo(), done);
-    // Its rows belong to a later ticket now.
-    assert_eq!(facts(&notes, Stage::Closed, 0, 0).todo(), done);
-    assert_eq!(facts(&notes, Stage::Signed, 1, 1).todo(), Todo::NowSigned);
 }
 
 fn a_check() -> impl Strategy<Value = Option<TicketCheck>> {
@@ -473,6 +360,7 @@ proptest! {
             ticket,
             notes,
             rows: &[],
+            is_signed: false,
             purchaser: "",
             step: "",
         }).collect();

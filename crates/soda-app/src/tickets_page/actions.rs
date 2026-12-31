@@ -7,7 +7,7 @@ use soda_core::{Stage, TicketNotes};
 use super::{OpenContract, TicketsPage, remember_rows};
 use crate::{
     entries::EntryItem,
-    entries_page::EntriesView,
+    entries_page::{EntriesView, ForYears},
     open::ContractTicket,
     tickets::{Conflict, TicketTab, open_drafts},
 };
@@ -47,7 +47,7 @@ impl TicketsPage {
 
     /// Shows a ticket in its list.
     pub(crate) fn show(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let entries = self.entry_list(cx).clone();
+        let entries = self.entry_lists(cx);
         let Some(tab) = self
             .list(cx)
             .ticket(key, &entries)
@@ -65,13 +65,22 @@ impl TicketsPage {
 
     /// Opens a new row for the selected ticket.
     pub(super) fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let entries = self.entry_list(cx).clone();
-        let key = self.selected.clone();
-        let draft = key.and_then(|key| self.list(cx).draft(&key, &entries));
-        if let Some(draft) = draft {
-            self.entries.update(cx, |view, cx| {
-                view.add(vec![(String::new(), draft)], window, cx);
+        let entries = self.entry_lists(cx);
+        let Some(key) = self.selected.clone() else {
+            return;
+        };
+        let ticket = self.list(cx).ticket(&key, &entries);
+        let place = ticket.and_then(|ticket| Self::place_to_enter(&ticket, &entries));
+        let Some((place, list)) = place.and_then(|place| Some((place, entries.get(place)?))) else {
+            return;
+        };
+        if let Some(draft) = self.list(cx).draft(&key, list)
+            && let Some(view) = self.entries.get(place)
+        {
+            view.update(cx, |view, cx| {
+                view.add(vec![(String::new(), draft)], &ForYears::Shown, window, cx);
             });
+            self.current = place;
             self.show_entries(cx);
         }
     }
@@ -92,33 +101,50 @@ impl TicketsPage {
     }
 
     /// Opens a draft of the workbook to say that it is signed.
-    pub(super) fn open_draft(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(index) = self.entry_list(cx).draft_with(id) {
-            self.entries.update(cx, |view, cx| {
+    pub(super) fn open_draft(
+        &mut self,
+        year: u16,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let entries = self.entry_lists(cx);
+        let place = entries.iter().position(|list| list.year() == year);
+        let draft = place.and_then(|place| entries.get(place)?.draft_with(id));
+        if let (Some(place), Some(index)) = (place, draft)
+            && let Some(view) = self.entries.get(place)
+        {
+            view.update(cx, |view, cx| {
                 view.show(EntryItem::Draft(index), window, cx);
             });
+            self.current = place;
             self.show_entries(cx);
         }
     }
 
     /// The selected ticket was cancelled: its drafts have to go.
     pub(super) fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mut entries = self.entry_list(cx).clone();
+        let mut entries = self.entry_lists(cx);
         let key = self.selected.clone();
         let list = self.list(cx);
         let ticket = key.and_then(|key| list.ticket(&key, &entries));
         let drafts: Vec<_> = ticket
             .iter()
             .flat_map(|ticket| open_drafts(ticket, &entries))
-            .map(|row| row.id.clone())
+            .map(|(year, row)| (year, row.id.clone()))
             .collect();
-        for draft in &drafts {
-            let saved = entries.cancel_draft(draft, &mut self.store.borrow_mut());
+        for (year, draft) in &drafts {
+            let Some(list) = entries.iter_mut().find(|list| list.year() == *year) else {
+                continue;
+            };
+            let saved = list.cancel_draft(draft, &mut self.store.borrow_mut());
             if let Err(error) = saved {
                 return self.fail(&error, cx);
             }
         }
-        self.entries.update(cx, EntriesView::reload);
+        for view in self.entries.clone() {
+            view.update(cx, EntriesView::reload);
+        }
         self.change(|notes| notes.cancelled = Some(true), window, cx);
     }
 

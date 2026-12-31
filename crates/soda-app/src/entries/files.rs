@@ -118,10 +118,11 @@ pub(crate) fn entry_bytes(order: &EntryOrder) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Writes the file into a folder; a name that is taken gets a number.
-pub(crate) fn write_entries(day: u32, bytes: &[u8], folder: &Path) -> Result<PathBuf> {
+/// Writes the file for a year's workbook into a folder; a name that is taken
+/// gets a number.
+pub(crate) fn write_entries(book: u16, day: u32, bytes: &[u8], folder: &Path) -> Result<PathBuf> {
     let (year, month, day) = date(day).context("today is not known")?;
-    let stem = format!("New_conditions_{year:04}-{month:02}-{day:02}");
+    let stem = format!("New_conditions_{book}_{year:04}-{month:02}-{day:02}");
     let path = free_name(folder, &stem, "xlsx");
     save_new(&path, bytes)?;
     Ok(path)
@@ -184,6 +185,33 @@ pub(crate) mod test_support {
     /// share.
     pub(crate) fn entry_workbook(rows: &[[&str; 3]]) -> Result<Vec<u8>> {
         draft_workbook(rows, &[])
+    }
+
+    /// The same as `book`, but for 2025.
+    pub(crate) fn of_last_year(book: &[u8]) -> Result<Vec<u8>> {
+        use soda_excel::{CellRef, CellValue, Change, Workbook};
+
+        let own = Workbook::open(book.to_vec())?;
+        let headers = [
+            ("Combined - Details", 3, "Base 2026", "Base 2025"),
+            ("Manual Entries", 1, "PV 2025", "PV 2024"),
+        ];
+        let mut changes = Vec::new();
+        for (sheet, row, old, new) in headers {
+            let cells = own.cells(sheet)?;
+            for column in 1..=60 {
+                let cell = CellRef::new(row, column)?;
+                let value = cells.get(cell).and_then(|own| own.value.as_ref());
+                if value == Some(&soda_excel::StoredValue::Text(old.to_owned())) {
+                    changes.push(Change {
+                        sheet: sheet.to_owned(),
+                        cell,
+                        value: CellValue::Text(new.to_owned()),
+                    });
+                }
+            }
+        }
+        own.with_changes(&changes)
     }
 
     /// The same with drafts below them.

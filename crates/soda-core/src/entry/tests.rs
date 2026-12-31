@@ -5,6 +5,7 @@ mod reuse;
 mod sheets;
 mod sign;
 mod supplement;
+mod years;
 
 use anyhow::{Context, Result};
 use rust_decimal::Decimal;

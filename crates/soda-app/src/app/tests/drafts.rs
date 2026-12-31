@@ -151,7 +151,7 @@ fn signed_drafts_take_the_place_of_signed_rows(cx: &mut TestAppContext) -> Resul
     app.cx.simulate_path_prompt_response(|_| Some(vec![answer]));
     app.cx.run_until_parked();
     assert!(app.shows("entries-written")?);
-    let file = std::fs::read(folder.join("New_conditions_2026-09-04.xlsx"))?;
+    let file = std::fs::read(folder.join("New_conditions_2026_2026-09-04.xlsx"))?;
     let cells = Workbook::open(file)?;
     let cells = cells.cells("Changes")?;
     let last = u32::try_from(changes.len())? + 2;

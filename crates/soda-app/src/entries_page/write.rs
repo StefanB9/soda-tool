@@ -57,9 +57,9 @@ impl EntriesView {
                 let Some(folder) = folder.and_then(|paths| paths.into_iter().next()) else {
                     return Ok(None);
                 };
-                let day = order.day;
+                let (year, day) = (order.book.year(), order.day);
                 let path = cx
-                    .background_spawn(async move { write_entries(day, &bytes, &folder) })
+                    .background_spawn(async move { write_entries(year, day, &bytes, &folder) })
                     .await?;
                 let ids: Vec<i64> = order.entries.iter().map(|(id, _)| *id).collect();
                 let saved = store

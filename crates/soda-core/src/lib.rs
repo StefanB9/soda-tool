@@ -68,7 +68,7 @@ pub use crate::{
     entry::{
         CellChange, EntryBook, EntryCell, EntryCheck, EntryDraft, EntryField, EntryFile, EntryHint,
         EntryProblem, EntryRow, Numbers, PlannedChange, SignedDraft, Signing, Span, entry_file,
-        read_entry_book,
+        read_entry_book, read_workbook_year,
     },
     error::CoreError,
     known::{KnownSuppliers, SUPPLIER_SHEETS},
@@ -104,9 +104,9 @@ pub use crate::{
     template::for_year,
     ticket::{
         ExportedTicket, Finished, NoEntry, OVERVIEW_HEAD, Overview, OverviewTicket, Stage,
-        TakenOver, TicketCheck, TicketFacts, TicketLinks, TicketNotes, TicketRow, Todo,
-        overview_rows, read_overview, read_ticket_export, read_ticket_links, read_ticket_rows,
-        take_over, ticket_number, tickets_of,
+        TakenOver, TicketCheck, TicketFacts, TicketLinks, TicketNotes, TicketRow, TicketStep,
+        TicketYear, Todo, YearFacts, overview_rows, read_overview, read_ticket_export,
+        read_ticket_links, read_ticket_rows, take_over, ticket_number, tickets_of,
     },
     twice::counted_twice,
     vat::{Vat, VatKind},

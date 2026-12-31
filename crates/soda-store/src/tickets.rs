@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
 use rusqlite::{Transaction, params};
-use soda_core::{ExportedTicket, NoEntry, TakenOver, TicketCheck, TicketNotes, ticket_number};
+use soda_core::{
+    ExportedTicket, NoEntry, TakenOver, TicketCheck, TicketNotes, TicketYear, ticket_number,
+};
 
 use crate::Store;
 
@@ -39,9 +41,8 @@ fn insert(transaction: &Transaction<'_>, key: &str, notes: &TicketNotes) -> Resu
     transaction
         .execute(
             "INSERT OR REPLACE INTO ticket
-             (key, relevant, cancelled, entered, comment, response, responded, had_rows,
-              no_entry)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+             (key, relevant, cancelled, entered, comment, response, responded, no_entry)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 key,
                 notes.relevant,
@@ -50,7 +51,6 @@ fn insert(transaction: &Transaction<'_>, key: &str, notes: &TicketNotes) -> Resu
                 notes.comment,
                 notes.response,
                 notes.responded,
-                notes.had_rows,
                 notes.no_entry.map(NoEntry::code)
             ],
         )
@@ -67,6 +67,17 @@ fn insert(transaction: &Transaction<'_>, key: &str, notes: &TicketNotes) -> Resu
                 )
                 .context(SAVE)?;
         }
+    }
+    transaction
+        .execute("DELETE FROM ticket_year WHERE ticket = ?1", [key])
+        .context(SAVE)?;
+    for (year, own) in &notes.years {
+        transaction
+            .execute(
+                "INSERT INTO ticket_year VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![key, year, own.had_rows, own.entered, own.is_needed],
+            )
+            .context(SAVE)?;
     }
     Ok(())
 }
@@ -137,13 +148,12 @@ impl Store {
         let mut tickets: BTreeMap<String, TicketNotes> = self
             .connection
             .prepare(
-                "SELECT key, relevant, cancelled, entered, comment, response, responded, had_rows,
-                     no_entry
+                "SELECT key, relevant, cancelled, entered, comment, response, responded, no_entry
                  FROM ticket",
             )
             .context(READ)?
             .query_map([], |row| {
-                let no_entry: Option<String> = row.get(8)?;
+                let no_entry: Option<String> = row.get(7)?;
                 let notes = TicketNotes {
                     // The table only takes known reasons.
                     no_entry: no_entry.as_deref().and_then(NoEntry::from_code),
@@ -153,7 +163,7 @@ impl Store {
                     comment: row.get(4)?,
                     response: row.get(5)?,
                     responded: row.get(6)?,
-                    had_rows: row.get(7)?,
+                    years: BTreeMap::new(),
                     checks: [None, None],
                 };
                 Ok((row.get(0)?, notes))
@@ -179,6 +189,22 @@ impl Store {
             });
             if let Some(slot) = slot {
                 *slot = Some(check);
+            }
+        }
+        let mut statement = self
+            .connection
+            .prepare("SELECT ticket, year, had_rows, entered, needed FROM ticket_year")
+            .context(READ)?;
+        let mut rows = statement.query([]).context(READ)?;
+        while let Some(row) = rows.next().context(READ)? {
+            let (key, year): (String, u16) = (row.get(0)?, row.get(1)?);
+            let own = TicketYear {
+                had_rows: row.get(2)?,
+                entered: row.get(3)?,
+                is_needed: row.get(4)?,
+            };
+            if let Some(notes) = tickets.get_mut(&key) {
+                notes.years.insert(year, own);
             }
         }
         Ok(tickets)
@@ -321,7 +347,24 @@ mod tests {
             ],
             response: "fixed".to_owned(),
             responded: Some(6),
-            had_rows: Some(false),
+            years: BTreeMap::from([
+                (
+                    2025,
+                    TicketYear {
+                        had_rows: Some(true),
+                        entered: Some(5),
+                        is_needed: false,
+                    },
+                ),
+                (
+                    2026,
+                    TicketYear {
+                        had_rows: None,
+                        entered: None,
+                        is_needed: true,
+                    },
+                ),
+            ]),
         }
     }
 

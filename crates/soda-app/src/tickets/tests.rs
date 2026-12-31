@@ -1,3 +1,5 @@
+use std::slice::from_ref;
+
 use anyhow::{Context, Result};
 use soda_core::{EntryCell, NoEntry, take_over, tickets_of};
 use soda_store::Store;
@@ -22,13 +24,13 @@ fn opened(dir: &TempDir, rows: &[[&str; 4]]) -> Result<(Store, TicketList, Entry
     let names = ["Ann".to_owned(), String::new()];
     store.take_over_tickets(&taken, &names, &tracking.purchasers)?;
     let book = open_tickets(&dir.file("book.xlsx", &ticket_file(rows)?)?)?;
-    let list = TicketList::new(store.tickets()?, book.rows, book.links);
-    let entries = EntryList::open(book.entries, &mut store)?;
+    let entries = EntryList::open(book.entries.clone(), &mut store)?;
+    let list = TicketList::new(store.tickets()?, vec![book]);
     Ok((store, list, entries))
 }
 
 fn steps(list: &TicketList, entries: &EntryList) -> Vec<(String, Todo)> {
-    let tickets = list.tickets(entries).into_iter();
+    let tickets = list.tickets(from_ref(entries)).into_iter();
     tickets.map(|own| (own.key.to_owned(), own.todo)).collect()
 }
 
@@ -45,8 +47,10 @@ fn test_list_knows_the_next_step_of_each_ticket() -> Result<()> {
     ];
     let expected = expected.map(|(key, todo)| (key.to_owned(), todo));
     assert_eq!(steps(&list, &entries), expected);
-    let ticket = list.ticket("ABC-1", &entries).context("no ticket")?;
-    assert_eq!(list.purchaser(ticket.rows), "Eve");
+    let ticket = list
+        .ticket("ABC-1", from_ref(&entries))
+        .context("no ticket")?;
+    assert_eq!(list.purchaser(&ticket), "Eve");
     assert_eq!(
         (list.checker(0), list.checker(1)),
         ("Ann".into(), "Colleague 2".into())
@@ -77,7 +81,7 @@ fn test_list_notes_the_day_only_for_rows_that_came_later() -> Result<()> {
     let mut rows = ROWS.to_vec();
     rows.push(["ABC-4", "Temp-0002", "Shelf", "no"]);
     let book = open_tickets(&dir.file("later.xlsx", &ticket_file(&rows)?)?)?;
-    let list = TicketList::new(store.tickets()?, book.rows, book.links);
+    let list = TicketList::new(store.tickets()?, vec![book]);
     let seen = list.seen(20_710);
     assert_eq!(seen.len(), 1);
     assert_eq!(later(&seen, "ABC-4"), Some(20_710));
@@ -114,12 +118,16 @@ fn test_file_for_the_colleagues_comes_back_with_their_checks() -> Result<()> {
     };
     store.save_tickets([("ABC-5", &done)])?;
     list.set_saved(store.tickets()?);
-    assert_eq!(list.for_overview(&entries, quarter).len(), 5, "Q2 is over");
+    assert_eq!(
+        list.for_overview(from_ref(&entries), quarter).len(),
+        5,
+        "Q2 is over"
+    );
     done.checks = [Some(check(20_700, "all good")), None];
     store.save_tickets([("ABC-5", &done)])?;
     list.set_saved(store.tickets()?);
     let order = |list: &TicketList| OverviewOrder {
-        lines: list.overview(&entries, quarter),
+        lines: list.overview(from_ref(&entries), quarter),
         checkers: list.saved().checkers.clone(),
         quarter,
         exported: Some(20_690),
@@ -203,7 +211,7 @@ fn test_colleagues_see_tickets_without_entries_of_the_quarter() -> Result<()> {
     list.set_saved(store.tickets()?);
     let lines = |quarter: u8| -> Result<Vec<Vec<String>>> {
         let quarter = Quarter::new(2026, quarter).context("no quarter")?;
-        let lines = list.overview(&entries, quarter).into_iter();
+        let lines = list.overview(from_ref(&entries), quarter).into_iter();
         let mut lines: Vec<Vec<String>> = lines
             .map(|line| line.iter().map(ToString::to_string).collect())
             .collect();
@@ -215,5 +223,57 @@ fn test_colleagues_see_tickets_without_entries_of_the_quarter() -> Result<()> {
     let get = |column: usize| line.get(column).map(String::as_str);
     assert_eq!((get(10), get(12)), (Some("no"), Some("Nothing to enter")));
     assert_eq!(lines(4)?.len(), 0, "the quarter is over");
+    Ok(())
+}
+
+#[test]
+fn test_tickets_of_two_years_have_a_step_for_each() -> Result<()> {
+    let dir = TempDir::new("ticket-years")?;
+    let (mut store, _, _) = opened(&dir, &ROWS)?;
+    let before = crate::entries::files::test_support::of_last_year(&ticket_file(&[
+        ["ABC-1", "WKZ-9001", "Marketing", "yes"],
+        ["ABC-4", "WKZ-9002", "Data", "yes"],
+    ])?)?;
+    let before = dir.file("last.xlsx", &before)?;
+    let this = dir.file("this.xlsx", &ticket_file(&ROWS)?)?;
+    // Their order does not matter.
+    let books = open_all_tickets(&[this.clone(), before.clone()])?;
+    let years: Vec<u16> = books.iter().map(|book| book.year).collect();
+    assert_eq!(years, [2025, 2026]);
+    let entries = books.iter().map(|book| book.entries.clone()).collect();
+    let entries = EntryList::open_all(entries, &mut store)?;
+    let mut list = TicketList::new(store.tickets()?, books);
+    let seen = list.seen(20_700);
+    store.save_tickets(seen.iter().map(|(key, notes)| (key.as_str(), notes)))?;
+    list.set_saved(store.tickets()?);
+    let text = |list: &TicketList, entries: &[EntryList], key: &str| {
+        let ticket = list.ticket(key, entries);
+        ticket.map(|ticket| (steps_text(&ticket.steps), ticket.count()))
+    };
+    let own = |text: &str, count| Some((text.to_owned(), count));
+    let checked = "2025 and 2026: To be checked";
+    assert_eq!(text(&list, &entries, "ABC-1"), own(checked, 2));
+    let now = "2026: Draft is now signed";
+    assert_eq!(text(&list, &entries, "ABC-2"), own(now, 1));
+    let last_only = "2025: To be checked";
+    assert_eq!(text(&list, &entries, "ABC-4"), own(last_only, 1));
+    let quarter = Quarter::new(2026, 3).context("Q3")?;
+    let lines = list.overview(&entries, quarter);
+    let line = lines
+        .iter()
+        .find(|line| line.first().is_some_and(|key| key.to_string() == "ABC-4"));
+    let todo = line.and_then(|line| line.last()).map(ToString::to_string);
+    assert_eq!(todo.as_deref(), Some(last_only));
+
+    // With one workbook the app says what is missing.
+    let book = open_tickets(&this)?;
+    let entries = [EntryList::open(book.entries.clone(), &mut store)?];
+    let list = TicketList::new(store.tickets()?, vec![book]);
+    let open = "Open SODA 2025 to go on";
+    assert_eq!(text(&list, &entries, "ABC-4"), own(open, 0));
+
+    let error = open_all_tickets(&[this.clone(), this]).err();
+    let error = format!("{:#}", error.context("the same year was accepted")?);
+    assert!(error.contains("both for 2026"), "{error}");
     Ok(())
 }

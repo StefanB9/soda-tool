@@ -6,9 +6,12 @@ mod link;
 mod no_entry;
 mod overview;
 mod rows;
+mod step;
 #[cfg(test)]
 mod tests;
 mod write;
+
+use std::collections::BTreeMap;
 
 pub use self::{
     export::read_ticket_export,
@@ -16,6 +19,7 @@ pub use self::{
     no_entry::NoEntry,
     overview::{Overview, TakenOver, read_overview, take_over, tickets_of},
     rows::{TicketRow, read_ticket_rows},
+    step::{Finished, TicketFacts, TicketStep, Todo, YearFacts},
     write::{OVERVIEW_HEAD, OverviewTicket, overview_rows},
 };
 
@@ -98,6 +102,18 @@ impl TicketCheck {
     }
 }
 
+/// What is known about a ticket in the workbook of a year.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TicketYear {
+    /// Whether the last workbook had rows for it; `None` before the first one.
+    pub had_rows: Option<bool>,
+    /// The day its rows were entered, counted from 1970-01-01; `None` if they
+    /// were there from the start.
+    pub entered: Option<u32>,
+    /// Whether the user or the contract says that the year needs rows.
+    pub is_needed: bool,
+}
+
 /// What was entered about a ticket by hand.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TicketNotes {
@@ -117,8 +133,8 @@ pub struct TicketNotes {
     pub response: String,
     /// The day of the answer, counted from 1970-01-01.
     pub responded: Option<u32>,
-    /// Whether the last workbook had rows for it; `None` before the first one.
-    pub had_rows: Option<bool>,
+    /// What is known about it in the workbooks of the years.
+    pub years: BTreeMap<u16, TicketYear>,
 }
 
 impl TicketNotes {
@@ -127,10 +143,43 @@ impl TicketNotes {
         self.checks.iter().any(Option::is_some)
     }
 
-    /// True if a finding has no answer.
+    /// True if a finding has no answer. With rows in several years there is
+    /// more than one check, so an answer only counts for earlier findings.
     pub fn has_open_finding(&self) -> bool {
-        let mut checks = self.checks.iter().flatten();
-        self.response.trim().is_empty() && checks.any(TicketCheck::has_finding)
+        let mut findings = self.checks.iter().flatten();
+        let has_answer = !self.response.trim().is_empty();
+        let had_rows = |own: &&TicketYear| own.had_rows == Some(true);
+        let is_one_year = self.years.values().filter(had_rows).count() < 2;
+        findings.any(|check| {
+            let is_later = check.day.zip(self.responded).is_some_and(|(a, b)| a > b);
+            check.has_finding() && (!has_answer || (is_later && !is_one_year))
+        })
+    }
+
+    /// Notes on a day whether the workbook of a year has rows. The day is kept
+    /// if the rows came since the last workbook. True if something changed.
+    pub fn see_rows(&mut self, year: u16, has_rows: bool, day: u32) -> bool {
+        let is_checked = self.is_checked();
+        let own = self.years.entry(year).or_default();
+        if own.had_rows == Some(has_rows) {
+            return false;
+        }
+        if has_rows && (own.had_rows == Some(false) || own.is_needed) {
+            own.entered = own.entered.or(Some(day));
+            self.entered = self.entered.or(Some(day));
+        } else if !has_rows && own.had_rows == Some(true) && is_checked {
+            // Another ticket took them over.
+            own.is_needed = false;
+        }
+        own.had_rows = Some(has_rows);
+        true
+    }
+
+    /// Says which of some years need rows.
+    pub fn set_needed(&mut self, years: &[u16], needed: &[u16]) {
+        for year in years {
+            self.years.entry(*year).or_default().is_needed = needed.contains(year);
+        }
     }
 
     /// Takes over the checks that are new and names those that differ from the
@@ -145,112 +194,5 @@ impl TicketNotes {
             }
         }
         different
-    }
-}
-
-/// Why nothing is left to do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Finished {
-    /// It has no conditions for the workbook.
-    NoEntry(Option<NoEntry>),
-    /// It was cancelled and has no draft left.
-    Cancelled,
-    /// Its rows were entered and checked.
-    Checked,
-}
-
-/// What has to be done about a ticket.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Todo {
-    /// The contract is not approved yet.
-    TooEarly,
-    /// Its conditions belong into the workbook as drafts.
-    EnterDraft,
-    /// Its conditions belong into the workbook as signed.
-    EnterSigned,
-    /// Its drafts are signed.
-    NowSigned,
-    /// The user has to say what closing it meant.
-    SignedOrCancelled,
-    /// Its drafts have to go.
-    DeleteDrafts,
-    /// It is entered in the app and still has to get into the workbook.
-    Transfer,
-    /// Its drafts wait for the signature.
-    AwaitSignature,
-    /// A colleague has to check its rows.
-    Check,
-    /// A finding needs an answer.
-    Answer,
-    /// It has rows although there is nothing to enter.
-    HasRows,
-    /// Nothing.
-    Done(Finished),
-}
-
-/// What decides about the next step.
-#[derive(Debug, Clone, Copy)]
-pub struct TicketFacts<'a> {
-    /// How far it is; `None` if the export does not have it.
-    pub stage: Option<Stage>,
-    /// What was entered by hand.
-    pub notes: &'a TicketNotes,
-    /// Its signed rows in the workbook.
-    pub signed: usize,
-    /// Its drafts in the workbook.
-    pub drafts: usize,
-    /// The drafts among them about which the app already knows what to do.
-    pub decided: usize,
-    /// Its new rows in the app that the workbook does not have.
-    pub planned: usize,
-}
-
-impl TicketFacts<'_> {
-    /// The next step.
-    pub fn todo(&self) -> Todo {
-        let notes = self.notes;
-        if notes.relevant == Some(false) {
-            return if self.signed + self.drafts + self.planned > 0 {
-                Todo::HasRows
-            } else {
-                Todo::Done(Finished::NoEntry(notes.no_entry))
-            };
-        }
-        if notes.has_open_finding() {
-            return Todo::Answer;
-        }
-        let has_drafts = self.drafts > 0;
-        if (has_drafts && self.decided >= self.drafts) || self.planned > 0 {
-            return Todo::Transfer;
-        }
-        if notes.cancelled == Some(true) {
-            return if has_drafts {
-                Todo::DeleteDrafts
-            } else {
-                Todo::Done(Finished::Cancelled)
-            };
-        }
-        let is_undecided =
-            self.stage == Some(Stage::Closed) && notes.cancelled.is_none() && self.signed == 0;
-        if has_drafts {
-            return match self.stage {
-                None | Some(Stage::Early | Stage::Approved) => Todo::AwaitSignature,
-                Some(_) if is_undecided => Todo::SignedOrCancelled,
-                Some(_) => Todo::NowSigned,
-            };
-        }
-        // Another ticket can have taken over the rows since.
-        if notes.is_checked() {
-            return Todo::Done(Finished::Checked);
-        }
-        if self.signed > 0 {
-            return Todo::Check;
-        }
-        match self.stage {
-            None | Some(Stage::Early) => Todo::TooEarly,
-            Some(Stage::Approved) => Todo::EnterDraft,
-            Some(_) if is_undecided => Todo::SignedOrCancelled,
-            Some(_) => Todo::EnterSigned,
-        }
     }
 }

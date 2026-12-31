@@ -76,6 +76,8 @@ impl Supplier {
 /// The contracts, one of which is shown.
 #[derive(Debug, Clone)]
 pub(crate) struct ContractList {
+    /// The workbook's year; 0 if that cannot be read.
+    year: u16,
     book: ContractBook,
     files: Vec<ContractFile>,
     decisions: ContractDecisions,
@@ -90,6 +92,7 @@ impl ContractList {
     /// Shows the first contract.
     pub(crate) fn new(opened: OpenedContracts, decisions: ContractDecisions) -> Self {
         let mut list = Self {
+            year: opened.year,
             book: opened.book,
             files: opened.files,
             decisions,
@@ -100,6 +103,11 @@ impl ContractList {
         };
         list.compare();
         list
+    }
+
+    /// The workbook's year; 0 if that cannot be read.
+    pub(crate) fn year(&self) -> u16 {
+        self.year
     }
 
     /// True if the user chose the rows of a condition.
