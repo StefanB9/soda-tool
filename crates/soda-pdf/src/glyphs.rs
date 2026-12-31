@@ -59,9 +59,7 @@ struct State {
 
 /// The letters of a page.
 pub(super) fn of_page(document: &Document, page: ObjectId) -> Result<Vec<Glyph>> {
-    let content = document
-        .get_page_content(page)
-        .context("its content is damaged")?;
+    let content = document.get_page_content(page);
     let (own, inherited) = document
         .get_page_resources(page)
         .context("its resources are damaged")?;
