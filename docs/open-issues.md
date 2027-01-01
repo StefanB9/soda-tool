@@ -1,7 +1,9 @@
 # Open issues
 
 Found while using the app. The first four are planned in
-[stage 9](plan/09-open-issues.md). This file is public, so it has no real suppliers, condition numbers or amounts.
+[stage 9](plan/09-open-issues.md). Ideas and faults that nobody has worked on yet are under
+[Improvements](#improvements). This file is public, so it has no real suppliers, condition numbers or
+amounts.
 
 | # | Area | Issue | Status |
 |---|---|---|---|
@@ -11,7 +13,7 @@ Found while using the app. The first four are planned in
 | 4 | New conditions | New: cover the tracking of conditions that come in by Jira ticket | Built |
 | 5 | Tickets | No option for a contract that is not a condition agreement or has nothing to enter | Built |
 | 6 | Tickets, contracts, new rows, written files | A ticket's key cannot be clicked to open the ticket | Built |
-| 7 | Tickets | Tickets can belong to last year's workbook, but the page only knows one workbook | Open |
+| 7 | Tickets | Tickets can belong to last year's workbook, but the page only knows one workbook | Built |
 | 8 | Contracts, new rows | A contract with a new supplier cannot be entered from the contracts page | Built |
 | 9 | Contracts | Files with several pages: a second table with conditions is not read, and nobody is told | Built |
 | 10 | New rows | The suggested number is the next one, not the first free block | Built |
@@ -375,3 +377,89 @@ contract. The supplier's other rows are not reported as missing in the contract.
 **Decided:** the quarter is added to the name only if the invoice date clearly shows it and the title
 is used more than once. The same description in several rows is fine. Built as described in
 [plan 13](plan/13-supplementary-agreements.md).
+
+## Improvements
+
+Collected 2027-01-01 from the code, the plans and tests with local files. None of them is built or
+planned yet. "Confirmed" means seen in the code or in the files; everything else is an idea.
+
+### Fix first
+
+| # | Area | Improvement | Basis |
+|---|---|---|---|
+| 14 | All pages with figures | A filled copy that Excel has not recalculated still has old results. It is marked "recalculate on opening", but the app never looks for the mark. Block or warn | Confirmed |
+| 15 | Database | The app never copies `soda.db`. Copy it daily and before each format change, with a way to restore | Confirmed |
+| 16 | Database | If the database does not open, the app goes on with a temporary one and everything entered is lost on closing. Block saving | Confirmed |
+| 17 | Accruals | Postings are added up without their posting date, so a closing repeated later gives other accruals. Add a "postings up to" date, and a warning if the file ends before the closing month | Confirmed |
+| 18 | New rows | A new row counts as done once its number is in the workbook. Compare every cell with what the app wrote | Confirmed |
+| 19 | Calculation | Shared levels and maximums have no year and would apply to every workbook. Save them per year and offer to copy them | Confirmed |
+| 20 | App | A crash closes the window without a message, and the next start overwrites the log. Show a message and keep the last few logs | Confirmed |
+
+### Smaller faults
+
+| # | Area | Improvement | Basis |
+|---|---|---|---|
+| 21 | App | The date is set at the start and in UTC, so it is wrong after a night left open | Confirmed |
+| 22 | Contracts | "Not signed" and the chosen columns are saved by file name only, so another file with the same name inherits them | Confirmed |
+| 23 | App | Two open windows do not see each other's changes and could suggest the same number | Confirmed |
+| 24 | CSV files | Windows-1252 characters such as "€" or "–" are read wrongly | Confirmed |
+
+### New checks
+
+| # | Area | Improvement | Basis |
+|---|---|---|---|
+| 25 | Check | Signed conditions that still have a temporary number | Confirmed |
+| 26 | Check | Signed conditions without a ticket | Confirmed |
+| 27 | Tickets | The ticket's status does not fit the workbook, such as finished but not signed | Idea |
+| 28 | Contracts | List the suppliers whose contract was never compared with the workbook | Idea |
+| 29 | Check | The same terms twice under different numbers | Idea |
+| 30 | Check | Pivot tables whose source ends before the last condition | Confirmed |
+| 31 | Check | Change of year: compare the new workbook with the old one for missing permanent conditions, expired rows and old years in bases and queries | Idea |
+
+### More value from the data
+
+| # | Area | Improvement | Basis |
+|---|---|---|---|
+| 32 | Calculation | List the conditions that are close to their next bonus level, with the value of reaching it | Idea |
+| 33 | Calculation | Compare each supplier's estimate with the result per quarter | Idea |
+| 34 | Suppliers | One page per supplier: conditions, levels, invoiced and open amounts | Idea |
+| 35 | Accruals | Explain the change since the last closing: new, invoiced, other volume, other terms | Idea |
+| 36 | Accruals | Keep last year's conditions that are not invoiced yet in view | Idea |
+| 37 | Contracts | This year's terms next to last year's, with the value of each change | Idea |
+
+### Less manual work
+
+| # | Area | Improvement | Basis |
+|---|---|---|---|
+| 38 | Files | Remember the last files and offer the newest copy in the folder | Idea |
+| 39 | Files | Drag files onto the window | Idea |
+| 40 | App | A checklist for the quarter's closing with the status of each step | Idea |
+| 41 | Report tracking, contracts | Draft texts for missing reports and questions, to copy into an email | Idea |
+| 42 | Tickets | Several files per ticket, with a warning if one is missing | Idea |
+| 43 | Supplier reports | Readers for more suppliers, once their reports arrive | Idea |
+| 44 | All lists | Export any list to Excel, including accepted findings with their reasons | Idea |
+
+### Window
+
+| # | Area | Improvement | Basis |
+|---|---|---|---|
+| 45 | Tables | Sort by column; it is switched off everywhere | Confirmed |
+| 46 | App | Go from page to page without returning to the files page | Confirmed |
+| 47 | App | One search for conditions, suppliers and tickets | Idea |
+| 48 | App | Keyboard: arrows, Enter, Ctrl+F | Confirmed |
+| 49 | App | Remember the window's size, tab and search | Confirmed |
+| 50 | App | History per condition: what was decided, when and why | Idea |
+| 51 | App | A help text on each page | Idea |
+
+### Technical
+
+| # | Area | Improvement | Basis |
+|---|---|---|---|
+| 52 | Tooling | One command that runs all steps on the local files and compares the results with saved ones | Idea |
+| 53 | App | Show the version and the build date | Confirmed |
+| 54 | Package | Sign the program, so that Windows does not warn about it | Idea |
+| 55 | Tooling | Pin the Rust nightly version | Confirmed |
+| 56 | Tooling | Test coverage cannot be measured with the current build settings | Confirmed |
+| 57 | Store | Split `schema.rs` | Confirmed |
+| 58 | README | Tickets and report tracking are missing from the table | Confirmed |
+| 59 | Git | Promote `dev` to `main` once the manual tests pass | Confirmed |
