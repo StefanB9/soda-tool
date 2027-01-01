@@ -330,9 +330,9 @@ dependencies = [
 
 [[package]]
 name = "anyhow"
-version = "1.0.105"
+version = "1.0.106"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
+checksum = "a5b13bfb3f64e9155c470b8d0b16e1dd2d18bb800d6733af3e0eb9815c32edc2"
 
 [[package]]
 name = "arbitrary"
@@ -576,9 +576,9 @@ checksum = "ba73fde82d895a41b0f864a3657264424d9804474e343edc5ca2a4a804218736"
 
 [[package]]
 name = "async-trait"
-version = "0.1.95"
+version = "0.1.96"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e479a42d1e9018dfd6bc42c7c719078ec5a9f697a53520cbdf076569af6fcf9"
+checksum = "6491e096401d419d2abba99a285e935e36e791093ff7cb9ce1fc2f45ee595ae6"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -665,7 +665,7 @@ dependencies = [
  "num-traits",
  "pastey 0.1.1",
  "rayon",
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
  "v_frame",
  "y4m",
 ]
@@ -1761,7 +1761,7 @@ dependencies = [
  "anstream",
  "anstyle",
  "env_filter",
- "jiff 1.1.1",
+ "jiff 1.2.0",
  "log",
 ]
 
@@ -2337,7 +2337,7 @@ dependencies = [
  "hashbrown 0.16.1",
  "log",
  "presser",
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
  "windows 0.62.2",
 ]
 
@@ -2399,7 +2399,7 @@ dependencies = [
  "spin 0.10.1",
  "strum",
  "taffy",
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
  "tiny-skia-path",
  "ttf-parser",
  "unicode-segmentation",
@@ -2431,7 +2431,7 @@ dependencies = [
  "html5ever",
  "image",
  "itertools 0.14.0",
- "jiff 1.1.1",
+ "jiff 1.2.0",
  "lsp-types",
  "markdown",
  "markup5ever_rcdom",
@@ -2474,7 +2474,7 @@ dependencies = [
  "gpui-pre-macros",
  "gpui_sum_tree",
  "itertools 0.14.0",
- "jiff 1.1.1",
+ "jiff 1.2.0",
  "log",
  "lsp-types",
  "markdown",
@@ -2550,7 +2550,7 @@ dependencies = [
  "image",
  "inventory",
  "itertools 0.14.0",
- "jiff 1.1.1",
+ "jiff 1.2.0",
  "libc",
  "log",
  "lyon_path",
@@ -2576,7 +2576,7 @@ dependencies = [
  "spin 0.10.1",
  "strum",
  "taffy",
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
  "tiny-skia-path",
  "ttf-parser",
  "unicode-segmentation",
@@ -2623,7 +2623,7 @@ dependencies = [
  "parking_lot",
  "pathfinder_geometry",
  "smallvec",
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
  "zed-font-kit 0.14.1-zed",
 ]
 
@@ -3036,7 +3036,7 @@ dependencies = [
  "pathfinder_geometry",
  "serde_json",
  "smallvec",
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
  "zed-font-kit 0.3.0",
 ]
 
@@ -3934,12 +3934,12 @@ dependencies = [
 
 [[package]]
 name = "jiff"
-version = "1.1.1"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
+checksum = "a0555a5f2ac759c253a55f129e234c771e6fc23d9c904f4ac86b58a6628f1318"
 dependencies = [
- "jiff-core 1.1.1",
- "jiff-static 1.1.1",
+ "jiff-core 1.1.2",
+ "jiff-static 1.2.0",
  "jiff-tzdb-platform 1.0.0",
  "js-sys",
  "log",
@@ -3961,9 +3961,9 @@ dependencies = [
 
 [[package]]
 name = "jiff-core"
-version = "1.1.1"
+version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1f918f02a7e79250969f68b51dd20caaf737427f9d48d66067690338cbce62c"
+checksum = "5696afae4d60b0c721d361e00360451209d2319fcf23867ad0563e6931f04726"
 dependencies = [
  "log",
 ]
@@ -3982,11 +3982,11 @@ dependencies = [
 
 [[package]]
 name = "jiff-static"
-version = "1.1.1"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b59343d353d716f83000dd6cb7aad197cdb44001e4ada78d71f93d4e57bb851b"
+checksum = "d9a9558b2642928ea592329a003faa905f360fd458e4abf7d5e9b801c67d300b"
 dependencies = [
- "jiff-core 1.1.1",
+ "jiff-core 1.1.2",
  "proc-macro2",
  "quote",
  "syn 3.0.15",
@@ -4000,9 +4000,9 @@ checksum = "0980fca2cc272465bd60e82397607ba9f33add9e48defd77923301bbd03808f2"
 
 [[package]]
 name = "jiff-tzdb"
-version = "1.0.0"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12e71a1b68a875a44a33bb7a1dd84392cb77145a3367a552a3cfe6a4f5cf3afc"
+checksum = "888d6a9739e031c3a0e4ee8626f186744a8dde82dd0d4904fe8a7cf748ddf40f"
 
 [[package]]
 name = "jiff-tzdb-platform"
@@ -4019,7 +4019,7 @@ version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc65b284afcfa8f6cf189c7274c805505314a7ab975c60e1f548bff56525420e"
 dependencies = [
- "jiff-tzdb 1.0.0",
+ "jiff-tzdb 1.0.1",
 ]
 
 [[package]]
@@ -4270,7 +4270,7 @@ dependencies = [
  "rangemap",
  "sha2",
  "stringprep",
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
  "weezl 0.2.1",
 ]
 
@@ -4559,7 +4559,7 @@ dependencies = [
  "once_cell",
  "rustc-hash 1.1.0",
  "spirv",
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
  "unicode-ident",
 ]
 
@@ -5820,7 +5820,7 @@ dependencies = [
  "rustc-hash 2.1.5",
  "rustls",
  "socket2",
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
  "tokio",
  "tracing",
  "web-time",
@@ -5842,7 +5842,7 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "slab",
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
  "tinyvec",
  "tracing",
  "web-time",
@@ -5985,9 +5985,9 @@ checksum = "ca45419789ae5a7899559e9512e58ca889e41f04f1f2445e9f4b290ceccd1d08"
 
 [[package]]
 name = "rangemap"
-version = "1.10.0"
+version = "1.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
+checksum = "9c7cc9ec95ad7daadfc4870229eadc056a25f4e76f53a9c4935011a9c0170f88"
 
 [[package]]
 name = "rav1e"
@@ -6019,7 +6019,7 @@ dependencies = [
  "rand 0.9.5",
  "rand_chacha 0.9.0",
  "simd_helpers",
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
  "v_frame",
  "wasm-bindgen",
 ]
@@ -6140,7 +6140,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "60dc65c0ff1a7ae1294b0c67b9f14baf70b644404010370171787bfac1038fc0"
 dependencies = [
  "libredox",
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
 ]
 
 [[package]]
@@ -6419,9 +6419,9 @@ dependencies = [
 
 [[package]]
 name = "rust_xlsxwriter"
-version = "0.108.0"
+version = "0.109.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5515619650bb405e2681bfbfc2cce8d666da63402e81c0beb35abbf6ae1f33de"
+checksum = "295b2102d77be68afa36938222dad797b9a7a238b3feb15ba28b4a6233c61382"
 dependencies = [
  "zip",
 ]
@@ -6978,7 +6978,7 @@ dependencies = [
  "csv",
  "proptest",
  "rust_decimal",
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
 ]
 
 [[package]]
@@ -6992,7 +6992,7 @@ dependencies = [
  "quick-xml 0.43.0",
  "rust_decimal",
  "rust_xlsxwriter",
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
  "zip",
 ]
 
@@ -7014,7 +7014,7 @@ dependencies = [
  "rusqlite",
  "rust_decimal",
  "soda-core",
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
 ]
 
 [[package]]
@@ -7271,7 +7271,7 @@ version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f37a6c354fd28fc9e322ed9bd47e3959576dad28c9d58ea1cf888cce1c7ccb36"
 dependencies = [
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
  "windows 0.62.2",
  "windows-version",
 ]
@@ -7320,11 +7320,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.29"
+version = "2.0.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c1dfcc3ba68cfafb6c61ba4d65260ba1bc77fc3491e9f6f29de85a9f48131259"
+checksum = "e72bd5725cd8a3a56d81a92de131c7ee547b4197a9936e3002faa58f2ab4fbf9"
 dependencies = [
- "thiserror-impl 2.0.29",
+ "thiserror-impl 2.0.30",
 ]
 
 [[package]]
@@ -7340,9 +7340,9 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.29"
+version = "2.0.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eadf10195abdb4749cc4199321ffc9da4ec62c481aa6d067817aa9ae5b730a15"
+checksum = "8ae202eebd806adbad2b4f062a93543f8994f95f6fb710b3a6a57b4b1a3f6b38"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -8254,7 +8254,7 @@ dependencies = [
  "rustc-hash 1.1.0",
  "scopeguard",
  "smallvec",
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
  "wgpu-core-deps-apple",
  "wgpu-core-deps-emscripten",
  "wgpu-core-deps-linux-android-bsd",
@@ -8353,7 +8353,7 @@ dependencies = [
  "scopeguard",
  "smallvec",
  "static_assertions",
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
  "wasm-bindgen",
  "wayland-sys",
  "web-sys",
@@ -8489,7 +8489,7 @@ checksum = "3a4df73e95feddb9ec1a7e9c2ca6323b8c97d5eeeff78d28f1eccdf19c882b24"
 dependencies = [
  "parking_lot",
  "rayon",
- "thiserror 2.0.29",
+ "thiserror 2.0.30",
  "windows 0.61.3",
  "windows-future 0.2.1",
 ]

@@ -36,7 +36,7 @@ soda-core = { path = "crates/soda-core", default-features = false }
 soda-excel = { path = "crates/soda-excel", default-features = false }
 soda-pdf = { path = "crates/soda-pdf", default-features = false }
 soda-store = { path = "crates/soda-store", default-features = false }
-anyhow = { version = "1.0.105", default-features = false, features = ["std"] }
+anyhow = { version = "1.0.106", default-features = false, features = ["std"] }
 base64 = { version = "0.23.1", default-features = false, features = ["alloc"] }
 clap = { version = "4.6.10", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 csv = { version = "1.4.0", default-features = false }
@@ -46,8 +46,8 @@ lopdf = { version = "0.48.0", default-features = false }
 quick-xml = { version = "0.43.0", default-features = false }
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
 rust_decimal = { version = "1.43.0", default-features = false, features = ["std"] }
-rust_xlsxwriter = { version = "0.108.0", default-features = false }
-thiserror = { version = "2.0.29", default-features = false, features = ["std"] }
+rust_xlsxwriter = { version = "0.109.0", default-features = false }
+thiserror = { version = "2.0.30", default-features = false, features = ["std"] }
 tracing = { version = "0.1.45", default-features = false, features = ["attributes", "std"] }
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["env-filter", "fmt", "std"] }
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
