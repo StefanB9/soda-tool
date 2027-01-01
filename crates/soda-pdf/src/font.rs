@@ -15,7 +15,7 @@ pub(super) fn number(object: &Object) -> Option<f64> {
         // SAFETY: positions and widths are far below 2^52.
         #[expect(clippy::cast_precision_loss, reason = "positions are small")]
         Object::Integer(number) => Some(*number as f64),
-        Object::Real(number) => Some(f64::from(*number)),
+        Object::Real(number) => Some(*number),
         _ => None,
     }
 }
