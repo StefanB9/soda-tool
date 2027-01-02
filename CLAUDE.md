@@ -46,7 +46,7 @@ Do not silently make architectural decisions. If the implementation plan documen
 
 ```bash
 cargo xtask check                             # Pre-merge checks: fmt, clippy, check, nextest
-cargo xtask clean                             # Deletes the app's soda.db on this computer, no copy
+cargo xtask clean                             # Deletes the app's soda.db on this computer; backups stay
 cargo xtask package                           # "Baking SODA.exe" as one file for other computers
 cargo nextest run --workspace                 # All workspace tests (use nextest, not cargo test)
 cargo clippy --workspace --all-targets        # Zero warnings required (includes tests)

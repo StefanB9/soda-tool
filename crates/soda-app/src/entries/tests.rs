@@ -1,3 +1,4 @@
+mod pasted;
 mod replaced;
 mod years;
 
@@ -119,7 +120,7 @@ fn test_entry_list_follows_a_row_into_the_workbook() -> Result<()> {
     list.fill_numbers(&mut second, None);
     assert_eq!(second[0].get(EntryField::Number), Some("WKZ-9005"));
     list.fill_numbers(&mut { second.clone() }, Some(id));
-    store.entries_written(&[id], "a.xlsx", 20_700)?;
+    store.entries_written(&[(id, Vec::new())], "a.xlsx", 20_700)?;
     list.set_saved(store.entries(2026)?);
     assert_eq!(list.status(only(&list)?), EntryStatus::Written);
     let mut rows = ROWS.to_vec();
@@ -208,7 +209,7 @@ fn test_entry_list_lets_a_condition_keep_a_number() -> Result<()> {
 
     // The workbook has the number all along, but not the terms.
     store.confirm_entry(id)?;
-    store.entries_written(&[id], "a.xlsx", 20_700)?;
+    store.entries_written(&[(id, Vec::new())], "a.xlsx", 20_700)?;
     list.set_saved(store.entries(2026)?);
     assert_eq!(list.status(only(&list)?), EntryStatus::Written);
     Ok(())

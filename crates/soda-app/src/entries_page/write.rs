@@ -61,17 +61,21 @@ impl EntriesView {
                 let path = cx
                     .background_spawn(async move { write_entries(year, day, &bytes, &folder) })
                     .await?;
-                let ids: Vec<i64> = order.entries.iter().map(|(id, _)| *id).collect();
+                let entries = order.entries.iter().map(|(id, draft)| {
+                    let invoiced = order.invoiced.as_ref();
+                    (*id, order.book.written_cells(draft, day, invoiced))
+                });
+                let entries: Vec<_> = entries.collect();
                 let saved = store
                     .borrow_mut()
-                    .entries_written(&ids, &file_name(&path), day);
+                    .entries_written(&entries, &file_name(&path), day);
                 if let Err(error) = saved {
                     // Its numbers would be given out again. The error matters
                     // more than a file that stays.
                     std::fs::remove_file(&path).ok();
                     return Err(error);
                 }
-                info!(rows = ids.len(), "wrote the new conditions");
+                info!(rows = entries.len(), "wrote the new conditions");
                 Ok(Some(path))
             }
             .await;

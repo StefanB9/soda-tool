@@ -67,8 +67,8 @@ pub use crate::{
     detail::{DetailColumn, DetailColumns},
     entry::{
         CellChange, EntryBook, EntryCell, EntryCheck, EntryDraft, EntryField, EntryFile, EntryHint,
-        EntryProblem, EntryRow, Numbers, PlannedChange, SignedDraft, Signing, Span, entry_file,
-        read_entry_book, read_workbook_year,
+        EntryProblem, EntryRow, EntrySheet, Numbers, Pasted, PastedCell, PlannedChange,
+        SignedDraft, Signing, Span, WrittenCell, entry_file, read_entry_book, read_workbook_year,
     },
     error::CoreError,
     known::{KnownSuppliers, SUPPLIER_SHEETS},

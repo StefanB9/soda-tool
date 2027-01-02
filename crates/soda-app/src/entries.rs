@@ -1,6 +1,7 @@
 //! The new conditions that still have to get into the workbook.
 
 pub(crate) mod files;
+mod pasted;
 mod replaced;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -15,7 +16,7 @@ use anyhow::Result;
 use rust_decimal::Decimal;
 use soda_core::{
     CellChange, EntryBook, EntryCheck, EntryDraft, EntryField, EntryHint, EntryProblem, EntryRow,
-    Numbers, PlannedChange, SignedDraft, Signing,
+    Numbers, Pasted, PlannedChange, SignedDraft, Signing,
 };
 use soda_store::{SapFile, SavedEntries, SavedEntry, Store};
 
@@ -47,7 +48,9 @@ pub(crate) enum EntryStatus {
     Ready,
     /// It is in a file.
     Written,
-    /// The workbook has its number.
+    /// The workbook has it, but not as it was written.
+    Differs,
+    /// The workbook has it.
     InWorkbook,
 }
 
@@ -101,6 +104,7 @@ impl EntryList {
             list.saved = store.entries(list.year())?;
         }
         list.finish_replaced(store)?;
+        list.finish_pasted(store)?;
         Ok(list)
     }
 
@@ -433,6 +437,17 @@ impl EntryList {
 
     /// How far a new condition is.
     pub(crate) fn status(&self, entry: &SavedEntry) -> EntryStatus {
+        if entry.written.is_some() && entry.done {
+            return EntryStatus::InWorkbook;
+        }
+        if entry.written.is_some() && !entry.cells.is_empty() {
+            return match self.pasted(entry) {
+                Some(Pasted::Same) => EntryStatus::InWorkbook,
+                Some(Pasted::Differs(_)) => EntryStatus::Differs,
+                Some(Pasted::Missing) | None => EntryStatus::Written,
+            };
+        }
+        // Written before the cells were remembered.
         if entry.written.is_some() {
             let number = entry.draft.get(EntryField::Number);
             let mut numbers = self.book.iter().flat_map(|book| book.numbers());

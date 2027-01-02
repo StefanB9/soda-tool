@@ -1,6 +1,7 @@
 //! The first screen: the query and the files.
 
 mod buttons;
+mod results;
 mod steps;
 
 use std::path::PathBuf;
@@ -20,7 +21,6 @@ use gpui_kit::{
     div, px,
 };
 use soda_core::{Quarter, Reporting, for_year};
-use soda_excel::Results;
 use soda_store::Store;
 use tracing::{error, info};
 
@@ -437,17 +437,6 @@ impl OpenScreen {
         self.working.is_some_and(|working| working != work)
     }
 
-    /// The workbooks whose results a page shows.
-    fn calculated_by_excel(&self, work: Work) -> Vec<PathBuf> {
-        match work {
-            Work::Check | Work::Calculate | Work::Outputs | Work::Accruals => {
-                self.workbook.iter().cloned().collect()
-            }
-            Work::Tickets => self.workbooks(),
-            Work::Review | Work::Contracts | Work::Reporting | Work::Postings => Vec::new(),
-        }
-    }
-
     /// Reads files in the background.
     fn start(
         &mut self,
@@ -471,7 +460,7 @@ impl OpenScreen {
                 match ready {
                     Ok((ready, results)) => {
                         info!(?work, ?results, "read the files");
-                        this.notice = notice(results);
+                        this.notice = results::notice(results);
                         this.ready = Some(ready);
                         cx.emit(Opened);
                         cx.notify();
@@ -483,22 +472,6 @@ impl OpenScreen {
         })
         .detach();
     }
-}
-
-/// What to say about results that are not up to date. Only the tickets are
-/// shown with old ones.
-fn notice(results: Results) -> Option<SharedString> {
-    let what = match results {
-        Results::Current => return None,
-        Results::Unfinished => {
-            "Excel saved a workbook before it had finished calculating, so some results can be old."
-        }
-        Results::Stale => {
-            "Excel has not calculated a workbook since the app filled it. Estimates and purchasers \
-             can be old, so the file for your colleagues cannot be written."
-        }
-    };
-    Some(format!("{what} {}", files::RECALCULATE).into())
 }
 
 /// Everything the database remembers for the review.

@@ -41,8 +41,9 @@ Excel master workbook and does not replace it.
 The app is made for one particular workbook layout: it finds sheets and columns by their names. The
 layout is described in the [plans](docs/plan/00-roadmap.md).
 
-Decisions and the log are kept in `%LOCALAPPDATA%\soda` (`soda.db` and `soda.log`). Back up
-`soda.db`: it holds confirmed matches, reasons and the condition numbers given out.
+Decisions and the log are kept in `%LOCALAPPDATA%\soda` (`soda.db` and `soda.log`). The app
+backs up `soda.db` every day into `backups` next to it and, if you choose one, into a second folder:
+it holds confirmed matches, reasons and the condition numbers given out.
 
 ## Building it
 
@@ -54,7 +55,7 @@ toolchain is installed from `rust-toolchain.toml`. Tests run with
 cargo run --release -p soda-app    # Start the app
 cargo xtask package                # Build the app for other Windows computers
 cargo xtask check                  # Format, lints, type check and all tests
-cargo xtask clean                  # Delete the app's database on this computer, without a copy
+cargo xtask clean                  # Delete the app's database on this computer; its backups stay
 ```
 
 `cargo xtask package` writes

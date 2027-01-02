@@ -231,6 +231,12 @@ impl EntriesView {
         self.saved(saved, cx);
     }
 
+    /// The user says that the workbook is right where it differs.
+    fn accept(&mut self, id: i64, cx: &mut Context<Self>) {
+        let saved = self.store.borrow().finish_entry(id);
+        self.saved(saved, cx);
+    }
+
     fn remove(&mut self, item: EntryItem, cx: &mut Context<Self>) {
         let year = self.list(cx).year();
         let removed = match item {
