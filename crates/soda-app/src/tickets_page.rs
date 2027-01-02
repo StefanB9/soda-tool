@@ -62,6 +62,8 @@ pub(crate) struct TicketsPage {
     response: Entity<InputState>,
     working: Option<Work>,
     message: Option<Message>,
+    /// True if the colleagues' file would get old estimates and purchasers.
+    is_stale: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -77,11 +79,16 @@ impl TicketsPage {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Entity<Self>> {
+        let is_stale = opened.iter().any(|book| book.is_stale);
         let entries = opened.iter().map(|book| book.entries.clone()).collect();
         let entries = EntryList::open_all(entries, &mut store.borrow_mut())?;
         let mut list = TicketList::new(store.borrow().tickets()?, opened);
         remember_rows(&mut list, store, today)?;
-        Ok(cx.new(|cx| Self::new(list, entries, store, today, window, cx)))
+        Ok(cx.new(|cx| {
+            let mut page = Self::new(list, entries, store, today, window, cx);
+            page.is_stale = is_stale;
+            page
+        }))
     }
 
     fn new(
@@ -147,6 +154,7 @@ impl TicketsPage {
             response,
             working: None,
             message: None,
+            is_stale: false,
             _subscriptions: subscriptions,
         }
     }

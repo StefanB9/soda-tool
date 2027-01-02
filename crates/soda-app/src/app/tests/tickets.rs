@@ -4,6 +4,7 @@ use soda_core::{EntryField, NoEntry, Signing};
 
 use super::*;
 use crate::{
+    book::test_support::saved_by_excel,
     contracts::files::test_support::{CONTRACT, pdf},
     tickets::test_support::{ROWS, export_file, ticket_file, tracking_file},
     tickets_page::TicketsPage,
@@ -201,7 +202,7 @@ fn tickets_get_checks_and_answers(cx: &mut TestAppContext) -> Result<()> {
         let mut writer = rust_xlsxwriter::Workbook::new();
         let sheet = writer.add_worksheet().set_name("OVERVIEW 26-Q3")?;
         crate::book::test_support::fill(sheet, 3, &[&soda_core::OVERVIEW_HEAD, &own])?;
-        Ok(writer.save_to_buffer()?)
+        saved_by_excel(writer.save_to_buffer()?)
     };
     let first = app.dir.file("first.xlsx", &checked("wrong share")?)?;
     app.choose("tickets-checks", first)?;

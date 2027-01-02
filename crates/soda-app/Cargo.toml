@@ -26,6 +26,7 @@ embed-resource = { workspace = true }
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
 rust_xlsxwriter = { workspace = true }
+zip = { workspace = true }
 
 [lints]
 workspace = true

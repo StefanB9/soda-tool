@@ -100,6 +100,7 @@ impl TicketsPage {
                     .gap_2()
                     .child(
                         button("tickets-write", "File for colleagues…", Work::Write)
+                            .when(self.is_stale, |button| button.disabled(true))
                             .on_click(cx.listener(|this, _, _, cx| this.write(cx))),
                     )
                     .child(

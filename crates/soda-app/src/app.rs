@@ -7,8 +7,11 @@ use std::{cell::RefCell, rc::Rc};
 
 use anyhow::{Context as _, Result};
 use gpui_kit::{
-    AnyElement, AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString,
-    Styled, Subscription, Window, component::ActiveTheme, div,
+    AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement,
+    Render, SharedString, Styled, Subscription, Window,
+    base::TestSupportExt,
+    component::{ActiveTheme, alert::Alert, v_flex},
+    div,
 };
 use soda_core::Quarter;
 use soda_store::Store;
@@ -50,6 +53,8 @@ pub(crate) struct Soda {
     /// Kept while a review is shown, so that it still knows the files.
     open: Entity<OpenScreen>,
     screen: Screen,
+    /// What the user should know while the screen is shown.
+    notice: Option<SharedString>,
     _opened: [Subscription; 2],
 }
 
@@ -108,6 +113,7 @@ impl Soda {
             match this.screen_of(ready, ticket, window, cx) {
                 Ok(screen) => {
                     this.screen = screen;
+                    this.notice = open.update(cx, |open, _| open.take_notice());
                     cx.notify();
                 }
                 Err(error) => open.update(cx, |open, cx| open.report(Err(error), cx)),
@@ -124,6 +130,7 @@ impl Soda {
             today,
             open,
             screen: Screen::Open,
+            notice: None,
             _opened: [opened, working],
         }
     }
@@ -266,6 +273,7 @@ impl Soda {
     /// Shows the choice of files again.
     fn back(&mut self, cx: &mut Context<Self>) {
         self.screen = Screen::Open;
+        self.notice = None;
         cx.notify();
     }
 
@@ -291,6 +299,19 @@ impl Render for Soda {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .text_sm()
-            .child(self.content())
+            .child(
+                v_flex()
+                    .size_full()
+                    .children(self.notice.clone().map(|notice| {
+                        div()
+                            .id("app-notice")
+                            .test_support()
+                            .flex_none()
+                            .px_4()
+                            .pt_3()
+                            .child(Alert::warning("app-notice-text", notice))
+                    }))
+                    .child(div().flex_1().min_h_0().child(self.content())),
+            )
     }
 }

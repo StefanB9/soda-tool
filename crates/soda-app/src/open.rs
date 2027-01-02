@@ -20,6 +20,7 @@ use gpui_kit::{
     div, px,
 };
 use soda_core::{Quarter, Reporting, for_year};
+use soda_excel::Results;
 use soda_store::Store;
 use tracing::{error, info};
 
@@ -117,6 +118,8 @@ pub(crate) struct OpenScreen {
     postings: Option<(String, u32)>,
     working: Option<Work>,
     ready: Option<Ready>,
+    /// What the user should know about what was read.
+    notice: Option<SharedString>,
     /// The ticket that the contracts belong to.
     ticket: Option<ContractTicket>,
     /// What the user should know all the time.
@@ -154,6 +157,7 @@ impl OpenScreen {
             reports: Vec::new(),
             working: None,
             ready: None,
+            notice: None,
             ticket: None,
             warning,
             error: None,
@@ -164,6 +168,11 @@ impl OpenScreen {
     /// What was read, once.
     pub(crate) fn take_ready(&mut self) -> Option<Ready> {
         self.ready.take()
+    }
+
+    /// What the user should know about it, once.
+    pub(crate) fn take_notice(&mut self) -> Option<SharedString> {
+        self.notice.take()
     }
 
     /// The ticket that the contracts belong to, once.
@@ -428,6 +437,17 @@ impl OpenScreen {
         self.working.is_some_and(|working| working != work)
     }
 
+    /// The workbooks whose results a page shows.
+    fn calculated_by_excel(&self, work: Work) -> Vec<PathBuf> {
+        match work {
+            Work::Check | Work::Calculate | Work::Outputs | Work::Accruals => {
+                self.workbook.iter().cloned().collect()
+            }
+            Work::Tickets => self.workbooks(),
+            Work::Review | Work::Contracts | Work::Reporting | Work::Postings => Vec::new(),
+        }
+    }
+
     /// Reads files in the background.
     fn start(
         &mut self,
@@ -439,14 +459,19 @@ impl OpenScreen {
         self.error = None;
         self.note = None;
         cx.notify();
-        let read = cx.background_spawn(async move { read() });
+        let books = self.calculated_by_excel(work);
+        let read = cx.background_spawn(async move {
+            let ready = read()?;
+            anyhow::Ok((ready, files::results(&books)?))
+        });
         cx.spawn(async move |this, cx| {
             let ready = read.await;
             this.update(cx, |this, cx| {
                 this.working = None;
                 match ready {
-                    Ok(ready) => {
-                        info!(?work, "read the files");
+                    Ok((ready, results)) => {
+                        info!(?work, ?results, "read the files");
+                        this.notice = notice(results);
                         this.ready = Some(ready);
                         cx.emit(Opened);
                         cx.notify();
@@ -458,6 +483,22 @@ impl OpenScreen {
         })
         .detach();
     }
+}
+
+/// What to say about results that are not up to date. Only the tickets are
+/// shown with old ones.
+fn notice(results: Results) -> Option<SharedString> {
+    let what = match results {
+        Results::Current => return None,
+        Results::Unfinished => {
+            "Excel saved a workbook before it had finished calculating, so some results can be old."
+        }
+        Results::Stale => {
+            "Excel has not calculated a workbook since the app filled it. Estimates and purchasers \
+             can be old, so the file for your colleagues cannot be written."
+        }
+    };
+    Some(format!("{what} {}", files::RECALCULATE).into())
 }
 
 /// Everything the database remembers for the review.

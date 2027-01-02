@@ -17,6 +17,7 @@ use crate::{
 };
 
 const RECALCULATE: &str = "fullCalcOnLoad";
+const COMPLETED: &str = "calcCompleted";
 
 /// The workbook part's children that come before `calcPr`, by the schema.
 const BEFORE_CALC: [&str; 4] = [
@@ -35,6 +36,17 @@ pub struct Change {
     pub cell: CellRef,
     /// Its new content.
     pub value: CellValue,
+}
+
+/// How far the formulas' saved results can be trusted, the best first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Results {
+    /// They belong to what the cells hold.
+    Current,
+    /// Excel saved the file before it had finished calculating.
+    Unfinished,
+    /// Cells were changed without Excel, which has not calculated since.
+    Stale,
 }
 
 /// A workbook file, kept as it was read.
@@ -90,6 +102,31 @@ impl Workbook {
             None => Vec::new(),
         };
         read::cells(&xml, &strings).with_context(|| format!("cannot read {sheet}"))
+    }
+
+    /// Whether its formulas' results are up to date.
+    pub fn results(&self) -> Result<Results> {
+        let xml = self.package.text(&self.part)?;
+        let mut reader = Reader::from_str(&xml);
+        loop {
+            match reader.read_event().map_err(damaged)? {
+                Event::Start(tag) | Event::Empty(tag) if tag.local_name().as_ref() == "calcPr" => {
+                    let is = |name, values: [&str; 2]| -> Result<bool> {
+                        let value = attribute(&tag, name)?;
+                        Ok(value.is_some_and(|value| values.contains(&value.trim())))
+                    };
+                    return Ok(if is(RECALCULATE, ["1", "true"])? {
+                        Results::Stale
+                    } else if is(COMPLETED, ["0", "false"])? {
+                        Results::Unfinished
+                    } else {
+                        Results::Current
+                    });
+                }
+                Event::Eof => return Ok(Results::Current),
+                _ => {}
+            }
+        }
     }
 
     /// The program text of the workbook's queries; `None` if it has none.
@@ -283,6 +320,45 @@ mod tests {
             ("xl/pivotCache/pivotCacheRecords1.xml", "<b/>"),
         ])?)?;
         assert_eq!(book.pivot_memory()?, ["<a/>"]);
+        Ok(())
+    }
+
+    #[test]
+    fn test_results_follow_the_calculation_marks() -> Result<()> {
+        let results = |mark: &str| -> Result<Results> {
+            let book = BOOK.replace(r#"<calcPr calcId="1"/>"#, mark);
+            assert!(!mark.is_empty() || !book.contains("calcPr"));
+            Workbook::open(package(&[
+                ("_rels/.rels", RELS),
+                ("xl/workbook.xml", &book),
+                ("xl/_rels/workbook.xml.rels", BOOK_RELS),
+            ])?)?
+            .results()
+        };
+        for (mark, expected) in [
+            ("", Results::Current),
+            (r#"<calcPr calcId="1"/>"#, Results::Current),
+            (
+                r#"<calcPr fullCalcOnLoad="0" calcCompleted="1"/>"#,
+                Results::Current,
+            ),
+            (
+                r#"<calcPr calcId="1" calcCompleted="0"/>"#,
+                Results::Unfinished,
+            ),
+            (
+                r#"<calcPr calcCompleted="false"></calcPr>"#,
+                Results::Unfinished,
+            ),
+            (
+                r#"<calcPr calcCompleted="0" fullCalcOnLoad="true"/>"#,
+                Results::Stale,
+            ),
+        ] {
+            assert_eq!(results(mark)?, expected, "{mark}");
+        }
+        let filled = Workbook::open(bytes()?)?.with_changes(&[change("Second", "B2")?])?;
+        assert_eq!(Workbook::open(filled)?.results()?, Results::Stale);
         Ok(())
     }
 

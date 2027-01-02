@@ -6968,6 +6968,7 @@ dependencies = [
  "soda-store",
  "tracing",
  "tracing-subscriber",
+ "zip",
 ]
 
 [[package]]

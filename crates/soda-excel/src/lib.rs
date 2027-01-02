@@ -23,5 +23,5 @@ pub use crate::{
     new::{NewCell, NewSheet, new_workbook},
     read::Cells,
     save::save_new,
-    workbook::{Change, Workbook},
+    workbook::{Change, Results, Workbook},
 };
