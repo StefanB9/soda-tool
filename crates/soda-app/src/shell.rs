@@ -19,6 +19,10 @@ use crate::{
     open::ShowBackups,
 };
 
+/// What the user reads after the app was interrupted.
+const INTERRUPTED: &str = "The app was not closed properly the last time, for example because the \
+                           computer was switched off. What you saved is still there.";
+
 /// The window's content.
 pub(crate) struct Shell {
     /// None if the app's folder is not known.
@@ -32,9 +36,11 @@ pub(crate) struct Shell {
 
 impl Shell {
     /// Opens the database and shows the app, or why that is not possible.
+    /// `interrupted` says that the app did not come to its end the last time.
     pub(crate) fn new(
         database: Option<Database>,
         today: Today,
+        interrupted: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -45,6 +51,10 @@ impl Shell {
             page: None,
         };
         shell.open(window, cx);
+        if let Some((soda, _)) = shell.soda.as_ref().filter(|_| interrupted) {
+            let open = soda.read(cx).open_screen().clone();
+            open.update(cx, |open, cx| open.warn(INTERRUPTED.into(), cx));
+        }
         shell
     }
 

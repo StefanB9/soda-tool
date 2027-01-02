@@ -197,7 +197,10 @@ impl OpenScreen {
 
     /// Shows something until the app is closed.
     pub(crate) fn warn(&mut self, text: SharedString, cx: &mut Context<Self>) {
-        self.warning = Some(text);
+        self.warning = Some(match self.warning.take() {
+            Some(before) => format!("{before} {text}").into(),
+            None => text,
+        });
         cx.notify();
     }
 

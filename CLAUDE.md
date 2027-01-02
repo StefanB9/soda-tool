@@ -56,8 +56,8 @@ cargo fmt --all -- --check                    # Format check
 
 **Always use `cargo nextest run` instead of `cargo test`.** Nextest is the project's test runner.
 
-**Benchmarks need `--profile bench-unwind`.** The release profile uses `panic = "immediate-abort"`
-with `build-std`; bench targets must unwind, and the plain bench profile then builds `core` twice
+**Benchmarks need `--profile bench-unwind`.** The release profile uses `panic = "abort"` with
+`build-std`; bench targets must unwind, and the plain bench profile then builds `core` twice
 (E0152).
 
 **Fresh cloud containers** lack the tools: install nextest with

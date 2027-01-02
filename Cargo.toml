@@ -1,5 +1,3 @@
-cargo-features = ["panic-immediate-abort"]
-
 [workspace]
 members = [
     "crates/soda-app",
@@ -64,12 +62,15 @@ incremental = false
 lto = true
 opt-level = 3
 overflow-checks = false
-panic = "immediate-abort"
+# Runs the panic hook first, which reports the crash.
+panic = "abort"
 rpath = false
 strip = true
+# Places in the code without the folders of the computer it was built on.
+trim-paths = "all"
 
 # Release settings for benchmarks: `cargo bench --profile bench-unwind`.
-# Bench targets need unwinding; with build-std, release's immediate-abort
+# Bench targets need unwinding; with build-std, release's abort
 # builds `core` twice with conflicting panic strategies (E0152).
 [profile.bench-unwind]
 inherits = "release"

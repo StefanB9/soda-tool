@@ -13,6 +13,7 @@ mod check_page;
 mod checking;
 mod contracts;
 mod contracts_page;
+mod crash;
 mod database_page;
 mod entries;
 mod entries_page;
@@ -51,25 +52,43 @@ use gpui_kit::{
 };
 use soda_core::Quarter;
 use soda_store::Database;
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::{
     app::Today,
     contracts::process::{READ_PDF, print_pages},
+    crash::{CRASH, CRASHED, Running},
     shell::Shell,
 };
 
 fn main() -> Result<()> {
     let mut arguments = std::env::args_os().skip(1);
-    if arguments.next().is_some_and(|first| first == READ_PDF) {
+    let first = arguments.next().unwrap_or_default();
+    if first == READ_PDF {
         let path = arguments.next().context("no PDF is named")?;
         return print_pages(Path::new(&path));
     }
     let dir = log::app_dir(|name| std::env::var(name).ok());
+    if first == CRASHED {
+        let reason = arguments.next().unwrap_or_default();
+        crash::show(reason.to_string_lossy().into_owned(), dir);
+        return Ok(());
+    }
+    let is_to_crash = first == CRASH;
     // Without a log the app still runs.
     if let Some(dir) = &dir {
         log::init(dir).ok();
     }
+    crash::report_crashes(dir.clone());
+    let (running, interrupted) = dir
+        .as_deref()
+        .map(Running::start)
+        .transpose()
+        .unwrap_or_else(|error| {
+            warn!(error = format!("{error:#}"), "no sign of running");
+            None
+        })
+        .unwrap_or_default();
     info!(version = env!("CARGO_PKG_VERSION"), "starting");
     let today = today(SystemTime::now()).context("the computer's date is not usable")?;
     let database = dir.map(|dir| Database::new(dir.join("soda.db")));
@@ -78,6 +97,14 @@ fn main() -> Result<()> {
         .run(move |cx| {
             gpui_kit::init(cx);
             Theme::sync_system_appearance(None, cx);
+            let mut running = running;
+            cx.on_app_quit(move |_| {
+                if let Some(running) = running.take() {
+                    running.end();
+                }
+                async {}
+            })
+            .detach();
             let bounds = Bounds::centered(None, size(px(1480.), px(860.)), cx);
             let options = WindowOptions {
                 titlebar: Some(TitlebarOptions {
@@ -89,9 +116,12 @@ fn main() -> Result<()> {
                 ..WindowOptions::default()
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
-                cx.new(|cx| Shell::new(database, today, window, cx))
+                cx.new(|cx| Shell::new(database, today, interrupted, window, cx))
             })
             .detach_and_log_err(cx);
+            if is_to_crash {
+                crash::crash();
+            }
         });
     Ok(())
 }
