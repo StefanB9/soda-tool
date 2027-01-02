@@ -13,7 +13,7 @@ use soda_core::{
     TicketLinks, TicketRow, Value, date, read_entry_book, read_overview, read_ticket_export,
     read_ticket_links, read_ticket_rows, read_workbook_year, tickets_of,
 };
-use soda_excel::{NewCell, NewSheet, Workbook, new_workbook, save_new};
+use soda_excel::{NewCell, NewSheet, Results, Workbook, new_workbook, save_new};
 
 use crate::{
     entries::files::new_cell,
@@ -38,6 +38,8 @@ pub(crate) struct OpenedTickets {
     pub(crate) rows: Vec<TicketRow>,
     /// Where the tickets are.
     pub(crate) links: TicketLinks,
+    /// True if the estimates and purchasers are old.
+    pub(crate) is_stale: bool,
     /// What new conditions need, or why they cannot be entered.
     pub(crate) entries: Result<EntryBook, String>,
 }
@@ -67,6 +69,7 @@ pub(crate) fn open_tickets(path: &Path) -> Result<OpenedTickets> {
             year: read_workbook_year(&conditions).unwrap_or_default(),
             rows: read_ticket_rows(&conditions)?,
             links: read_ticket_links(&conditions),
+            is_stale: workbook.results()? == Results::Stale,
             entries: entries
                 .map(|entries| entries.with_suppliers(known_suppliers(&workbook)))
                 .map_err(|error: anyhow::Error| format!("{error:#}")),

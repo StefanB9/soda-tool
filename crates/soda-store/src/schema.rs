@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 22] = [
+pub(crate) const STEPS: [&str; 23] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -599,16 +599,50 @@ pub(crate) const STEPS: [&str; 22] = [
         FROM ticket WHERE had_rows IS NOT NULL;
     ALTER TABLE ticket DROP COLUMN had_rows;
 ",
+    "
+    -- The cells of a written condition, to compare them once it is pasted.
+    CREATE TABLE entry_cell (
+        entry INTEGER NOT NULL,
+        -- 0 for the conditions, 1 for the manual figures.
+        sheet INTEGER NOT NULL,
+        header TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        value TEXT NOT NULL,
+        -- What the workbook had there.
+        old_kind TEXT NOT NULL,
+        old_value TEXT NOT NULL,
+        PRIMARY KEY (entry, sheet, header)
+    ) STRICT;
+    -- 1 once the workbook has the condition as it should be.
+    ALTER TABLE entry ADD COLUMN done INTEGER NOT NULL DEFAULT 0;
+",
 ];
+
+/// The current format.
+#[expect(clippy::cast_possible_wrap, reason = "there are only some steps")]
+pub(crate) const LATEST: i64 = STEPS.len() as i64;
+
+/// The format of a database; 0 for an empty one.
+pub(crate) fn format(connection: &Connection) -> rusqlite::Result<i64> {
+    connection.pragma_query_value(None, VERSION, |row| row.get(0))
+}
+
+/// Gives an empty database an old format.
+#[cfg(test)]
+pub(crate) fn build(connection: &Connection, format: usize) -> Result<()> {
+    for step in STEPS.iter().take(format) {
+        connection.execute_batch(step)?;
+    }
+    connection.pragma_update(None, VERSION, i64::try_from(format)?)?;
+    Ok(())
+}
 
 /// Brings the database to the current format, or leaves it as it is.
 pub(crate) fn migrate(connection: &mut Connection) -> Result<()> {
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .context("the database is in use")?;
-    let format: i64 = transaction
-        .pragma_query_value(None, VERSION, |row| row.get(0))
-        .context("cannot read the database's format")?;
+    let format = format(&transaction).context("cannot read the database's format")?;
     let done = usize::try_from(format)
         .ok()
         .filter(|done| *done <= STEPS.len())

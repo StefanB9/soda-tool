@@ -39,7 +39,7 @@ pub(crate) mod test_support {
     use anyhow::Result;
     use rust_xlsxwriter::Workbook as Writer;
 
-    use crate::book::test_support::fill;
+    use crate::book::test_support::{fill, saved_by_excel};
 
     /// The columns a calculation needs.
     const HEAD: [&str; 29] = [
@@ -264,7 +264,7 @@ pub(crate) mod test_support {
         for (name, rows) in sheets.iter().chain(more) {
             fill(writer.add_worksheet().set_name(*name)?, 0, rows)?;
         }
-        Ok(writer.save_to_buffer()?)
+        saved_by_excel(writer.save_to_buffer()?)
     }
 }
 

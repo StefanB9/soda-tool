@@ -6,6 +6,7 @@ mod change;
 mod check;
 mod kind;
 mod numbers;
+mod pasted;
 mod prefill;
 mod read;
 mod replace;
@@ -32,6 +33,7 @@ pub use self::{
     change::{CellChange, PlannedChange},
     check::{EntryCheck, EntryHint, EntryProblem},
     numbers::Numbers,
+    pasted::{EntrySheet, Pasted, PastedCell, WrittenCell},
     sheets::{EntryFile, entry_file},
     sign::{SignedDraft, Signing},
     span::Span,

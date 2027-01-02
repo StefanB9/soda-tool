@@ -1,7 +1,8 @@
 //! What the page shows about the selected line.
 
 use gpui_kit::{
-    Context, Div, ParentElement, Styled,
+    App, Context, Div, InteractiveElement, IntoElement, ParentElement, Styled,
+    base::TestSupportExt,
     component::{
         ActiveTheme, Disableable, Sizable,
         button::{Button, ButtonVariants},
@@ -9,10 +10,10 @@ use gpui_kit::{
     },
     div,
 };
-use soda_core::{EntryField, EntryProblem};
+use soda_core::{EntryField, EntryProblem, EntrySheet, PastedCell};
 use soda_store::SavedEntry;
 
-use super::EntriesView;
+use super::{EntriesView, table::shown};
 use crate::{
     entries::{EntryItem, EntryStatus},
     text,
@@ -138,8 +139,12 @@ impl EntriesView {
         let name = entry.draft.get(EntryField::Description);
         let state = match (status, &entry.written) {
             (EntryStatus::InWorkbook, _) => {
-                "The workbook has this number, so it can leave the list.".to_owned()
+                "The workbook has this condition, so it can leave the list.".to_owned()
             }
+            (EntryStatus::Differs, _) => "The workbook does not have it as the app wrote it. \
+                                          Correct the cells there, save it and load it again. If \
+                                          the workbook is right, say so here."
+                .to_owned(),
             (EntryStatus::Written, Some((file, day))) => format!(
                 "Written to {file} on {}. A change here puts it into the next file again.",
                 text::day(*day)
@@ -151,7 +156,8 @@ impl EntriesView {
             status,
             EntryStatus::Unfinished(_) | EntryStatus::Unconfirmed
         );
-        let (problems, hints) = if status == EntryStatus::InWorkbook {
+        let is_there = matches!(status, EntryStatus::InWorkbook | EntryStatus::Differs);
+        let (problems, hints) = if is_there {
             (Vec::new(), Vec::new())
         } else {
             (check.problems, check.hints)
@@ -162,6 +168,12 @@ impl EntriesView {
                 .label("Everything is right")
                 .disabled(status != EntryStatus::Unconfirmed)
                 .on_click(cx.listener(move |this, _, _, cx| this.confirm(id, cx)))
+        });
+        let differences = list.differences(entry);
+        let accept = (status == EntryStatus::Differs).then(|| {
+            Button::new("entries-accept")
+                .label("The workbook is right")
+                .on_click(cx.listener(move |this, _, _, cx| this.accept(id, cx)))
         });
         v_flex()
             .gap_2()
@@ -176,6 +188,7 @@ impl EntriesView {
                     .into_iter()
                     .map(|line| div().text_color(danger).child(line)),
             )
+            .children((!differences.is_empty()).then(|| difference_lines(&differences, cx)))
             .children(
                 hints
                     .iter()
@@ -185,10 +198,45 @@ impl EntriesView {
                 h_flex()
                     .gap_2()
                     .children(confirm)
+                    .children(accept)
                     .children(self.copy_button(entry, cx).map(Sizable::small))
                     .child(Self::remove_button(EntryItem::Entry(id), cx).small()),
             )
     }
+}
+
+/// Every cell that differs: where it is, what was written and what is there.
+fn difference_lines(cells: &[PastedCell], cx: &App) -> impl IntoElement + use<> {
+    let theme = cx.theme();
+    let lines = cells.iter().map(|cell| {
+        let sheet = match cell.sheet {
+            EntrySheet::Conditions => "",
+            EntrySheet::Figures => "Manual Entries, ",
+        };
+        let texts = cell.row.map_or_else(
+            || ("the line is missing".to_owned(), None),
+            |row| {
+                let found = format!("Workbook: {}", shown(&cell.found));
+                (format!("row {row}"), Some(found))
+            },
+        );
+        let (place, found) = texts;
+        v_flex()
+            .py_1()
+            .border_b_1()
+            .border_color(theme.border)
+            .child(format!("{} ({sheet}{place})", cell.header))
+            .child(
+                div()
+                    .text_color(theme.muted_foreground)
+                    .child(format!("Written: {}", shown(&cell.expected))),
+            )
+            .children(found.map(|found| div().text_color(theme.danger).child(found)))
+    });
+    v_flex()
+        .id("entries-differences")
+        .test_support()
+        .children(lines)
 }
 
 #[cfg(test)]

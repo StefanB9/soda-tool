@@ -145,11 +145,13 @@ impl Book {
 pub(crate) mod test_support {
     use std::{
         fs,
+        io::{Cursor, Read, Write},
         path::{Path, PathBuf},
     };
 
-    use anyhow::Result;
+    use anyhow::{Result, ensure};
     use rust_xlsxwriter::Workbook as Writer;
+    use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
     /// A folder that is gone when it is dropped.
     pub(crate) struct TempDir(PathBuf);
@@ -180,6 +182,32 @@ pub(crate) mod test_support {
             // A folder left behind in the temporary files does no harm.
             fs::remove_dir_all(&self.0).ok();
         }
+    }
+
+    /// A new workbook as Excel would save it: the library that writes it
+    /// always asks for a calculation.
+    pub(crate) fn saved_by_excel(bytes: Vec<u8>) -> Result<Vec<u8>> {
+        marked(bytes, "")
+    }
+
+    /// The same with another mark about the calculation.
+    pub(crate) fn marked(bytes: Vec<u8>, mark: &str) -> Result<Vec<u8>> {
+        let mut source = ZipArchive::new(Cursor::new(bytes))?;
+        let mut target = ZipWriter::new(Cursor::new(Vec::new()));
+        for index in 0..source.len() {
+            let mut file = source.by_index(index)?;
+            let mut content = Vec::new();
+            file.read_to_end(&mut content)?;
+            let name = file.name()?.into_owned();
+            if name == "xl/workbook.xml" {
+                let text = String::from_utf8(content)?;
+                ensure!(text.contains(r#"fullCalcOnLoad="1""#), "it has no mark");
+                content = text.replace(r#"fullCalcOnLoad="1""#, mark).into_bytes();
+            }
+            target.start_file(name, SimpleFileOptions::default())?;
+            target.write_all(&content)?;
+        }
+        Ok(target.finish()?.into_inner())
     }
 
     /// A workbook with an autoshipment row in row 7 and two report rows of
@@ -243,7 +271,7 @@ pub(crate) mod test_support {
                 &["", "", "", "77", "1"],
             ],
         )?;
-        Ok(writer.save_to_buffer()?)
+        saved_by_excel(writer.save_to_buffer()?)
     }
 
     /// Bolt's turnover report from April on: DRY 20 a month, then 10, and
@@ -348,7 +376,7 @@ pub(crate) mod test_support {
             }
         }
         rates(&mut writer)?;
-        Ok(writer.save_to_buffer()?)
+        saved_by_excel(writer.save_to_buffer()?)
     }
 }
 

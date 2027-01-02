@@ -128,8 +128,9 @@ impl EntryRow {
 #[derive(Debug, Clone)]
 pub(super) struct Figures {
     pub(super) headers: Vec<String>,
-    /// The supplier and description of each line.
-    pub(super) lines: BTreeSet<(String, String)>,
+    /// The lines by their supplier and description: the row, and what its
+    /// typed columns hold.
+    pub(super) lines: BTreeMap<(String, String), (u32, BTreeMap<u32, Value>)>,
     pub(super) last_row: u32,
     pub(super) columns: FigureColumns,
     /// What stands in "SAP or Supplier" for each source, most often.
@@ -150,6 +151,23 @@ pub(super) struct FigureColumns {
     pub(super) reported_by: u32,
     pub(super) month: u32,
     pub(super) last_year: u32,
+}
+
+impl FigureColumns {
+    /// The columns that a new line fills in.
+    fn typed(&self) -> [u32; 9] {
+        [
+            self.contractor,
+            self.supplier,
+            self.description,
+            self.source,
+            self.sap,
+            self.share,
+            self.currency,
+            self.reported_by,
+            self.month,
+        ]
+    }
 }
 
 /// What the workbook knows for new conditions.
@@ -314,8 +332,12 @@ fn read_figures(grid: &impl Grid, year: u16) -> Result<Figures, CoreError> {
             .iter()
             .map(|row| {
                 let own = |column| text(grid, *row, column);
-                (own(columns.supplier), own(columns.description))
+                let key = (own(columns.supplier), own(columns.description));
+                let value = |column| (column, grid.content(*row, column).value);
+                (key, (*row, columns.typed().map(value).into()))
             })
+            // The first line with a name counts.
+            .rev()
             .collect(),
         last_row: rows.last().copied().unwrap_or(head),
         reported_by: by_source

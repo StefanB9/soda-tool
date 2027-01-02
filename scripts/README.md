@@ -15,6 +15,8 @@ belongs in `target/`: `cargo clean` empties it.
 - `window/two-years.ps1`: compares a contract with the workbooks of two years and shows tickets
   with rows in either of them.
 
+- `window/protect-data.ps1`: restores a damaged database and opens workbooks with old results.
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\window\drafts.ps1 -Exe <soda.exe> -Out <folder> `
     -Book <workbook> -Sap <postings> -Contract <pdf> -Same <draft number> -New <draft number>

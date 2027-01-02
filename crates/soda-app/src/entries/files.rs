@@ -134,7 +134,7 @@ pub(crate) mod test_support {
     use anyhow::Result;
     use rust_xlsxwriter::{Formula, Workbook as Writer};
 
-    use crate::book::test_support::fill;
+    use crate::book::test_support::{fill, saved_by_excel};
 
     const HEAD: [&str; 41] = [
         "Link to CCH",
@@ -267,7 +267,7 @@ pub(crate) mod test_support {
             3,
             &lines,
         )?;
-        Ok(writer.save_to_buffer()?)
+        saved_by_excel(writer.save_to_buffer()?)
     }
 
     /// A workbook with rows of tickets: ticket, number, description and
@@ -336,7 +336,7 @@ pub(crate) mod test_support {
     }
 
     fn workbook_of(rows: &[Vec<&str>]) -> Result<Vec<u8>> {
-        Ok(writer_of(rows)?.save_to_buffer()?)
+        saved_by_excel(writer_of(rows)?.save_to_buffer()?)
     }
 
     fn writer_of(rows: &[Vec<&str>]) -> Result<Writer> {

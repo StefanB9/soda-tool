@@ -8,6 +8,7 @@ mod new_suppliers;
 mod outputs;
 mod replaced;
 mod reporting;
+mod results;
 mod supplements;
 mod tickets;
 mod two_years;

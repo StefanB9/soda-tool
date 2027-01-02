@@ -4,6 +4,7 @@
 
 mod accruals;
 mod agreements;
+mod backups;
 mod contracts;
 mod copies;
 mod corrections;
@@ -29,6 +30,7 @@ use rusqlite::{Connection, OptionalExtension};
 pub use crate::{
     accruals::AccrualFile,
     agreements::Recorded,
+    backups::{Backup, BackupKind, Database, OpenedDatabase, mirror_backups},
     contracts::{ContractDecisions, ContractNote},
     copies::CheckedCopy,
     corrections::{Correction, SavedCorrection},

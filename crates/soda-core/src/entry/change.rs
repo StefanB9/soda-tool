@@ -97,7 +97,7 @@ impl EntryBook {
     }
 
     /// What a row holds, as a cell like the one that takes its place.
-    fn old(&self, row: &EntryRow, column: u32, new: &EntryCell) -> EntryCell {
+    pub(super) fn old(&self, row: &EntryRow, column: u32, new: &EntryCell) -> EntryCell {
         let value = row.values.get(&column);
         if *new == EntryCell::Empty {
             old_cell(value, &self.kind(row, column))

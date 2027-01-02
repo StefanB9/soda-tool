@@ -1,12 +1,15 @@
 //! New conditions until they are in the workbook.
 
+mod cells;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
-use soda_core::{EntryCell, EntryDraft, EntryField, PlannedChange, SignedDraft, Signing};
+use soda_core::{EntryDraft, EntryField, PlannedChange, SignedDraft, Signing, WrittenCell};
 
-use crate::{Store, StoreError};
+use self::cells::{cell_texts, forget_cells, insert_cells, read_cell};
+use crate::Store;
 
 const READ: &str = "cannot read the new conditions";
 const SAVE: &str = "cannot remember the new condition";
@@ -24,6 +27,10 @@ pub struct SavedEntry {
     pub confirmed: bool,
     /// The file it was written to and the day, counted from 1970-01-01.
     pub written: Option<(String, u32)>,
+    /// The cells that were written.
+    pub cells: Vec<WrittenCell>,
+    /// True once the workbook has them, or the user says that it is right.
+    pub done: bool,
 }
 
 /// What still has to get into the workbook of a year.
@@ -58,31 +65,12 @@ pub struct Elsewhere {
     pub draft: Option<String>,
 }
 
-/// A cell's kind and text.
-fn cell_texts(cell: &EntryCell) -> (&'static str, String) {
-    match cell {
-        EntryCell::Empty => ("empty", String::new()),
-        EntryCell::Number(number) => ("number", number.to_string()),
-        EntryCell::Share(share) => ("share", share.to_string()),
-        EntryCell::Text(text) | EntryCell::Link { text, .. } => ("text", text.clone()),
-        EntryCell::Day(day) => ("day", day.to_string()),
-    }
-}
-
 fn read_change(row: &Row<'_>) -> Result<PlannedChange> {
-    let (kind, value): (String, String) = (row.get(2)?, row.get(3)?);
-    let bad = || StoreError::BadAmount(value.clone());
-    let new = match kind.as_str() {
-        "empty" => EntryCell::Empty,
-        "number" => EntryCell::Number(value.parse().map_err(|_| bad())?),
-        "share" => EntryCell::Share(value.parse().map_err(|_| bad())?),
-        "day" => EntryCell::Day(value.parse().map_err(|_| bad())?),
-        _ => EntryCell::Text(value),
-    };
+    let kind: String = row.get(2)?;
     Ok(PlannedChange {
         id: row.get(0)?,
         header: row.get(1)?,
-        new,
+        new: read_cell(&kind, row.get(3)?)?,
     })
 }
 
@@ -124,7 +112,8 @@ impl Store {
         let mut statement = self
             .connection
             .prepare(
-                "SELECT id, origin, confirmed, file, day FROM entry WHERE year = ?1 ORDER BY id",
+                "SELECT id, origin, confirmed, file, day, done FROM entry WHERE year = ?1 ORDER \
+                 BY id",
             )
             .context(READ)?;
         let entries = statement.query_and_then([year], |row| {
@@ -136,6 +125,8 @@ impl Store {
                 draft: EntryDraft::default(),
                 confirmed: row.get(2)?,
                 written: file.zip(day),
+                cells: Vec::new(),
+                done: row.get(5)?,
             })
         });
         saved.entries = entries
@@ -154,6 +145,7 @@ impl Store {
                 let field = field.with_context(|| format!("{READ}: an unknown field"))?;
                 entry.draft.set(field, &value);
             }
+            entry.cells = self.written_cells(entry.id)?;
         }
         let mut statement = self
             .connection
@@ -365,10 +357,11 @@ impl Store {
         }
         transaction
             .execute(
-                "UPDATE entry SET confirmed = 0, file = NULL, day = NULL WHERE id = ?1",
+                "UPDATE entry SET confirmed = 0, file = NULL, day = NULL, done = 0 WHERE id = ?1",
                 [id],
             )
             .context(SAVE)?;
+        forget_cells(&transaction, id)?;
         transaction.commit().context(SAVE)
     }
 
@@ -380,18 +373,34 @@ impl Store {
         Ok(())
     }
 
-    /// Remembers the file that conditions were written to on a day.
-    pub fn entries_written(&mut self, ids: &[i64], file: &str, day: u32) -> Result<()> {
+    /// Remembers the file that conditions were written to on a day, and the
+    /// cells of each.
+    pub fn entries_written(
+        &mut self,
+        entries: &[(i64, Vec<WrittenCell>)],
+        file: &str,
+        day: u32,
+    ) -> Result<()> {
         let transaction = self.connection.transaction().context(SAVE)?;
-        for id in ids {
+        for (id, cells) in entries {
             transaction
                 .execute(
-                    "UPDATE entry SET file = ?2, day = ?3 WHERE id = ?1",
+                    "UPDATE entry SET file = ?2, day = ?3, done = 0 WHERE id = ?1",
                     params![id, file, day],
                 )
                 .context(SAVE)?;
+            forget_cells(&transaction, *id)?;
+            insert_cells(&transaction, *id, cells)?;
         }
         transaction.commit().context(SAVE)
+    }
+
+    /// Remembers that the workbook has a condition as it should be.
+    pub fn finish_entry(&self, id: i64) -> Result<()> {
+        self.connection
+            .execute("UPDATE entry SET done = 1 WHERE id = ?1", [id])
+            .context(SAVE)?;
+        Ok(())
     }
 
     /// Takes a condition off the list. Once it was written, its number stays
@@ -414,6 +423,7 @@ impl Store {
         }
         for delete in [
             "DELETE FROM entry_field WHERE entry = ?1",
+            "DELETE FROM entry_cell WHERE entry = ?1",
             "DELETE FROM entry WHERE id = ?1",
         ] {
             transaction.execute(delete, [id]).context(SAVE)?;
@@ -447,6 +457,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use rust_decimal::Decimal;
+    use soda_core::{EntryCell, EntrySheet};
 
     use super::*;
 
@@ -455,6 +466,33 @@ mod tests {
         draft.set(EntryField::Number, number);
         draft.set(EntryField::Source, "");
         draft
+    }
+
+    fn cells() -> Vec<WrittenCell> {
+        let text = |text: &str| EntryCell::Text(text.to_owned());
+        let cell = |sheet, header: &str, new, old| WrittenCell {
+            sheet,
+            header: header.to_owned(),
+            new,
+            old,
+        };
+        let share = EntryCell::Share(Decimal::new(25, 3));
+        vec![
+            cell(EntrySheet::Conditions, "name", text("Ä"), EntryCell::Empty),
+            cell(
+                EntrySheet::Conditions,
+                "until",
+                EntryCell::Empty,
+                EntryCell::Day(7),
+            ),
+            cell(
+                EntrySheet::Conditions,
+                "share",
+                share,
+                EntryCell::Number(3.into()),
+            ),
+            cell(EntrySheet::Figures, "name", text("Dry"), EntryCell::Empty),
+        ]
     }
 
     fn only(store: &Store) -> Result<SavedEntry> {
@@ -473,11 +511,17 @@ mod tests {
             draft: draft("W-1"),
             confirmed: false,
             written: None,
+            cells: Vec::new(),
+            done: false,
         };
         assert_eq!(only(&store)?, expected);
         store.confirm_entry(id)?;
         assert!(only(&store)?.confirmed);
-        store.entries_written(&[id], "a.xlsx", 20_000)?;
+        let cells = cells();
+        store.entries_written(&[(id, cells.clone())], "a.xlsx", 20_000)?;
+        assert_eq!(only(&store)?.cells, cells);
+        store.finish_entry(id)?;
+        assert!(only(&store)?.done);
         assert_eq!(only(&store)?.written, Some(("a.xlsx".to_owned(), 20_000)));
         let fields = [
             (EntryField::Number, Some("W-2")),
@@ -486,6 +530,10 @@ mod tests {
         store.save_entry_fields(id, &fields)?;
         let changed = only(&store)?;
         assert!(!changed.confirmed && changed.written.is_none());
+        assert!(
+            !changed.done && changed.cells.is_empty(),
+            "it is written again"
+        );
         assert_eq!(changed.draft.get(EntryField::Number), Some("W-2"));
         assert_eq!(changed.draft.get(EntryField::Source), None);
         store.remove_entry(id)?;
@@ -501,7 +549,7 @@ mod tests {
     fn test_numbers_stay_given_out_once_written() -> Result<()> {
         let mut store = Store::in_memory()?;
         let id = store.add_entry(2026, "", &draft("W-1"))?;
-        store.entries_written(&[id], "a.xlsx", 20_000)?;
+        store.entries_written(&[(id, Vec::new())], "a.xlsx", 20_000)?;
         store.remove_entry(id)?;
         let saved = store.entries(2026)?;
         assert_eq!(saved.entries, []);

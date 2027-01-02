@@ -114,7 +114,11 @@ fn new_rows_get_into_a_file(cx: &mut TestAppContext) -> Result<()> {
     rows[1][2] = "0.01";
     app.contracts_in(&entry_workbook(&rows)?)?;
     assert_eq!(app.lines()?, 1, "the cell is changed");
-    assert_eq!(app.draft()?.1, EntryStatus::InWorkbook);
+    assert_eq!(
+        app.draft()?.1,
+        EntryStatus::Differs,
+        "it is a service there"
+    );
     app.click("contracts-new-rows")?;
     let view = app.new_rows()?;
     app.cx.update_window(app.window, |_, window, cx| {
@@ -124,6 +128,10 @@ fn new_rows_get_into_a_file(cx: &mut TestAppContext) -> Result<()> {
             anyhow::Ok(())
         })
     })??;
+    assert!(app.shows("entries-differences")?);
+    app.click("entries-accept")?;
+    assert_eq!(app.draft()?.1, EntryStatus::InWorkbook);
+    assert!(!app.shows("entries-differences")?);
     app.click("entries-remove")?;
     assert_eq!(app.lines()?, 0);
     assert!(app.shows("entries-empty")?);

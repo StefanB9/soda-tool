@@ -13,6 +13,7 @@ mod check_page;
 mod checking;
 mod contracts;
 mod contracts_page;
+mod database_page;
 mod entries;
 mod entries_page;
 mod files;
@@ -30,6 +31,7 @@ mod reports;
 mod review;
 mod session;
 mod sheet;
+mod shell;
 mod sources;
 mod text;
 mod ticket_link;
@@ -48,12 +50,13 @@ use gpui_kit::{
     component::Theme, px, size,
 };
 use soda_core::Quarter;
-use soda_store::Store;
-use tracing::{error, info};
+use soda_store::Database;
+use tracing::info;
 
 use crate::{
-    app::{Soda, Today},
+    app::Today,
     contracts::process::{READ_PDF, print_pages},
+    shell::Shell,
 };
 
 fn main() -> Result<()> {
@@ -69,14 +72,7 @@ fn main() -> Result<()> {
     }
     info!(version = env!("CARGO_PKG_VERSION"), "starting");
     let today = today(SystemTime::now()).context("the computer's date is not usable")?;
-    let (store, problem) = match open_store(dir.as_deref()) {
-        Ok(store) => (store, None),
-        Err(error) => {
-            error!(error = format!("{error:#}"), "no database");
-            let problem = format!("Your rules and the query are not available: {error:#}");
-            (Store::in_memory()?, Some(problem.into()))
-        }
-    };
+    let database = dir.map(|dir| Database::new(dir.join("soda.db")));
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
@@ -93,17 +89,11 @@ fn main() -> Result<()> {
                 ..WindowOptions::default()
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
-                cx.new(|cx| Soda::new(store, today, problem, window, cx))
+                cx.new(|cx| Shell::new(database, today, window, cx))
             })
             .detach_and_log_err(cx);
         });
     Ok(())
-}
-
-/// The database in the app's folder.
-fn open_store(dir: Option<&Path>) -> Result<Store> {
-    let dir = dir.context("the local application data folder is unknown")?;
-    Store::open(&dir.join("soda.db"))
 }
 
 /// The day and quarter of a moment.
@@ -135,10 +125,5 @@ mod tests {
             Quarter::new(2027, 1).map(|quarter| (20_819, quarter))
         );
         assert_eq!(quarter(UNIX_EPOCH - Duration::from_secs(1)), None);
-    }
-
-    #[test]
-    fn test_open_store_needs_a_folder() {
-        assert!(open_store(None).is_err());
     }
 }

@@ -42,7 +42,7 @@ pub(super) struct Lines {
 }
 
 /// A cell's text; an empty one is named.
-fn shown(cell: &EntryCell) -> String {
+pub(super) fn shown(cell: &EntryCell) -> String {
     match cell {
         EntryCell::Empty => "empty".to_owned(),
         cell => cell.to_string(),
@@ -109,6 +109,9 @@ impl Lines {
                     EntryStatus::Unconfirmed => "To confirm".to_owned(),
                     EntryStatus::Ready => "Confirmed".to_owned(),
                     EntryStatus::Written => "Written".to_owned(),
+                    EntryStatus::Differs => {
+                        format!("{} differ", self.list.differences(entry).len())
+                    }
                     EntryStatus::InWorkbook => "In the workbook".to_owned(),
                 };
                 let texts = [
@@ -120,7 +123,7 @@ impl Lines {
                 ];
                 let is_open = matches!(
                     status,
-                    EntryStatus::Unfinished(_) | EntryStatus::Unconfirmed
+                    EntryStatus::Unfinished(_) | EntryStatus::Unconfirmed | EntryStatus::Differs
                 );
                 (texts, is_open)
             }

@@ -1,5 +1,6 @@
 mod draft;
 mod kind;
+mod pasted;
 mod replace;
 mod reuse;
 mod sheets;

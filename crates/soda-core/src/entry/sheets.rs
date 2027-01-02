@@ -253,8 +253,8 @@ pub fn entry_file(
     let mut figures: Vec<Vec<EntryCell>> = vec![book.figures.headers.iter().map(text).collect()];
     let mut added = BTreeSet::new();
     for (index, draft) in drafts.iter().enumerate() {
-        let cells = book
-            .cells(draft, day)
+        let own = book
+            .draft_cells(draft, day, invoiced)
             .map_err(|problems| (index, problems))?;
         let get = |field| draft.get(field).unwrap_or_default();
         let (supplier, replaced) = (get(EntryField::Supplier), get(EntryField::Replaces));
@@ -265,24 +265,11 @@ pub fn entry_file(
             let own = book.cancel(replaced, day);
             steps.extend(own.iter().map(|change| change_line(book, change, &why)));
         }
-        if let Some(row) = book.taken_over(draft) {
-            let (mut cells, emptied) = book.overwrite(draft, row, cells);
-            let note = book.kind_note(row, row, get(EntryField::Kind), invoiced);
-            if let Some((column, note)) = note {
-                // Both are comments.
-                let (own, note) = (get(EntryField::Comment), note.to_string());
-                let is_there = own.is_empty() || note.contains(own);
-                let text = if is_there {
-                    note
-                } else {
-                    format!("{own}, {note}")
-                };
-                cells.insert(column, EntryCell::Text(text));
-            }
-            overwritten.push((row, cells, emptied));
+        if let Some(row) = own.row {
+            overwritten.push((row, own.cells, own.emptied));
         } else {
             let place = (book.place(supplier), supplier);
-            places.entry(place).or_default().push(cells);
+            places.entry(place).or_default().push(own.cells);
         }
         let line = get(EntryField::Identifier);
         if !line.is_empty() && !book.has_figures(supplier, line) && added.insert((supplier, line)) {
@@ -355,7 +342,7 @@ impl EntryBook {
     }
 
     /// The line of the manual figures that a draft needs.
-    fn figure_line(&self, draft: &EntryDraft) -> Vec<EntryCell> {
+    pub(super) fn figure_line(&self, draft: &EntryDraft) -> Vec<EntryCell> {
         let own = &self.figures;
         let columns = &own.columns;
         let get = |field| draft.get(field).unwrap_or_default();

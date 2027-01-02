@@ -133,7 +133,7 @@ pub(crate) mod test_support {
     use anyhow::Result;
     use rust_xlsxwriter::{Formula, Workbook as Writer};
 
-    use crate::book::test_support::fill;
+    use crate::book::test_support::{fill, saved_by_excel};
 
     /// A workbook set to Q3 2026. Acme's conditions from W-2 on look for
     /// "Autoship", which stands in Bolt's row 3: 2% of 100 are at stake in
@@ -226,7 +226,7 @@ pub(crate) mod test_support {
             1,
             Formula::new("=1/0").set_result("#DIV/0!"),
         )?;
-        Ok(writer.save_to_buffer()?)
+        saved_by_excel(writer.save_to_buffer()?)
     }
 }
 

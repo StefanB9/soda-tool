@@ -10,6 +10,7 @@ use anyhow::{Context, Result, bail, ensure};
 use soda_core::{
     Calculation, Check, Decision, NewFigure, Quarter, QueryResult, RowKey, SupplierChoices,
 };
+use soda_excel::{Results, Workbook};
 
 use crate::{
     accruals::files::{OpenedAccruals, open_accruals},
@@ -150,7 +151,7 @@ pub(crate) struct Checked {
 
 /// Checks the workbook in a file.
 pub(crate) fn check(path: PathBuf, sources: &SourcePaths) -> Result<Checked> {
-    let (check, sources) = read(&path)
+    let (check, sources) = calculated(&path)
         .and_then(|bytes| check_workbook(bytes, sources))
         .with_context(|| format!("cannot use {}", path.display()))?;
     Ok(Checked {
@@ -171,7 +172,7 @@ pub(crate) struct CalculatedBook {
 
 /// Calculates the conditions of the workbook in a file.
 pub(crate) fn calculate(path: PathBuf) -> Result<CalculatedBook> {
-    let calculation = read(&path)
+    let calculation = calculated(&path)
         .and_then(calculate_workbook)
         .with_context(|| format!("cannot use {}", path.display()))?;
     Ok(CalculatedBook { path, calculation })
@@ -179,14 +180,14 @@ pub(crate) fn calculate(path: PathBuf) -> Result<CalculatedBook> {
 
 /// Reads what goes to accounting from the workbook in a file.
 pub(crate) fn outputs(path: &Path, today: Quarter) -> Result<OpenedBook> {
-    read(path)
+    calculated(path)
         .and_then(|bytes| open_book(bytes, today))
         .with_context(|| format!("cannot use {}", path.display()))
 }
 
 /// Reads what is accrued from the workbook in a file.
 pub(crate) fn accruals(path: &Path, today: Quarter) -> Result<OpenedAccruals> {
-    read(path)
+    calculated(path)
         .and_then(|bytes| open_accruals(bytes, today))
         .with_context(|| format!("cannot use {}", path.display()))
 }
@@ -238,6 +239,34 @@ pub(crate) fn copy_name(source: &Path, quarter: Quarter) -> String {
 
 fn read(path: &Path) -> Result<Vec<u8>> {
     fs::read(path).with_context(|| format!("cannot read {}", path.display()))
+}
+
+/// What to do about results that are not up to date.
+pub(crate) const RECALCULATE: &str = "Open it in Excel, wait until \"Calculate\" is gone from the \
+                                      status bar, save it and load it again.";
+
+/// The bytes of a workbook whose results can be used.
+fn calculated(path: &Path) -> Result<Vec<u8>> {
+    let bytes = read(path)?;
+    ensure!(
+        Workbook::open(bytes.clone())?.results()? != Results::Stale,
+        "Excel has not calculated this copy since the app filled it, so its results are old. \
+         {RECALCULATE}"
+    );
+    Ok(bytes)
+}
+
+/// How far the results of some workbooks can be trusted: the worst counts.
+pub(crate) fn results(paths: &[PathBuf]) -> Result<Results> {
+    let mut worst = Results::Current;
+    for path in paths {
+        let own = read(path)
+            .and_then(Workbook::open)
+            .and_then(|workbook| workbook.results())
+            .with_context(|| format!("cannot use {}", path.display()))?;
+        worst = worst.max(own);
+    }
+    Ok(worst)
 }
 
 /// The text of a CSV file: UTF-8, or else the older Windows encoding, whose

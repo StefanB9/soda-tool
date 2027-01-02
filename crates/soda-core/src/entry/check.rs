@@ -474,6 +474,6 @@ impl EntryBook {
 
     pub(super) fn has_figures(&self, supplier: &str, line: &str) -> bool {
         let line = (supplier.to_owned(), line.to_owned());
-        self.figures.lines.contains(&line)
+        self.figures.lines.contains_key(&line)
     }
 }
