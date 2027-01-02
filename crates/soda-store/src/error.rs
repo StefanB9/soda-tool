@@ -8,6 +8,9 @@ pub enum StoreError {
     /// A newer version of the app has changed the database.
     #[error("the database belongs to a newer version of soda (format {0})")]
     Newer(i64),
+    /// The file is no database or cannot be read completely.
+    #[error("the database is damaged: {0}")]
+    Damaged(String),
     /// A saved rule makes no sense.
     #[error("the saved rule for \"{0}\" cannot be read")]
     BadRule(String),
@@ -34,6 +37,10 @@ mod tests {
         assert_eq!(
             StoreError::Newer(9).to_string(),
             "the database belongs to a newer version of soda (format 9)"
+        );
+        assert_eq!(
+            StoreError::Damaged("page 3".to_owned()).to_string(),
+            "the database is damaged: page 3"
         );
         assert_eq!(
             StoreError::BadRule("Autoship".to_owned()).to_string(),

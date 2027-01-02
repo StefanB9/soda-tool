@@ -601,14 +601,31 @@ pub(crate) const STEPS: [&str; 22] = [
 ",
 ];
 
+/// The current format.
+#[expect(clippy::cast_possible_wrap, reason = "there are only some steps")]
+pub(crate) const LATEST: i64 = STEPS.len() as i64;
+
+/// The format of a database; 0 for an empty one.
+pub(crate) fn format(connection: &Connection) -> rusqlite::Result<i64> {
+    connection.pragma_query_value(None, VERSION, |row| row.get(0))
+}
+
+/// Gives an empty database an old format.
+#[cfg(test)]
+pub(crate) fn build(connection: &Connection, format: usize) -> Result<()> {
+    for step in STEPS.iter().take(format) {
+        connection.execute_batch(step)?;
+    }
+    connection.pragma_update(None, VERSION, i64::try_from(format)?)?;
+    Ok(())
+}
+
 /// Brings the database to the current format, or leaves it as it is.
 pub(crate) fn migrate(connection: &mut Connection) -> Result<()> {
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .context("the database is in use")?;
-    let format: i64 = transaction
-        .pragma_query_value(None, VERSION, |row| row.get(0))
-        .context("cannot read the database's format")?;
+    let format = format(&transaction).context("cannot read the database's format")?;
     let done = usize::try_from(format)
         .ok()
         .filter(|done| *done <= STEPS.len())
