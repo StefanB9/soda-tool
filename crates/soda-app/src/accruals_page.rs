@@ -358,6 +358,12 @@ impl AccrualsPage {
         if list.month().quarter() >= self.today.quarter {
             warnings.push(("accruals-early", "⚠ The quarter isn't over yet".to_owned()));
         }
+        let undecided = list.undecided();
+        if undecided > 0 {
+            let text = text::count(undecided, "shared level or maximum");
+            let text = format!("⚠ {text} of another year not decided, see Calculate");
+            warnings.push(("accruals-undecided", text));
+        }
         if unknown > 0 {
             let lines = text::count(unknown, "line");
             warnings.push(("accruals-unknown", format!("⚠ {lines} without an amount")));

@@ -370,19 +370,22 @@ impl OpenScreen {
                     Ok((
                         store.outputs()?,
                         store.accepted()?,
-                        store.recorded()?,
+                        store.recorded_years()?,
                         store.corrections()?,
                         Invoices::read(&store)?,
                     ))
                 };
                 read()
             };
-            let (files, accepted, recorded, corrections, invoices) = match remembered {
+            let (files, accepted, mut recorded, corrections, invoices) = match remembered {
                 Ok(remembered) => remembered,
                 Err(error) => return self.report(Err(error), cx),
             };
             self.start(Work::Outputs, cx, move || {
                 let opened = files::outputs(&workbook, today)?;
+                let recorded = recorded
+                    .remove(&opened.book.quarter.year())
+                    .unwrap_or_default();
                 let list =
                     OutputList::new(opened, files, accepted, recorded, corrections, invoices);
                 Ok(Ready::Outputs(workbook, Box::new(list)))

@@ -8,7 +8,7 @@ pub(crate) mod words;
 use std::{cmp::Reverse, collections::BTreeSet};
 
 use soda_core::{Calculated, Calculation, Quarter};
-use soda_store::{Accepted, Recorded};
+use soda_store::{Accepted, Offers, Recorded};
 
 use crate::findings::Standing;
 
@@ -37,6 +37,8 @@ pub(crate) struct CalculationList {
     calculation: Calculation,
     /// Which of them belong together.
     recorded: Recorded,
+    /// Those of another year that are not decided.
+    offers: Offers,
     /// With what was recorded; the largest difference first.
     conditions: Vec<Calculated>,
     quarter: Quarter,
@@ -57,6 +59,7 @@ impl CalculationList {
         let mut list = Self {
             calculation,
             recorded: Recorded::default(),
+            offers: Offers::default(),
             conditions: Vec::new(),
             quarter,
             accepted,
@@ -75,6 +78,11 @@ impl CalculationList {
         });
         self.conditions = conditions;
         self.recorded = recorded;
+    }
+
+    /// Takes over what the database has of another year.
+    pub(crate) fn set_offers(&mut self, offers: Offers) {
+        self.offers = offers;
     }
 
     /// The quarter differences are accepted for.

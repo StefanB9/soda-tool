@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 24] = [
+pub(crate) const STEPS: [&str; 25] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -644,6 +644,33 @@ pub(crate) const STEPS: [&str; 24] = [
         PRIMARY KEY (year, month)
     ) STRICT;
 ",
+    "
+    -- Shared levels and maximums of one year. Those recorded so far are about
+    -- the only workbook there was. copied_from is the one of another year
+    -- that was taken over.
+    ALTER TABLE level_group ADD COLUMN year INTEGER NOT NULL DEFAULT 2026;
+    ALTER TABLE level_group ADD COLUMN copied_from INTEGER;
+    ALTER TABLE maximum ADD COLUMN year INTEGER NOT NULL DEFAULT 2026;
+    ALTER TABLE maximum ADD COLUMN copied_from INTEGER;
+    CREATE TABLE own_member (
+        -- The levels of a condition can be shared only once a year.
+        condition TEXT NOT NULL,
+        year INTEGER NOT NULL,
+        level_group INTEGER NOT NULL REFERENCES level_group ON DELETE CASCADE,
+        PRIMARY KEY (condition, year)
+    ) STRICT;
+    INSERT INTO own_member SELECT condition, 2026, level_group FROM level_group_member;
+    DROP TABLE level_group_member;
+    ALTER TABLE own_member RENAME TO level_group_member;
+
+    -- Those of another year that the user has decided about for a year.
+    CREATE TABLE agreement_decision (
+        is_maximum INTEGER NOT NULL,
+        agreement INTEGER NOT NULL,
+        year INTEGER NOT NULL,
+        PRIMARY KEY (is_maximum, agreement, year)
+    ) STRICT;
+",
 ];
 
 /// The current format.
@@ -860,6 +887,32 @@ mod tests {
         let store = Store { connection };
         assert_eq!(store.sap()?, None);
         assert!(store.is_sap_outdated()?);
+        Ok(())
+    }
+
+    #[test]
+    fn test_migrate_puts_shared_levels_into_2026() -> Result<()> {
+        const BEFORE: usize = 24;
+        let mut connection = Connection::open_in_memory()?;
+        for step in STEPS.iter().take(BEFORE) {
+            connection.execute_batch(step)?;
+        }
+        connection.execute_batch(
+            "INSERT INTO level_group VALUES (4, 'EUR');
+             INSERT INTO level_group_member VALUES ('W-1', 4), ('W-2', 4);
+             INSERT INTO level_group_level VALUES (4, 1, '100');
+             INSERT INTO maximum VALUES (7, 'EUR', '50');
+             INSERT INTO maximum_member VALUES (7, 'W-1');
+             PRAGMA user_version = 24;",
+        )?;
+        migrate(&mut connection)?;
+        let store = Store { connection };
+        let recorded = store.recorded(2026)?;
+        let (id, group) = recorded.groups.first().context("no group")?;
+        assert_eq!((*id, group.members.len(), group.levels.len()), (4, 2, 1));
+        assert_eq!(recorded.maximums.len(), 1);
+        let other = store.recorded(2027)?;
+        assert!(other.groups.is_empty() && other.maximums.is_empty());
         Ok(())
     }
 

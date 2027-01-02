@@ -84,6 +84,8 @@ pub(crate) struct Remembered {
     /// The last day whose postings count, if the user chose it.
     chosen_day: Option<u32>,
     recorded: Recorded,
+    /// How many shared levels and maximums of another year are not decided.
+    undecided: usize,
     decisions: BTreeMap<String, AccrualDecision>,
     /// Notes from closings before, by key.
     notes: BTreeMap<String, String>,
@@ -99,7 +101,8 @@ impl Remembered {
         Ok(Self {
             invoices: Invoices::read(store)?,
             chosen_day: store.cut_off(month)?,
-            recorded: store.recorded()?,
+            recorded: store.recorded(month.year())?,
+            undecided: store.agreement_offers(month.year())?.len(),
             decisions: store.accrual_decisions(month)?,
             notes: store.earlier_accrual_notes(month)?,
             adjustments: store.adjustments(month)?,
@@ -247,6 +250,12 @@ impl AccrualList {
         } else {
             Some(self.line(index)?.key.clone())
         }
+    }
+
+    /// How many shared levels and maximums of another year are not decided for
+    /// this one.
+    pub(crate) fn undecided(&self) -> usize {
+        self.remembered.undecided
     }
 
     /// Conditions that were probably split.
