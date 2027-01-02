@@ -90,7 +90,7 @@ enum Screen {
 }
 
 impl Soda {
-    /// Starts with the choice of files, and with what went wrong before.
+    /// Starts with the choice of files, and with what the user should know.
     pub(crate) fn new(
         store: Store,
         today: Today,
@@ -126,6 +126,23 @@ impl Soda {
             screen: Screen::Open,
             _opened: [opened, working],
         }
+    }
+
+    /// The choice of files.
+    pub(crate) fn open_screen(&self) -> &Entity<OpenScreen> {
+        &self.open
+    }
+
+    /// The database.
+    pub(crate) fn store(&self) -> &SharedStore {
+        &self.store
+    }
+
+    /// Closes the database, so that its file can be replaced. Nothing can be
+    /// saved after that.
+    pub(crate) fn close_store(&self) -> Result<()> {
+        self.store.replace(Store::in_memory()?);
+        Ok(())
     }
 
     /// The page for what was read.

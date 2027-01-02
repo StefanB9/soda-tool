@@ -5,6 +5,7 @@ mod name;
 mod tests;
 
 use std::{
+    cmp::Reverse,
     ffi::OsString,
     fs,
     path::{Path, PathBuf},
@@ -98,7 +99,7 @@ fn list(folder: &Path) -> Result<Vec<Backup>> {
     for entry in fs::read_dir(folder).with_context(context)? {
         backups.extend(Backup::of(&entry.with_context(context)?.path()));
     }
-    backups.sort_by(|one, other| other.order().cmp(&one.order()));
+    backups.sort_by_key(|one| Reverse(one.order()));
     Ok(backups)
 }
 

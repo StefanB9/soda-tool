@@ -11,7 +11,12 @@ use gpui_kit::{
     ParentElement, PathPromptOptions, Render, SharedString, StatefulInteractiveElement, Styled,
     Window,
     base::TestSupportExt,
-    component::{alert::Alert, v_flex},
+    component::{
+        Disableable,
+        alert::Alert,
+        button::{Button, ButtonVariants},
+        h_flex, v_flex,
+    },
     div, px,
 };
 use soda_core::{Quarter, Reporting, for_year};
@@ -38,6 +43,10 @@ use crate::{
 /// The files were read; [`OpenScreen::take_ready`] has them.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Opened;
+
+/// The user wants to see the backups of the database.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ShowBackups;
 
 /// What was read from the files.
 #[derive(Debug, Clone)]
@@ -110,6 +119,8 @@ pub(crate) struct OpenScreen {
     ready: Option<Ready>,
     /// The ticket that the contracts belong to.
     ticket: Option<ContractTicket>,
+    /// What the user should know all the time.
+    warning: Option<SharedString>,
     /// What went wrong last.
     error: Option<SharedString>,
     /// What went well last.
@@ -118,9 +129,11 @@ pub(crate) struct OpenScreen {
 
 impl EventEmitter<Opened> for OpenScreen {}
 
+impl EventEmitter<ShowBackups> for OpenScreen {}
+
 impl OpenScreen {
     /// A screen with nothing chosen yet.
-    pub(crate) fn new(store: SharedStore, today: Quarter, error: Option<SharedString>) -> Self {
+    pub(crate) fn new(store: SharedStore, today: Quarter, warning: Option<SharedString>) -> Self {
         let year = today.year();
         // In the first quarter the last one of the year before is filled in.
         let years = if today.number() == 1 {
@@ -142,7 +155,8 @@ impl OpenScreen {
             working: None,
             ready: None,
             ticket: None,
-            error,
+            warning,
+            error: None,
             note: None,
         }
     }
@@ -166,6 +180,12 @@ impl OpenScreen {
     pub(crate) fn contracts_of(&mut self, ticket: ContractTicket, cx: &mut Context<Self>) {
         self.ticket = Some(ticket);
         Self::choose(Choice::Contracts, cx);
+    }
+
+    /// Shows something until the app is closed.
+    pub(crate) fn warn(&mut self, text: SharedString, cx: &mut Context<Self>) {
+        self.warning = Some(text);
+        cx.notify();
     }
 
     /// Shows how something went: a note, or the error.
@@ -463,7 +483,21 @@ impl Render for OpenScreen {
                     .my_auto()
                     .w(px(940.))
                     .gap_3()
-                    .child(div().text_2xl().child("Quarterly figures"))
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .child(div().text_2xl().child("Quarterly figures"))
+                            .child(
+                                Button::new("open-backups")
+                                    .ghost()
+                                    .label("Backups…")
+                                    .disabled(self.working.is_some())
+                                    .on_click(cx.listener(|_, _, _, cx| cx.emit(ShowBackups))),
+                            ),
+                    )
+                    .children(self.warning.clone().map(|warning| {
+                        message("open-warning", Alert::warning("open-warning-text", warning))
+                    }))
                     .child(self.query_step(cx))
                     .child(self.file_step(Choice::Result, cx))
                     .child(self.file_step(Choice::Reports, cx))
