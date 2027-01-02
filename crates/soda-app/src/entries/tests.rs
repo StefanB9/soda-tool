@@ -53,9 +53,11 @@ pub(crate) fn postings() -> Result<SapFile> {
     Ok(SapFile {
         name: "sap.xlsx".to_owned(),
         postings: Postings {
+            last_day: 20_600,
             invoiced: vec![SapInvoiced {
                 condition: "WKZ-9001".to_owned(),
                 quarter: Quarter::new(2026, 1).context("Q1")?,
+                day: 20_540,
                 currency: "EUR".to_owned(),
                 amount: Decimal::ONE,
                 euros: Decimal::ONE,

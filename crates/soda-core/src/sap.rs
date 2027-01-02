@@ -1,5 +1,6 @@
 //! What SAP has posted: invoices by condition and quarter, and accruals.
 
+mod cutoff;
 mod links;
 #[cfg(test)]
 mod tests;
@@ -8,7 +9,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rust_decimal::Decimal;
 
-pub use self::links::{SplitLink, follow_links};
+pub use self::{
+    cutoff::{CutOff, LatePosting},
+    links::{SplitLink, follow_links},
+};
 use crate::{
     accrual::Month,
     calendar,
@@ -29,7 +33,7 @@ const TEXT: &str = "Document Header Text";
 pub struct Postings {
     /// The day of the latest posting, counted from 1970-01-01.
     pub last_day: u32,
-    /// What was invoiced.
+    /// What was invoiced, by day of posting.
     pub invoiced: Vec<SapInvoiced>,
     /// The accruals of a quarter's closing.
     pub booked: Vec<SapAccrual>,
@@ -39,13 +43,15 @@ pub struct Postings {
     pub numbers: BTreeSet<String>,
 }
 
-/// What was invoiced for a condition and quarter in one currency.
+/// What was invoiced for a condition and quarter in one currency on a day.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SapInvoiced {
     /// The condition's number.
     pub condition: String,
     /// The quarter it is for.
     pub quarter: Quarter,
+    /// The day of posting, counted from 1970-01-01.
+    pub day: u32,
     /// The invoices' currency.
     pub currency: String,
     /// In that currency.
@@ -151,7 +157,7 @@ impl Postings {
             numbers.extend(mentioned(&words));
             if let Some((id, quarter)) = condition(&words) {
                 let sum = invoiced
-                    .entry((id.to_owned(), quarter, text(grid, row, currency)))
+                    .entry((id.to_owned(), quarter, text(grid, row, currency), posted))
                     .or_default();
                 sum.0 += amount;
                 sum.1 += euros;
@@ -172,9 +178,10 @@ impl Postings {
             invoiced: invoiced
                 .into_iter()
                 .map(
-                    |((condition, quarter, currency), (amount, euros))| SapInvoiced {
+                    |((condition, quarter, currency, day), (amount, euros))| SapInvoiced {
                         condition,
                         quarter,
+                        day,
                         currency,
                         amount,
                         euros,
@@ -226,13 +233,13 @@ impl Postings {
     }
 
     /// The invoices of the book's year that count for none of its conditions.
-    pub fn without_condition(&self, book: &OutputBook, links: &[SplitLink]) -> Vec<&SapInvoiced> {
+    pub fn without_condition(&self, book: &OutputBook, links: &[SplitLink]) -> Vec<SapInvoiced> {
         self.invoiced_where(book, links, |_, currency| currency.is_none())
     }
 
     /// The invoices of the book's year in another currency than the condition
     /// they count for.
-    pub fn in_other_currency(&self, book: &OutputBook, links: &[SplitLink]) -> Vec<&SapInvoiced> {
+    pub fn in_other_currency(&self, book: &OutputBook, links: &[SplitLink]) -> Vec<SapInvoiced> {
         self.invoiced_where(book, links, |one, currency| {
             currency.is_some_and(|currency| currency != one.currency)
         })
@@ -245,14 +252,14 @@ impl Postings {
         book: &OutputBook,
         links: &[SplitLink],
         fits: impl Fn(&SapInvoiced, Option<&str>) -> bool,
-    ) -> Vec<&SapInvoiced> {
+    ) -> Vec<SapInvoiced> {
         let currencies: HashMap<&str, &str> = book
             .conditions
             .iter()
             .map(|condition| (condition.id.as_str(), condition.currency.as_str()))
             .collect();
-        self.invoiced
-            .iter()
+        self.sums()
+            .into_iter()
             .filter(|one| {
                 let id = links::target(links, &one.condition, one.quarter);
                 one.quarter.year() == book.quarter.year()

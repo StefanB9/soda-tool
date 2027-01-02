@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, anyhow};
 use soda_core::{Agreements, Calculation, Linked, Quarter};
-use soda_store::Recorded;
+use soda_store::{AgreementId, Offers, Recorded};
 
 use super::{
     super::tests::{condition, number},
@@ -217,6 +217,38 @@ fn rate(year: u16, rate: &str) -> YearRate {
         currency: "USD".to_owned(),
         rate: number(rate),
     }
+}
+
+#[test]
+fn test_offers_name_conditions_the_workbook_lacks() -> Result<()> {
+    let mut list = list(Recorded::default())?;
+    assert_eq!(list.offers(), []);
+    list.set_offers(Offers {
+        year: 2025,
+        groups: vec![
+            (1, group(&["W-1", "W-9"], &["0", "2000"])),
+            (2, group(&["W-7", "W-8"], &["0", "0.05"])),
+        ],
+        maximums: vec![(1, maximum(&["W-2"], "5000"))],
+    });
+    let offers = list.offers();
+    let [first, second, third] = offers.as_slice() else {
+        anyhow::bail!("{offers:?}");
+    };
+    assert_eq!(
+        (first.id, first.kind),
+        (AgreementId::Levels(1), Kind::Levels)
+    );
+    assert_eq!(first.missing, ["W-9"]);
+    assert_eq!(first.form, form("W-1, W-9", "0; 2,000"));
+    assert_eq!(
+        second.form.amounts, "0%; 5%",
+        "growth, although nobody knows them"
+    );
+    assert_eq!(third.id, AgreementId::Maximum(1));
+    assert_eq!(third.missing, Vec::<String>::new());
+    assert_eq!(list.offered_year(), 2025);
+    Ok(())
 }
 
 #[test]

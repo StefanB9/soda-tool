@@ -1,6 +1,7 @@
 //! Groups and maximums: which conditions belong together.
 
 mod effect;
+mod offers;
 mod table;
 
 use gpui_kit::{
@@ -23,6 +24,7 @@ use tracing::error;
 
 use self::{
     effect::{preview, warnings},
+    offers::Offered,
     table::Entries,
 };
 use super::CalculatePage;
@@ -56,6 +58,8 @@ pub(super) struct AgreedPart {
     currency: Entity<InputState>,
     amounts: Entity<InputState>,
     editing: Option<Editing>,
+    /// What another year had.
+    offered: Offered,
     /// Why the form was not saved.
     problem: Option<SharedString>,
     _subscriptions: [Subscription; 4],
@@ -97,6 +101,7 @@ impl AgreedPart {
             currency,
             amounts,
             editing: None,
+            offered: Offered::new(list),
             problem: None,
             _subscriptions: [selected, first, second, third],
         }
@@ -196,13 +201,14 @@ impl CalculatePage {
             return;
         };
         let (kind, id) = (editing.kind, editing.id);
+        let year = self.list(cx).quarter().year();
         match self.list(cx).read(kind, &self.agreed.form(cx)) {
             Ok(agreed) => {
                 let saved = {
                     let mut store = self.store.borrow_mut();
                     match &agreed {
-                        Agreed::Levels(group) => store.save_group(id, group),
-                        Agreed::Maximum(maximum) => store.save_maximum(id, maximum),
+                        Agreed::Levels(group) => store.save_group(year, id, group),
+                        Agreed::Maximum(maximum) => store.save_maximum(year, id, maximum),
                         Agreed::Rate(rate) => store.save_rate(rate),
                     }
                 };
@@ -229,13 +235,20 @@ impl CalculatePage {
 
     /// Calculates everything again with what the database has after a change.
     fn agreed_changed(&mut self, result: anyhow::Result<()>, cx: &mut Context<Self>) {
-        match result.and_then(|()| self.store.borrow().recorded()) {
-            Ok(recorded) => {
+        let year = self.list(cx).quarter().year();
+        let read = result.and_then(|()| {
+            let store = self.store.borrow();
+            Ok((store.recorded(year)?, store.agreement_offers(year)?))
+        });
+        match read {
+            Ok((recorded, offers)) => {
                 self.change_table(cx, |conditions| {
+                    conditions.list.set_offers(offers);
                     conditions.list.set_recorded(recorded);
                     conditions.refresh();
                 });
                 let entries = self.list(cx).entries();
+                self.agreed.offered = Offered::new(self.list(cx));
                 self.agreed.editing = None;
                 self.agreed.problem = None;
                 self.agreed.table.update(cx, |table, cx| {
@@ -270,6 +283,7 @@ impl CalculatePage {
                     .child(add("agreed-add-levels", "Add shared levels", Kind::Levels))
                     .child(add("agreed-add-maximum", "Add maximum", Kind::Maximum)),
             )
+            .children(self.offers_view(cx))
             .child(beside(table, "agreed-panel", self.agreed_panel(cx), cx))
     }
 

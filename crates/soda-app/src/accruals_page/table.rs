@@ -12,7 +12,7 @@ use gpui_kit::{
 use soda_core::{ClosingLine, Counts};
 
 use crate::{
-    accruals::{AccrualList, AccrualTab},
+    accruals::{AccrualList, AccrualTab, LateLine},
     outputs::words,
     text,
 };
@@ -57,6 +57,17 @@ const MISSING: [Head; 5] = [
     ("Now", 170., false),
 ];
 
+const LATER: [Head; 8] = [
+    ("Condition", 95., false),
+    ("Supplier", 240., false),
+    ("Quarter", 90., false),
+    ("Posted on", 110., false),
+    ("What", 120., false),
+    ("Amount", 130., true),
+    ("Currency", 85., false),
+    ("€", 130., true),
+];
+
 /// The closing and which of its lines are shown.
 pub(super) struct Rows {
     pub(super) list: AccrualList,
@@ -91,6 +102,25 @@ fn line_texts(line: &ClosingLine) -> Vec<SharedString> {
         counts(line.counts).to_owned(),
         line.kind.map_or("Not known", words::kind).to_owned(),
         line.description.clone(),
+    ])
+}
+
+fn late_texts(line: &LateLine) -> Vec<SharedString> {
+    let posting = &line.posting;
+    let what = if line.is_correction {
+        "Correction"
+    } else {
+        "First invoice"
+    };
+    texts([
+        posting.condition.clone(),
+        line.supplier.clone(),
+        text::quarter(posting.quarter),
+        text::day(posting.day),
+        what.to_owned(),
+        text::amount(posting.amount),
+        posting.currency.clone(),
+        text::amount(posting.euros),
     ])
 }
 
@@ -183,6 +213,12 @@ impl Rows {
                     (Some(index), texts)
                 })
                 .collect(),
+            AccrualTab::Later => self
+                .list
+                .later(search)
+                .into_iter()
+                .map(|line| (None, late_texts(line)))
+                .collect(),
             tab => self
                 .list
                 .shown(tab, search)
@@ -197,6 +233,7 @@ impl Rows {
             AccrualTab::Summary => &SUMMARY,
             AccrualTab::Changes => &CHANGES,
             AccrualTab::Missing => &MISSING,
+            AccrualTab::Later => &LATER,
             _ => &LINES,
         }
     }

@@ -381,8 +381,8 @@ is used more than once. The same description in several rows is fine. Built as d
 ## Improvements
 
 Collected 2027-01-01 from the code, the plans and tests with local files. "Confirmed" means
-seen in the code or in the files; "Built" is done, see [stage 18](plan/18-protect-data.md);
-everything else is an idea.
+seen in the code or in the files; "Built" is done, see [stage 18](plan/18-protect-data.md)
+and [stage 19](plan/19-reliable-closings.md); everything else is an idea.
 
 ### Fix first
 
@@ -391,10 +391,10 @@ everything else is an idea.
 | 14 | All pages with figures | A filled copy that Excel has not recalculated still has old results. It is marked "recalculate on opening", but the app never looks for the mark. Block or warn | Built |
 | 15 | Database | The app never copies `soda.db`. Copy it daily and before each format change, with a way to restore | Built |
 | 16 | Database | If the database does not open, the app goes on with a temporary one and everything entered is lost on closing. Block saving | Built |
-| 17 | Accruals | Postings are added up without their posting date, so a closing repeated later gives other accruals. Add a "postings up to" date, and a warning if the file ends before the closing month | Confirmed |
+| 17 | Accruals | Postings are added up without their posting date, so a closing repeated later gives other accruals. Add a "postings up to" date, and a warning if the file ends before the closing month | Built |
 | 18 | New rows | A new row counts as done once its number is in the workbook. Compare every cell with what the app wrote | Built |
-| 19 | Calculation | Shared levels and maximums have no year and would apply to every workbook. Save them per year and offer to copy them | Confirmed |
-| 20 | App | A crash closes the window without a message, and the next start overwrites the log. Show a message and keep the last few logs | Confirmed |
+| 19 | Calculation | Shared levels and maximums have no year and would apply to every workbook. Save them per year and offer to copy them | Built |
+| 20 | App | A crash closes the window without a message, and the next start overwrites the log. Show a message and keep the last few logs | Built |
 
 ### Smaller faults
 

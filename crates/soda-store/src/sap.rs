@@ -33,16 +33,18 @@ impl Store {
     pub fn sap(&self) -> Result<Option<SapFile>> {
         let file = self
             .connection
-            .query_row("SELECT name, last_day FROM sap_file", [], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
+            .query_row(
+                "SELECT name, last_day FROM sap_file WHERE last_day > 0",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
             .optional()
             .context(READ)?;
         let Some((name, last_day)) = file else {
             return Ok(None);
         };
         let invoiced = self.sap_rows(
-            "SELECT condition, year, quarter, currency, amount, euros FROM sap_invoiced",
+            "SELECT condition, year, quarter, currency, amount, euros, posted_on FROM sap_invoiced",
             |row| {
                 Ok(SapInvoiced {
                     condition: row.get(0)?,
@@ -50,6 +52,7 @@ impl Store {
                     currency: row.get(3)?,
                     amount: amount(row.get(4)?)?,
                     euros: amount(row.get(5)?)?,
+                    day: row.get(6)?,
                 })
             },
         )?;
@@ -86,6 +89,18 @@ impl Store {
         }))
     }
 
+    /// True if the file has to be loaded again, because an older version of
+    /// the app kept too little of it.
+    pub fn is_sap_outdated(&self) -> Result<bool> {
+        self.connection
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM sap_file WHERE last_day = 0)",
+                [],
+                |row| row.get(0),
+            )
+            .context(READ)
+    }
+
     fn sap_rows<T>(&self, query: &str, read: impl Fn(&Row<'_>) -> Result<T>) -> Result<Vec<T>> {
         let mut statement = self.connection.prepare(query).context(READ)?;
         statement
@@ -118,7 +133,7 @@ impl Store {
             .context(SAVE)?;
         {
             let mut insert = transaction
-                .prepare("INSERT INTO sap_invoiced VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
+                .prepare("INSERT INTO sap_invoiced VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
                 .context(SAVE)?;
             for one in &postings.invoiced {
                 insert
@@ -127,6 +142,7 @@ impl Store {
                         one.quarter.year(),
                         one.quarter.number(),
                         one.currency,
+                        one.day,
                         one.amount.to_string(),
                         one.euros.to_string(),
                     ])
@@ -233,6 +249,7 @@ mod tests {
                 invoiced: vec![SapInvoiced {
                     condition: condition.to_owned(),
                     quarter,
+                    day: 19_999,
                     currency: "GBP".to_owned(),
                     amount: Decimal::new(1050, 2),
                     euros: Decimal::new(-1200, 2),
@@ -262,6 +279,7 @@ mod tests {
         let second = file("b.xlsx", "W-2")?;
         store.save_sap(&second)?;
         assert_eq!(store.sap()?, Some(second));
+        assert!(!store.is_sap_outdated()?);
         Ok(())
     }
 

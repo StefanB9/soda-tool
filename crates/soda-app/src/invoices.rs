@@ -50,6 +50,25 @@ impl Invoices {
         })
     }
 
+    /// The same with what was posted by the end of a day only.
+    pub(crate) fn until(&self, day: u32) -> Self {
+        Self {
+            file: self.file.as_ref().map(|file| SapFile {
+                name: file.name.clone(),
+                postings: file.postings.until(day),
+            }),
+            links: self.links.clone(),
+        }
+    }
+
+    /// The condition that invoices with this number count for.
+    pub(crate) fn counts_for<'a>(&'a self, id: &'a str, quarter: Quarter) -> &'a str {
+        self.links
+            .iter()
+            .find(|link| link.from == id && link.quarter == quarter)
+            .map_or(id, |link| &link.to)
+    }
+
     pub(crate) fn postings(&self) -> Option<&Postings> {
         self.file.as_ref().map(|file| &file.postings)
     }
@@ -131,8 +150,17 @@ pub(crate) mod test_support {
     use super::*;
 
     /// A file with an evaluation and postings of a text and euros, all on
-    /// 1 October 2026.
+    /// 30 September 2026.
     pub(crate) fn sap_file(postings: &[(&str, i64)]) -> Result<Vec<u8>> {
+        let dated: Vec<_> = postings
+            .iter()
+            .map(|&(name, euros)| (name, euros, 46_295))
+            .collect();
+        dated_sap_file(&dated)
+    }
+
+    /// The same with the day of each posting as Excel counts it.
+    pub(crate) fn dated_sap_file(postings: &[(&str, i64, u32)]) -> Result<Vec<u8>> {
         let head = [
             "Document Header Text",
             "Posting Date",
@@ -144,10 +172,10 @@ pub(crate) mod test_support {
         ];
         let text = |text: &str| NewCell::Text(text.to_owned());
         let mut rows = vec![head.iter().map(|head| text(head)).collect::<Vec<_>>()];
-        rows.extend(postings.iter().map(|&(name, euros)| {
+        rows.extend(postings.iter().map(|&(name, euros, day)| {
             vec![
                 text(name),
-                NewCell::Number(46_296.into()),
+                NewCell::Number(day.into()),
                 NewCell::Number(euros.into()),
                 text("EUR"),
                 NewCell::Number(euros.into()),
@@ -196,7 +224,7 @@ mod tests {
             file: Some(file),
             links: Vec::new(),
         };
-        assert_eq!(known.state(), Ok("SAP up to 1 Oct 2026".to_owned()));
+        assert_eq!(known.state(), Ok("SAP up to 30 Sep 2026".to_owned()));
         assert!(Invoices::default().state().is_err());
         let other = dir.file("other.xlsx", &output_book(&[["W-1", "", "6", ""]])?)?;
         let error = read_postings(&other).err().context("it was accepted")?;

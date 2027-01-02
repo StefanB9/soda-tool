@@ -20,6 +20,15 @@ struct Harness<'a> {
 
 impl<'a> Harness<'a> {
     fn new(file: impl Into<Option<PathBuf>>, day: u32, cx: &'a mut TestAppContext) -> Result<Self> {
+        Self::started(file, day, false, cx)
+    }
+
+    fn started(
+        file: impl Into<Option<PathBuf>>,
+        day: u32,
+        interrupted: bool,
+        cx: &'a mut TestAppContext,
+    ) -> Result<Self> {
         let database = file.into().map(Database::new);
         cx.update(gpui_kit::init);
         let today = Today {
@@ -27,7 +36,7 @@ impl<'a> Harness<'a> {
             quarter: Quarter::of_day(day).context("a day")?,
         };
         let window = cx.open_window(size(px(1280.), px(800.)), |window, cx| {
-            let shell = cx.new(|cx| Shell::new(database, today, window, cx));
+            let shell = cx.new(|cx| Shell::new(database, today, interrupted, window, cx));
             Root::new(shell, window, cx)
         });
         let window = window.into();
@@ -105,6 +114,21 @@ fn a_backup_is_restored_while_the_app_runs(cx: &mut TestAppContext) -> Result<()
     app.click("database-restore")?;
     assert!(app.shows("open-copy-2027")?);
     Ok(())
+}
+
+fn an_interrupted_app_says_so(cx: &mut TestAppContext) -> Result<()> {
+    let dir = TempDir::new("shell-interrupted")?;
+    let file = dir.path().join("soda.db");
+    let mut app = Harness::started(file, DAY, true, cx)?;
+    assert!(app.shows("open-warning")?);
+    assert!(app.shows("open-workbook")?);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn test_an_interrupted_app_says_so(cx: &mut TestAppContext) {
+    let result = an_interrupted_app_says_so(cx);
+    assert!(result.is_ok(), "{result:?}");
 }
 
 fn a_bad_file_leaves_the_database(cx: &mut TestAppContext) -> Result<()> {

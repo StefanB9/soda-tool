@@ -118,6 +118,46 @@ fn calculate_records_a_shared_maximum(cx: &mut TestAppContext) -> Result<()> {
     Ok(())
 }
 
+fn calculate_takes_over_what_another_year_had(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("other-year", cx)?;
+    let maximum = |members: &[&str], amount: i64| soda_core::Maximum {
+        members: members.iter().map(ToString::to_string).collect(),
+        currency: "EUR".to_owned(),
+        amount: amount.into(),
+    };
+    {
+        let store = app.cx.update(|cx| app.soda.read(cx).store().clone());
+        let mut store = store.borrow_mut();
+        store.save_maximum(2024, None, &maximum(&["W-1", "W-2"], 30))?;
+        store.save_maximum(2024, None, &maximum(&["W-1", "W-9"], 5))?;
+    }
+    app.calculate(&[("W-1", "20"), ("W-2", "20")])?;
+    assert!(
+        app.shows("calculate-empty")?,
+        "the maximum is another year's"
+    );
+    assert!(app.shows("calculate-offers")?);
+    app.click("calculate-show-offers")?;
+    assert!(app.shows("agreed-offers")?);
+    app.click("agreed-take")?;
+    assert!(
+        app.shows("agreed-offers")?,
+        "the one with W-9 was not ticked"
+    );
+    app.click(("agreed-offer", 0_usize))?;
+    app.click("agreed-refuse")?;
+    assert!(!app.shows("agreed-offers")?);
+    app.click(("calculate-tab", 0_usize))?;
+    assert!(!app.shows("calculate-offers")?);
+    assert!(!app.shows("calculate-empty")?, "20 and 20 are more than 30");
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn test_calculate_takes_over_what_another_year_had(cx: &mut TestAppContext) {
+    check(&calculate_takes_over_what_another_year_had(cx));
+}
+
 fn calculate_says_why_a_workbook_is_refused(cx: &mut TestAppContext) -> Result<()> {
     let mut app = Harness::new("refused-calculation", cx)?;
     let book = app.dir.file("book.xlsx", &report_book()?)?;

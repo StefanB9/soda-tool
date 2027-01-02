@@ -1,6 +1,7 @@
 //! Which conditions share levels or a maximum: what the user recorded, and
 //! what the workbook's formulas suggest.
 
+mod offers;
 mod read;
 #[cfg(test)]
 mod tests;
@@ -10,6 +11,7 @@ use std::collections::BTreeSet;
 use rust_decimal::Decimal;
 use soda_core::{Calculated, LevelGroup, Maximum, Total, Unit, YearRate};
 
+pub(crate) use self::offers::Offer;
 use super::CalculationList;
 
 /// What conditions have in common.
@@ -75,11 +77,7 @@ impl CalculationList {
             kind: Kind::Levels,
             id,
             supplier: self.supplier(&group.members),
-            form: Form {
-                conditions: join(&group.members),
-                currency: group.currency.clone(),
-                amounts: self.levels_text(group),
-            },
+            form: self.levels_form(group),
             total: linked
                 .iter()
                 .find(|one| !one.group.members.is_disjoint(&group.members))
@@ -89,11 +87,7 @@ impl CalculationList {
             kind: Kind::Maximum,
             id: Some(*id),
             supplier: self.supplier(&maximum.members),
-            form: Form {
-                conditions: join(&maximum.members),
-                currency: maximum.currency.clone(),
-                amounts: plain(maximum.amount),
-            },
+            form: maximum_form(maximum),
             total: None,
         });
         let year = self.last_year();
@@ -138,8 +132,19 @@ impl CalculationList {
         first.map_or_else(String::new, |condition| condition.supplier.clone())
     }
 
+    fn levels_form(&self, group: &LevelGroup) -> Form {
+        Form {
+            conditions: join(&group.members),
+            currency: group.currency.clone(),
+            amounts: self.levels_text(group),
+        }
+    }
+
     fn levels_text(&self, group: &LevelGroup) -> String {
-        let growth = self.has_growth(&group.members);
+        // Without the conditions only the size tells: no volume is that small.
+        let is_small = |level: &Decimal| *level < Decimal::TEN;
+        let growth = self.has_growth(&group.members)
+            || self.members(&group.members).next().is_none() && group.levels.iter().all(is_small);
         let levels = group.levels.iter().map(|level| {
             if growth {
                 format!("{}%", plain(*level * Decimal::ONE_HUNDRED))
@@ -241,6 +246,14 @@ fn rate_entry(id: Option<i64>, currency: String, amounts: String) -> Entry {
             amounts,
         },
         total: None,
+    }
+}
+
+fn maximum_form(maximum: &Maximum) -> Form {
+    Form {
+        conditions: join(&maximum.members),
+        currency: maximum.currency.clone(),
+        amounts: plain(maximum.amount),
     }
 }
 

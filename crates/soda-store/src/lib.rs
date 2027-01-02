@@ -29,7 +29,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 pub use crate::{
     accruals::AccrualFile,
-    agreements::Recorded,
+    agreements::{AgreementId, Offers, Recorded},
     backups::{Backup, BackupKind, Database, OpenedDatabase, mirror_backups},
     contracts::{ContractDecisions, ContractNote},
     copies::CheckedCopy,

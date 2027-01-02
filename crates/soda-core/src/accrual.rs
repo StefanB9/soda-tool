@@ -55,6 +55,14 @@ impl Month {
         self.quarter
     }
 
+    /// Its first and its last day, counted from 1970-01-01.
+    pub fn days(self) -> Option<(u32, u32)> {
+        Some((
+            calendar::day(self.year(), self.number, 1)?,
+            calendar::last_day(self.year(), self.number)?,
+        ))
+    }
+
     /// The share of a period's months that are over with it; whole months
     /// count, as in the workbook.
     fn share_of(self, period: Period) -> Option<Decimal> {

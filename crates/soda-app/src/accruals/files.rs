@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, ensure};
 use rust_decimal::Decimal;
 use soda_core::{
-    Accounts, CONDITIONS, Calculation, Closing, Grid, KeptLine, OutputBook, ProposalSheets,
+    Accounts, CONDITIONS, Calculation, Closing, CutOff, Grid, KeptLine, OutputBook, ProposalSheets,
     Proposals, Quarter, Value,
 };
 use soda_excel::{Workbook, save_new};
@@ -50,6 +50,7 @@ pub(crate) struct AccrualOrder {
     pub(crate) closing: Closing,
     pub(crate) accounts: Accounts,
     pub(crate) day: u32,
+    pub(crate) cut_off: Option<CutOff>,
 }
 
 /// The file's content, checked.
@@ -61,7 +62,7 @@ pub(crate) fn accrual_bytes(order: &AccrualOrder) -> Result<Vec<u8>> {
             .any(|account| account.trim().is_empty()),
         "Fill in both accounts under Adjustments first."
     );
-    let sheets = order.closing.sheets(accounts);
+    let sheets = order.closing.sheets(accounts, order.cut_off);
     let bytes = amounts_workbook(&sheets, |name| if name == "Summary" { 2 } else { 1 })?;
     // The details have to add up to what is accrued.
     let written = Workbook::open(bytes.clone())

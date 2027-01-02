@@ -1,5 +1,6 @@
 //! The closing the user works on: what is accrued and what they decided.
 
+mod cutoff;
 pub(crate) mod files;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -13,12 +14,16 @@ use anyhow::{Context, Result};
 use rust_decimal::Decimal;
 use soda_core::{
     Accounts, AccrualChange, AccrualDecision, AccrualSource, Adjustment, Calculated, Calculation,
-    Closing, ClosingLine, Counts, MissingReports, Month, OutputBook, Parts, Proposals, Quarter,
-    SplitLink, SummaryLine, accruals, items, no_purchases, no_purchases_key,
+    Closing, ClosingLine, Counts, CutOff, MissingReports, Month, OutputBook, Parts, Proposals,
+    Quarter, SplitLink, SummaryLine, accruals, items, no_purchases, no_purchases_key,
 };
 use soda_store::{AccrualFile, Recorded, Store};
 
-use self::files::{AccrualOrder, OpenedAccruals};
+pub(crate) use self::cutoff::LateLine;
+use self::{
+    cutoff::late_lines,
+    files::{AccrualOrder, OpenedAccruals},
+};
 use crate::invoices::Invoices;
 
 /// The lists of the page.
@@ -40,11 +45,13 @@ pub(crate) enum AccrualTab {
     Sap,
     /// Suppliers whose purchases were never reported.
     Missing,
+    /// What was posted after the cut-off.
+    Later,
 }
 
 impl AccrualTab {
     /// All of them, in order.
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Summary,
         Self::Conditions,
         Self::Drafts,
@@ -53,6 +60,7 @@ impl AccrualTab {
         Self::Changes,
         Self::Sap,
         Self::Missing,
+        Self::Later,
     ];
 
     /// Where the lines of the list come from; `None` if it has no lines.
@@ -62,7 +70,7 @@ impl AccrualTab {
             Self::Drafts => Some(AccrualSource::Draft),
             Self::Estimates => Some(AccrualSource::Estimate),
             Self::Adjustments => Some(AccrualSource::Adjustment),
-            Self::Summary | Self::Changes | Self::Sap | Self::Missing => None,
+            Self::Summary | Self::Changes | Self::Sap | Self::Missing | Self::Later => None,
         }
     }
 }
@@ -73,7 +81,11 @@ pub(crate) struct Remembered {
     /// Only what SAP shows counts as invoiced: the books do not have an
     /// amount before that.
     invoices: Invoices,
+    /// The last day whose postings count, if the user chose it.
+    chosen_day: Option<u32>,
     recorded: Recorded,
+    /// How many shared levels and maximums of another year are not decided.
+    undecided: usize,
     decisions: BTreeMap<String, AccrualDecision>,
     /// Notes from closings before, by key.
     notes: BTreeMap<String, String>,
@@ -88,7 +100,9 @@ impl Remembered {
     pub(crate) fn read(store: &Store, month: Month) -> Result<Self> {
         Ok(Self {
             invoices: Invoices::read(store)?,
-            recorded: store.recorded()?,
+            chosen_day: store.cut_off(month)?,
+            recorded: store.recorded(month.year())?,
+            undecided: store.agreement_offers(month.year())?.len(),
             decisions: store.accrual_decisions(month)?,
             notes: store.earlier_accrual_notes(month)?,
             adjustments: store.adjustments(month)?,
@@ -116,6 +130,11 @@ pub(crate) struct AccrualList {
     closing: Closing,
     changes: Vec<AccrualChange>,
     missing: Vec<MissingReports>,
+    /// Without SAP postings there is none.
+    cut_off: Option<CutOff>,
+    /// What was posted up to it.
+    counted: Invoices,
+    later: Vec<LateLine>,
 }
 
 impl AccrualList {
@@ -139,6 +158,9 @@ impl AccrualList {
             },
             changes: Vec::new(),
             missing: Vec::new(),
+            cut_off: None,
+            counted: Invoices::default(),
+            later: Vec::new(),
         };
         list.set(remembered, month);
         list
@@ -150,7 +172,11 @@ impl AccrualList {
         let agreements = remembered.recorded.agreements();
         let year: &[Calculated] = &self.calculation.conditions;
         let so_far = self.calculation.so_far(quarter).with(&agreements);
-        self.book = remembered.invoices.apply(&self.original, &self.calculation);
+        self.cut_off = remembered.cut_off(month);
+        let day = self.cut_off.map_or(u32::MAX, |cut_off| cut_off.day);
+        self.counted = remembered.invoices.until(day);
+        self.book = self.counted.apply(&self.original, &self.calculation);
+        self.later = late_lines(&self.book, &remembered.invoices, day, quarter);
         let items = items(&self.book, quarter, &[], &BTreeSet::new());
         let accruals = accruals(
             &self.book,
@@ -229,6 +255,12 @@ impl AccrualList {
         }
     }
 
+    /// How many shared levels and maximums of another year are not decided for
+    /// this one.
+    pub(crate) fn undecided(&self) -> usize {
+        self.remembered.undecided
+    }
+
     /// Conditions that were probably split.
     pub(crate) fn suggestions(&self) -> Vec<SplitLink> {
         self.book.split_suggestions()
@@ -237,11 +269,6 @@ impl AccrualList {
     /// Why a link cannot be saved.
     pub(crate) fn problem(&self, link: &SplitLink) -> Option<String> {
         self.invoices().problem(&self.original, link)
-    }
-
-    /// The workbook's conditions with the invoices that count.
-    pub(crate) fn book(&self) -> &OutputBook {
-        &self.book
     }
 
     /// The numbers of our companies, for adjustments.
@@ -305,6 +332,7 @@ impl AccrualList {
             AccrualTab::Changes => self.changes.len(),
             AccrualTab::Sap => self.suggestions().len(),
             AccrualTab::Missing => self.missing.len(),
+            AccrualTab::Later => self.later.len(),
             _ => self.shown(tab, "").len(),
         }
     }
@@ -341,6 +369,7 @@ impl AccrualList {
             closing: self.closing.clone(),
             accounts,
             day,
+            cut_off: self.cut_off,
         }
     }
 }

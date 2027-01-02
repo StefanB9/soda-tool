@@ -38,6 +38,7 @@ recalculates the conditions and builds the SAP output. It does not replace the w
 | 16. Annex agreements | Agreements with an annex, German ones and awards are read; a button leads back to the contract ([plan](16-annex-agreements.md)) | Real agreements give the rows entered by hand |
 | 17. Two years | Tickets and new conditions for the workbooks of this year and last year ([plan](17-two-years.md)) | Tickets with rows in last year's workbook only are found, and nothing changes for this year's |
 | 18. Protect the data | Backups of the database, no old results of Excel, pasted rows compared ([plan](18-protect-data.md)) | A damaged database is restored, and a wrong cell in a pasted row is named |
+| 19. Reliable closings | A cut-off day for closings, shared levels per year, crashes are reported ([plan](19-reliable-closings.md)) | A closing that is repeated later gives the same accruals |
 
 If stage 1 fails, work stops until the approach is agreed again: every other stage depends on it.
 Each stage gets its own approved plan before it is built, and ends with exact manual test steps.

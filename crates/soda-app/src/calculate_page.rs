@@ -67,17 +67,24 @@ impl CalculatePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let quarter = book.calculation.quarter.unwrap_or(today.quarter);
         let saved = {
-            let store = store.borrow();
-            store
-                .accepted()
-                .and_then(|accepted| Ok((accepted, store.recorded()?)))
+            let (store, year) = (store.borrow(), quarter.year());
+            let read = || {
+                anyhow::Ok((
+                    store.accepted()?,
+                    store.recorded(year)?,
+                    store.agreement_offers(year)?,
+                ))
+            };
+            read()
         };
-        let ((accepted, recorded), error) = match saved {
+        let ((accepted, recorded, offers), error) = match saved {
             Ok(saved) => (saved, None),
             Err(error) => (Default::default(), Some(format!("{error:#}").into())),
         };
-        let list = CalculationList::new(book.calculation, today.quarter, accepted, recorded);
+        let mut list = CalculationList::new(book.calculation, quarter, accepted, recorded);
+        list.set_offers(offers);
         let agreed = AgreedPart::new(&list, window, cx);
         let table = cx.new(|cx| {
             TableState::new(Conditions::new(list), window, cx)
@@ -336,6 +343,7 @@ impl Render for CalculatePage {
             .gap_3()
             .child(self.header(cx))
             .children(error)
+            .children(self.offers_note(cx))
             .child(if self.shows_agreed {
                 self.agreed_view(cx)
             } else {

@@ -1,6 +1,7 @@
 //! The accruals page: a month's closing, what counts in it, and its file.
 
 mod adjustments;
+mod cutoff;
 mod panel;
 mod sap;
 mod table;
@@ -59,11 +60,15 @@ pub(crate) struct AccrualsPage {
     note: Entity<InputState>,
     /// Where it shall count.
     counts: Counts,
+    /// The last day whose postings count.
+    cut_off: Entity<InputState>,
+    /// True if that is no usable day yet.
+    is_cut_off_wrong: bool,
     form: Form,
     link: LinkForm,
     writing: bool,
     message: Option<Message>,
-    _subscriptions: [Subscription; 5],
+    _subscriptions: [Subscription; 6],
 }
 
 impl EventEmitter<Closed> for AccrualsPage {}
@@ -80,6 +85,7 @@ impl AccrualsPage {
     ) -> Self {
         let form = Form::new(&list, window, cx);
         let link = LinkForm::new(list.month().quarter(), window, cx);
+        let cut_off = cutoff::input(&list, window, cx);
         let accounts = store.borrow().accrual_accounts();
         let problem = accounts
             .map(|accounts| form.set_accounts(&accounts, window, cx))
@@ -111,6 +117,11 @@ impl AccrualsPage {
                     this.change_table(cx, |rows| rows.set_search(text));
                 }
             }),
+            cx.subscribe(&cut_off, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.change_cut_off(cx);
+                }
+            }),
             // The buttons depend on the texts.
             cx.subscribe(&note, redraw),
             cx.subscribe(form.reason(), redraw),
@@ -125,6 +136,8 @@ impl AccrualsPage {
             selected: None,
             note,
             counts: Counts::default(),
+            cut_off,
+            is_cut_off_wrong: false,
             form,
             link,
             writing: false,
@@ -243,6 +256,7 @@ impl AccrualsPage {
                     AccrualTab::Changes => "Changes",
                     AccrualTab::Sap => "SAP",
                     AccrualTab::Missing => "Missing reports",
+                    AccrualTab::Later => "After the cut-off",
                 };
                 Button::new(("accruals-tab", index))
                     .ghost()
@@ -261,9 +275,10 @@ impl AccrualsPage {
                     .ghost()
                     .label(text::quarter(quarter))
                     .selected(one == month)
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         this.message = None;
                         this.show_month(Ok(()), one, cx);
+                        this.fill_cut_off(window, cx);
                     }))
             })
             .collect();
@@ -279,6 +294,7 @@ impl AccrualsPage {
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(Closed))),
                     )
                     .child(h_flex().gap_1().children(months))
+                    .children(self.cut_off_field(cx))
                     .child(
                         div()
                             .flex_1()
@@ -338,8 +354,22 @@ impl AccrualsPage {
             Ok(state) => (Some(state), Vec::new()),
             Err(warning) => (None, vec![("accruals-no-sap", warning.to_owned())]),
         };
+        warnings.extend(self.cut_off_warning(cx));
         if list.month().quarter() >= self.today.quarter {
             warnings.push(("accruals-early", "⚠ The quarter isn't over yet".to_owned()));
+        }
+        let strangers = list.strangers_total();
+        if !strangers.is_zero() {
+            let amount = text::amount(strangers);
+            let text =
+                format!("⚠ {amount} EUR invoiced for conditions not in the workbook, see SAP");
+            warnings.push(("accruals-strangers", text));
+        }
+        let undecided = list.undecided();
+        if undecided > 0 {
+            let text = text::count(undecided, "shared level or maximum");
+            let text = format!("⚠ {text} of another year not decided, see Calculate");
+            warnings.push(("accruals-undecided", text));
         }
         if unknown > 0 {
             let lines = text::count(unknown, "line");
@@ -387,7 +417,7 @@ impl AccrualsPage {
                     .label("Write file…")
                     .loading(self.writing)
                     // An old adjustment must not be forgotten.
-                    .disabled(open > 0)
+                    .disabled(open > 0 || self.is_cut_off_wrong)
                     .on_click(cx.listener(|this, _, _, cx| this.write(cx))),
             )
     }
@@ -417,6 +447,7 @@ impl AccrualsPage {
             AccrualTab::Conditions => "What is due and not invoiced is still to be invoiced; the \
                                        rest of what is earned is the accrual."
                 .to_owned(),
+            AccrualTab::Later => cutoff::explanation(list),
             _ => return None,
         })
     }
@@ -441,7 +472,7 @@ impl Render for AccrualsPage {
             .children(self.message())
             .children(explanation)
             .map(|page| match self.tab(cx) {
-                AccrualTab::Summary | AccrualTab::Changes => {
+                AccrualTab::Summary | AccrualTab::Changes | AccrualTab::Later => {
                     page.child(div().flex_1().min_h_0().child(table))
                 }
                 AccrualTab::Sap => page.child(self.sap_view(cx)),

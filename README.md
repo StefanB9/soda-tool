@@ -41,7 +41,8 @@ Excel master workbook and does not replace it.
 The app is made for one particular workbook layout: it finds sheets and columns by their names. The
 layout is described in the [plans](docs/plan/00-roadmap.md).
 
-Decisions and the log are kept in `%LOCALAPPDATA%\soda` (`soda.db` and `soda.log`). The app
+Decisions and the log are kept in `%LOCALAPPDATA%\soda` (`soda.db` and `soda.log`, with
+the logs of the nine starts before). The app
 backs up `soda.db` every day into `backups` next to it and, if you choose one, into a second folder:
 it holds confirmed matches, reasons and the condition numbers given out.
 

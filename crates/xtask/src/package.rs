@@ -26,13 +26,11 @@ const FOLDER: &str = "target/portable/x86_64-pc-windows-msvc/release";
 /// Replaces the flags in `.cargo/config.toml`, which tune for this computer's
 /// processor. `x86-64-v2` runs on any processor Windows 11 supports, and
 /// `crt-static` needs no Visual C++ runtime installed.
-const RUSTFLAGS: [&str; 10] = [
+const RUSTFLAGS: [&str; 8] = [
     "-C",
     "target-cpu=x86-64-v2",
     "-C",
     "target-feature=+crt-static",
-    "-Z",
-    "location-detail=none",
     "-C",
     "link-arg=/OPT:REF",
     "-C",
