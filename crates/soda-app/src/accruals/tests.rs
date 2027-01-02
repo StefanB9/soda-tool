@@ -7,7 +7,10 @@ use super::{
 };
 use crate::{
     calculating::test_support::{output_book, output_book_without_q3},
-    invoices::{read_postings, test_support::sap_file},
+    invoices::{
+        read_postings,
+        test_support::{dated_sap_file, sap_file},
+    },
 };
 
 fn september() -> Result<Month> {
@@ -195,6 +198,47 @@ fn test_typed_amount_refuses_what_is_ambiguous() {
     ] {
         assert_eq!(read(text), None, "{text}");
     }
+}
+
+#[test]
+fn test_accrual_list_stops_at_the_cut_off() -> Result<()> {
+    let dir = crate::book::test_support::TempDir::new("cut-off")?;
+    let mut store = Store::in_memory()?;
+    let (september_30, october_5) = (46_295, 46_300);
+    let postings = [
+        ("W-1/26Q1", -2, september_30),
+        ("W-1/26Q2", -6, september_30),
+        ("W-1/26Q2", 2, october_5),
+        ("W-2/26Q3", -7, october_5),
+        ("W-9/26Q4", -1, october_5),
+    ];
+    let path = dir.file("sap.xlsx", &dated_sap_file(&postings)?)?;
+    store.save_sap(&read_postings(&path)?)?;
+    let first = list(&store)?;
+    // 24 are earned; the correction of 2 came too late.
+    assert_eq!(total(&first), totals(16, 16));
+    let later: Vec<_> = first
+        .later("")
+        .iter()
+        .map(|line| {
+            (
+                line.posting.condition.as_str(),
+                line.supplier.as_str(),
+                line.is_correction,
+            )
+        })
+        .collect();
+    assert_eq!(later, [("W-1", "Acme", true), ("W-2", "Acme", false)]);
+    assert_eq!(first.later("w-2").len(), 1);
+    assert_eq!(first.count(AccrualTab::Later), 2);
+    let day = first.cut_off().context("no cut-off")?.day;
+    assert_eq!(day, 20_726);
+    store.save_cut_off(september()?, Some(day + 5))?;
+    let second = list(&store)?;
+    assert_eq!(total(&second), totals(11, 11));
+    assert_eq!(second.count(AccrualTab::Later), 0);
+    assert!(!second.cut_off().context("no cut-off")?.is_short());
+    Ok(())
 }
 
 #[test]

@@ -116,6 +116,8 @@ pub(crate) struct OpenScreen {
     reports: Vec<PathBuf>,
     /// The file with the SAP postings that was loaded last, and its last day.
     postings: Option<(String, u32)>,
+    /// True if that file has to be loaded again after an update.
+    is_sap_outdated: bool,
     working: Option<Work>,
     ready: Option<Ready>,
     /// What the user should know about what was read.
@@ -146,7 +148,9 @@ impl OpenScreen {
         };
         // A broken database shows its error once it is used.
         let postings = store.borrow().sap().ok().flatten();
+        let is_sap_outdated = store.borrow().is_sap_outdated().unwrap_or_default();
         Self {
+            is_sap_outdated,
             postings: postings.map(|file| (file.name, file.postings.last_day)),
             store,
             today,
@@ -306,6 +310,7 @@ impl OpenScreen {
                         "loaded the postings"
                     );
                     this.postings = Some((file.name, last));
+                    this.is_sap_outdated = false;
                     format!("The SAP postings up to {} are saved.", text::day(last)).into()
                 });
                 this.report(note, cx);

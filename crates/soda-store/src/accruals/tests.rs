@@ -29,6 +29,18 @@ fn reasons(adjustments: &[Adjustment]) -> Vec<String> {
 }
 
 #[test]
+fn test_cut_off_belongs_to_a_closing() -> Result<()> {
+    let store = Store::in_memory()?;
+    store.save_cut_off(month(9)?, Some(20_730))?;
+    store.save_cut_off(month(9)?, Some(20_731))?;
+    assert_eq!(store.cut_off(month(9)?)?, Some(20_731));
+    assert_eq!(store.cut_off(month(6)?)?, None);
+    store.save_cut_off(month(9)?, None)?;
+    assert_eq!(store.cut_off(month(9)?)?, None);
+    Ok(())
+}
+
+#[test]
 fn test_accrual_decisions_belong_to_a_closing() -> Result<()> {
     let store = Store::in_memory()?;
     let decision = |note: &str| AccrualDecision {

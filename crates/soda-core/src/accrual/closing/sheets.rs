@@ -3,7 +3,11 @@
 use rust_decimal::Decimal;
 
 use super::{Accounts, Closing, ClosingLine, Parts, Source, Totals};
-use crate::output::{OutputCell, OutputKind, OutputSheet, cents};
+use crate::{
+    calendar::day_text,
+    output::{OutputCell, OutputKind, OutputSheet, cents},
+    sap::CutOff,
+};
 
 /// The headers of the amounts.
 const AMOUNTS: [&str; 6] = [
@@ -23,15 +27,27 @@ fn amounts(parts: &Parts) -> impl Iterator<Item = OutputCell> {
 
 impl Closing {
     /// The sheets of the file: a summary, and every line that counts.
-    pub fn sheets(&self, accounts: &Accounts) -> [OutputSheet; 2] {
-        [self.summary_sheet(accounts), self.details_sheet(accounts)]
+    /// Without a cut-off the invoices are the workbook's.
+    pub fn sheets(&self, accounts: &Accounts, cut_off: Option<CutOff>) -> [OutputSheet; 2] {
+        [
+            self.summary_sheet(accounts, cut_off),
+            self.details_sheet(accounts),
+        ]
     }
 
-    fn summary_sheet(&self, accounts: &Accounts) -> OutputSheet {
+    fn summary_sheet(&self, accounts: &Accounts, cut_off: Option<CutOff>) -> OutputSheet {
         let summary = self.summary();
         let mut rows = Vec::with_capacity(summary.len() + 3);
         let month = format!("{:02}/{}", self.month.number(), self.month.year());
-        rows.push(vec![text("Accruals up to"), text(&month)]);
+        let mut first = vec![text("Accruals up to"), text(&month)];
+        if let Some(cut_off) = cut_off {
+            first.extend([text("Invoices posted up to"), text(&day_text(cut_off.day))]);
+            if cut_off.is_short() {
+                let last = day_text(cut_off.last_posting);
+                first.push(text(&format!("The SAP postings end on {last}")));
+            }
+        }
+        rows.push(first);
         let mut head = texts(&["Company", "Account", "Type", "Supplier"]);
         head.extend(texts(&AMOUNTS));
         rows.push(head);

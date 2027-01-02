@@ -51,7 +51,7 @@ pub use crate::{
         LevelGroup, Linked, Maximum, Problem, Results, Step, Taken, Terms, Total, Unit, Worth,
         YearRate, calculate,
     },
-    calendar::date,
+    calendar::{date, day_text, typed_day},
     check::{
         Acceptance, CONDITIONS, Cause, Check, CheckSheets, Discount, Elsewhere, ErrorCell,
         ErrorReason, Finding, Group, INFO, KnownDiscounts, Place, SPLIT, check,
@@ -89,7 +89,9 @@ pub use crate::{
     },
     row::{AutoshipRow, Figure, RowKey},
     rule::{Decision, MatchKey, PriceBasis, Rule},
-    sap::{Postings, SapAccrual, SapInvoiced, SapLoose, SplitLink, follow_links},
+    sap::{
+        CutOff, LatePosting, Postings, SapAccrual, SapInvoiced, SapLoose, SplitLink, follow_links,
+    },
     snapshot::{
         ChangeKind, ConditionFigures, Difference, Field, FigureName, Shown, Snapshot, Subject,
     },

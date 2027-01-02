@@ -8,6 +8,7 @@ use crate::{
         OutputCell, OutputSheet,
         tests::{book, line},
     },
+    sap::CutOff,
 };
 
 fn number(text: &str) -> Decimal {
@@ -238,6 +239,33 @@ fn test_closing_names_unknown_amounts() -> Result<()> {
 }
 
 #[test]
+fn test_closing_file_names_its_cut_off() -> Result<()> {
+    let open = closing(&[], &Proposals::default(), &[], &[])?;
+    let first = |last_posting| {
+        let cut_off = CutOff {
+            day: 20_726,
+            last_posting,
+        };
+        let [summary, _] = open.sheets(&Accounts::default(), Some(cut_off));
+        let texts = summary.rows.into_iter().next().unwrap_or_default();
+        texts
+            .into_iter()
+            .skip(2)
+            .map(|cell| match cell {
+                OutputCell::Text(text) => text,
+                _ => String::new(),
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(first(20_726), ["Invoices posted up to", "30.09.2026"]);
+    assert_eq!(
+        first(20_725).last().map(String::as_str),
+        Some("The SAP postings end on 29.09.2026")
+    );
+    Ok(())
+}
+
+#[test]
 fn test_closing_sheets_agree() -> Result<()> {
     let accounts = Accounts {
         price_reduction: "81".to_owned(),
@@ -251,7 +279,7 @@ fn test_closing_sheets_agree() -> Result<()> {
         },
     ];
     let open = closing(&accruals, &Proposals::default(), &[], &[])?;
-    let [summary, details] = open.sheets(&accounts);
+    let [summary, details] = open.sheets(&accounts, None);
     assert_eq!(
         (summary.name.as_str(), details.name.as_str()),
         ("Summary", "Details")
@@ -311,7 +339,7 @@ fn test_closing_lists_missing_purchases_by_supplier() -> Result<()> {
     assert_eq!((only.supplier.as_str(), only.conditions), ("Acme", 2));
     assert_eq!((only.since.number(), only.amount), (2, number("5")));
     assert!(only.estimated);
-    let [_, details] = open.sheets(&Accounts::default());
+    let [_, details] = open.sheets(&Accounts::default(), None);
     let remark = details.rows.get(1).and_then(|row| row.get(11));
     let expected = "Purchases missing since Q3 2026, partly estimated";
     assert_eq!(remark, Some(&OutputCell::Text(expected.to_owned())));
@@ -397,7 +425,7 @@ proptest! {
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let kept: Decimal = open.kept().iter().map(|line| line.totals.ifrs).sum();
         prop_assert_eq!(totals(&open).0, kept);
-        let [summary, details] = open.sheets(&Accounts::default());
+        let [summary, details] = open.sheets(&Accounts::default(), None);
         let last = |sheet: &OutputSheet, column: usize| {
             sheet.rows.iter().skip(1).filter_map(|row| match row.get(column) {
                 Some(OutputCell::Number(number)) => Some(*number),

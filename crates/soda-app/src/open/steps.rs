@@ -1,7 +1,8 @@
 //! The numbered steps of the first screen.
 
 use gpui_kit::{
-    Context, Div, IntoElement, ParentElement, SharedString, Styled,
+    App, Context, Div, InteractiveElement, IntoElement, ParentElement, SharedString, Styled,
+    base::TestSupportExt,
     component::{
         ActiveTheme, Disableable,
         button::{Button, ButtonVariants},
@@ -100,6 +101,7 @@ impl OpenScreen {
         } else {
             cx.theme().foreground
         };
+        let is_outdated = loaded && self.is_sap_outdated;
         let removable = !names.is_empty() && matches!(choice, Choice::Result | Choice::Reports);
         let label = if matches!(choice, Choice::Reports) {
             "Add files…"
@@ -141,7 +143,10 @@ impl OpenScreen {
         let action = v_flex().gap_1().child(buttons).child(
             v_flex()
                 .text_color(color)
-                .when(names.is_empty(), |list| list.child("No file chosen"))
+                .when(names.is_empty() && !is_outdated, |list| {
+                    list.child("No file chosen")
+                })
+                .children(is_outdated.then(|| load_again(cx)))
                 .children(names.into_iter().map(|name| div().truncate().child(name)))
                 .children(last_year.map(|name| div().truncate().child(name))),
         );
@@ -170,6 +175,15 @@ impl OpenScreen {
             )
             .children(remove)
     }
+}
+
+/// What to do about postings that an older version kept.
+fn load_again(cx: &App) -> impl IntoElement + use<> {
+    div()
+        .id("open-postings-again")
+        .test_support()
+        .text_color(cx.theme().warning)
+        .child("Load the file once more: the app now keeps the posting days.")
 }
 
 /// One numbered step.

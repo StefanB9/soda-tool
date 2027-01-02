@@ -61,10 +61,26 @@ pub(crate) fn day(year: u16, month: u8, day: u8) -> Option<u32> {
 }
 
 /// A day such as "31.12.2026".
-pub(crate) fn day_text(day: u32) -> String {
+pub fn day_text(day: u32) -> String {
     date(day).map_or_else(String::new, |(year, month, day)| {
         format!("{day:02}.{month:02}.{year}")
     })
+}
+
+/// The day of a date that was typed like "31.12.2026"; `None` if it is not
+/// complete or there is no such date.
+pub fn typed_day(text: &str) -> Option<u32> {
+    let mut parts = text.trim().split('.');
+    let mut number = |digits: std::ops::RangeInclusive<usize>| {
+        let part = parts.next()?;
+        let is_number = part.bytes().all(|byte| byte.is_ascii_digit());
+        (is_number && digits.contains(&part.len())).then_some(part)
+    };
+    let (own, month, year) = (number(1..=2)?, number(1..=2)?, number(4..=4)?);
+    if parts.next().is_some() {
+        return None;
+    }
+    day(year.parse().ok()?, month.parse().ok()?, own.parse().ok()?)
 }
 
 /// The last day of a month.
@@ -88,6 +104,23 @@ mod tests {
             assert_eq!(date(day), Some(expected), "{day}");
         }
         assert_eq!(date(u32::MAX), None);
+    }
+
+    #[test]
+    fn test_typed_day_needs_a_complete_date() {
+        for (text, expected) in [
+            ("30.09.2026", day(2026, 9, 30)),
+            (" 1.2.2027 ", day(2027, 2, 1)),
+            ("31.09.2026", None),
+            ("30.09.26", None),
+            ("30.09.202", None),
+            ("30.09.", None),
+            ("30.09.2026.", None),
+            ("+1.09.2026", None),
+            ("", None),
+        ] {
+            assert_eq!(typed_day(text), expected, "{text}");
+        }
     }
 
     #[test]

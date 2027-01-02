@@ -10,7 +10,7 @@ const VERSION: &str = "user_version";
 
 /// The steps from one format to the next. Never change one that was released:
 /// add another.
-pub(crate) const STEPS: [&str; 23] = [
+pub(crate) const STEPS: [&str; 24] = [
     "
     CREATE TABLE setting (
         name TEXT PRIMARY KEY,
@@ -616,6 +616,34 @@ pub(crate) const STEPS: [&str; 23] = [
     -- 1 once the workbook has the condition as it should be.
     ALTER TABLE entry ADD COLUMN done INTEGER NOT NULL DEFAULT 0;
 ",
+    "
+    -- The totals had no days, so the file has to be loaded again. Day 0 says so.
+    UPDATE sap_file SET last_day = 0;
+    DELETE FROM sap_accrual;
+    DELETE FROM sap_loose;
+    DELETE FROM sap_number;
+    DROP TABLE sap_invoiced;
+    CREATE TABLE sap_invoiced (
+        condition TEXT NOT NULL,
+        year INTEGER NOT NULL,
+        quarter INTEGER NOT NULL CHECK (quarter BETWEEN 1 AND 4),
+        currency TEXT NOT NULL,
+        -- In days from 1970-01-01.
+        posted_on INTEGER NOT NULL,
+        -- Decimal numbers as text.
+        amount TEXT NOT NULL,
+        euros TEXT NOT NULL,
+        PRIMARY KEY (condition, year, quarter, currency, posted_on)
+    ) STRICT, WITHOUT ROWID;
+
+    -- The last day whose postings count in a closing, if the user chose it.
+    CREATE TABLE closing_cutoff (
+        year INTEGER NOT NULL,
+        month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
+        day INTEGER NOT NULL,
+        PRIMARY KEY (year, month)
+    ) STRICT;
+",
 ];
 
 /// The current format.
@@ -812,6 +840,26 @@ mod tests {
         connection.pragma_update(None, "user_version", 99)?;
         let error = migrate(&mut connection).err().context("it was accepted")?;
         assert_eq!(error.downcast_ref(), Some(&StoreError::Newer(99)));
+        Ok(())
+    }
+
+    #[test]
+    fn test_migrate_asks_for_postings_without_days_again() -> Result<()> {
+        const BEFORE: usize = 23;
+        let mut connection = Connection::open_in_memory()?;
+        for step in STEPS.iter().take(BEFORE) {
+            connection.execute_batch(step)?;
+        }
+        connection.execute_batch(
+            "INSERT INTO sap_file VALUES (1, 'sap.xlsx', 20000);
+             INSERT INTO sap_invoiced VALUES ('W-1', 2026, 3, 'EUR', '5', '5');
+             INSERT INTO sap_number VALUES ('WKZ-9001');
+             PRAGMA user_version = 23;",
+        )?;
+        migrate(&mut connection)?;
+        let store = Store { connection };
+        assert_eq!(store.sap()?, None);
+        assert!(store.is_sap_outdated()?);
         Ok(())
     }
 

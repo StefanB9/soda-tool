@@ -285,7 +285,7 @@ impl AccrualsPage {
         let Some(postings) = invoices.postings() else {
             return div();
         };
-        let invoice = |one: &SapInvoiced| {
+        let invoice = |one: SapInvoiced| {
             let quarter = text::quarter(one.quarter);
             line(
                 format!("{} for {quarter}", one.condition),

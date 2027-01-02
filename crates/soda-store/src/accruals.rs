@@ -6,7 +6,7 @@ mod tests;
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
-use rusqlite::{Row, params};
+use rusqlite::{OptionalExtension, Row, params};
 use rust_decimal::Decimal;
 use soda_core::{
     Accounts, AccrualDecision, Adjustment, Counts, KeptLine, Month, OutputKind, Totals,
@@ -121,6 +121,37 @@ impl Store {
                 ],
             )
             .context(SAVE)?;
+        Ok(())
+    }
+
+    /// The last day whose postings count in a month's closing, if the user
+    /// chose it.
+    pub fn cut_off(&self, month: Month) -> Result<Option<u32>> {
+        self.connection
+            .query_row(
+                "SELECT day FROM closing_cutoff WHERE year = ?1 AND month = ?2",
+                [month.year(), month.number().into()],
+                |row| row.get(0),
+            )
+            .optional()
+            .context(READ)
+    }
+
+    /// Remembers that day for a month's closing; `None` forgets it.
+    pub fn save_cut_off(&self, month: Month, day: Option<u32>) -> Result<()> {
+        let (year, number) = (month.year(), month.number());
+        let saved = if let Some(day) = day {
+            self.connection.execute(
+                "INSERT OR REPLACE INTO closing_cutoff VALUES (?1, ?2, ?3)",
+                params![year, number, day],
+            )
+        } else {
+            self.connection.execute(
+                "DELETE FROM closing_cutoff WHERE year = ?1 AND month = ?2",
+                params![year, number],
+            )
+        };
+        saved.context(SAVE)?;
         Ok(())
     }
 

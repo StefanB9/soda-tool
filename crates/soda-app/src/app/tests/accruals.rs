@@ -9,7 +9,7 @@ use super::{super::*, Harness, check};
 use crate::{
     accruals::AccrualTab,
     calculating::test_support::{output_book, output_book_without_q3},
-    invoices::test_support::sap_file,
+    invoices::test_support::{dated_sap_file, sap_file},
 };
 
 impl Harness<'_> {
@@ -161,6 +161,47 @@ fn accruals_take_invoices_from_sap_and_link_a_split(cx: &mut TestAppContext) -> 
     app.click(("accruals-remove-link", 0_usize))?;
     assert!(!app.shows(("accruals-remove-link", 0_usize))?);
     Ok(())
+}
+
+fn accruals_keep_a_cut_off_for_each_closing(cx: &mut TestAppContext) -> Result<()> {
+    let mut app = Harness::new("cut-off", cx)?;
+    let postings = [("W-1/26Q3", -6, 46_290), ("W-1/26Q3", 1, 46_300)];
+    let file = app.dir.file("sap.xlsx", &dated_sap_file(&postings)?)?;
+    app.choose("open-postings", file)?;
+    app.accruals()?;
+    let typed = |app: &mut Harness<'_>, text: &'static str| {
+        app.on_accruals(|page, window, cx| page.type_cut_off(text, window, cx))
+    };
+    let day = |app: &mut Harness<'_>| -> Result<u32> {
+        let mut day = 0;
+        app.on_accruals(|page, _, cx| day = page.cut_off_day(cx))?;
+        Ok(day)
+    };
+    assert_eq!(day(&mut app)?, 20_726);
+    assert!(!app.shows("accruals-short")?);
+    app.accrual_tab(8)?;
+    assert!(!app.shows("accruals-empty")?, "the correction came later");
+    typed(&mut app, "31.08.2026")?;
+    assert!(app.shows("accruals-cut-off-wrong")?);
+    assert_eq!(day(&mut app)?, 20_726, "the last good day counts");
+    typed(&mut app, "05.10.2026")?;
+    assert!(!app.shows("accruals-cut-off-wrong")?);
+    assert!(app.shows("accruals-empty")?);
+    assert_eq!(day(&mut app)?, 20_731);
+    typed(&mut app, "06.10.2026")?;
+    assert!(app.shows("accruals-short")?);
+    app.click(("accruals-month", 6_usize))?;
+    assert_eq!(day(&mut app)?, 20_634);
+    app.click(("accruals-month", 9_usize))?;
+    assert_eq!(day(&mut app)?, 20_732, "it is remembered");
+    typed(&mut app, "")?;
+    assert_eq!(day(&mut app)?, 20_726);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn test_accruals_keep_a_cut_off_for_each_closing(cx: &mut TestAppContext) {
+    check(&accruals_keep_a_cut_off_for_each_closing(cx));
 }
 
 fn accruals_suggest_a_split(cx: &mut TestAppContext) -> Result<()> {
