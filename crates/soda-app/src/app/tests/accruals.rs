@@ -135,6 +135,10 @@ fn accruals_take_invoices_from_sap_and_link_a_split(cx: &mut TestAppContext) -> 
     assert!(app.shows("open-note")?);
     app.click("open-accruals")?;
     assert!(!app.shows("accruals-no-sap")?);
+    assert!(
+        app.shows("accruals-strangers")?,
+        "W-9 is not in the workbook"
+    );
     app.accrual_tab(6)?;
     assert!(app.shows("accruals-sap")?);
     for (id, text) in [
@@ -151,6 +155,7 @@ fn accruals_take_invoices_from_sap_and_link_a_split(cx: &mut TestAppContext) -> 
     app.click("accruals-link")?;
     assert!(!app.shows("accruals-error")?);
     assert!(app.shows(("accruals-remove-link", 0_usize))?);
+    assert!(!app.shows("accruals-strangers")?);
     app.click("accruals-back")?;
     app.click("open-outputs")?;
     assert!(app.shows("outputs-sap")?);

@@ -2,6 +2,7 @@
 
 use std::cmp::Reverse;
 
+use rust_decimal::Decimal;
 use soda_core::{CutOff, Month, OutputBook, Quarter, SapInvoiced};
 
 use super::{AccrualList, Remembered, fits};
@@ -57,6 +58,27 @@ impl AccrualList {
     /// Up to when postings count; `None` without postings.
     pub(crate) fn cut_off(&self) -> Option<CutOff> {
         self.cut_off
+    }
+
+    /// What the books had at the cut-off for conditions that the workbook does
+    /// not count.
+    pub(crate) fn strangers(&self) -> Vec<SapInvoiced> {
+        self.counted.postings().map_or_else(Vec::new, |postings| {
+            postings.without_condition(&self.book, &self.counted.links)
+        })
+    }
+
+    /// The euros of those.
+    pub(crate) fn strangers_total(&self) -> Decimal {
+        self.strangers().iter().map(|one| one.euros).sum()
+    }
+
+    /// What the books had at the cut-off in another currency than the
+    /// condition's.
+    pub(crate) fn foreign(&self) -> Vec<SapInvoiced> {
+        self.counted.postings().map_or_else(Vec::new, |postings| {
+            postings.in_other_currency(&self.book, &self.counted.links)
+        })
     }
 
     /// The postings after the cut-off that fit the search.

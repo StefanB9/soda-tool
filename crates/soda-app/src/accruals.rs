@@ -132,6 +132,8 @@ pub(crate) struct AccrualList {
     missing: Vec<MissingReports>,
     /// Without SAP postings there is none.
     cut_off: Option<CutOff>,
+    /// What was posted up to it.
+    counted: Invoices,
     later: Vec<LateLine>,
 }
 
@@ -157,6 +159,7 @@ impl AccrualList {
             changes: Vec::new(),
             missing: Vec::new(),
             cut_off: None,
+            counted: Invoices::default(),
             later: Vec::new(),
         };
         list.set(remembered, month);
@@ -171,8 +174,8 @@ impl AccrualList {
         let so_far = self.calculation.so_far(quarter).with(&agreements);
         self.cut_off = remembered.cut_off(month);
         let day = self.cut_off.map_or(u32::MAX, |cut_off| cut_off.day);
-        let counted = remembered.invoices.until(day);
-        self.book = counted.apply(&self.original, &self.calculation);
+        self.counted = remembered.invoices.until(day);
+        self.book = self.counted.apply(&self.original, &self.calculation);
         self.later = late_lines(&self.book, &remembered.invoices, day, quarter);
         let items = items(&self.book, quarter, &[], &BTreeSet::new());
         let accruals = accruals(
@@ -266,11 +269,6 @@ impl AccrualList {
     /// Why a link cannot be saved.
     pub(crate) fn problem(&self, link: &SplitLink) -> Option<String> {
         self.invoices().problem(&self.original, link)
-    }
-
-    /// The workbook's conditions with the invoices that count.
-    pub(crate) fn book(&self) -> &OutputBook {
-        &self.book
     }
 
     /// The numbers of our companies, for adjustments.

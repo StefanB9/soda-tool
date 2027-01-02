@@ -358,6 +358,13 @@ impl AccrualsPage {
         if list.month().quarter() >= self.today.quarter {
             warnings.push(("accruals-early", "⚠ The quarter isn't over yet".to_owned()));
         }
+        let strangers = list.strangers_total();
+        if !strangers.is_zero() {
+            let amount = text::amount(strangers);
+            let text =
+                format!("⚠ {amount} EUR invoiced for conditions not in the workbook, see SAP");
+            warnings.push(("accruals-strangers", text));
+        }
         let undecided = list.undecided();
         if undecided > 0 {
             let text = text::count(undecided, "shared level or maximum");

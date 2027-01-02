@@ -100,7 +100,7 @@ impl Invoices {
     fn has_invoice(&self, book: &OutputBook, id: &str, quarter: Quarter) -> bool {
         if let Some(postings) = self.postings() {
             return postings
-                .sums()
+                .invoiced
                 .iter()
                 .any(|one| one.condition == id && one.quarter == quarter && !one.euros.is_zero());
         }

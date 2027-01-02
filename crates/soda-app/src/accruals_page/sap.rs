@@ -292,15 +292,16 @@ impl AccrualsPage {
                 format!("{} {}", text::amount(one.amount), one.currency),
             )
         };
-        let foreign: Vec<_> = postings
-            .in_other_currency(list.book(), &invoices.links)
-            .into_iter()
-            .map(invoice)
-            .collect();
-        let strangers = postings
-            .without_condition(list.book(), &invoices.links)
-            .into_iter()
-            .map(invoice);
+        let foreign: Vec<_> = list.foreign().into_iter().map(invoice).collect();
+        let strangers = list.strangers();
+        let total = (!strangers.is_empty()).then(|| {
+            let name = "Invoices of conditions that the workbook does not count, together";
+            line(
+                name,
+                format!("{} EUR", text::amount(list.strangers_total())),
+            )
+        });
+        let strangers = total.into_iter().chain(strangers.into_iter().map(invoice));
         let loose = postings.loose.iter().map(|one| {
             let name = if one.text.is_empty() {
                 "No text"
